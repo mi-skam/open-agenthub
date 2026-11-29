@@ -1,9 +1,8 @@
-import capabilities from '../../common/platform-capabilities.js';
-
 export default function register(api) {
   api.on('before_prompt_build', () => {
-    // Reading the current environment keeps a restored session from carrying an earlier prompt.
-    const appendSystemContext = capabilities.sessionSystemPrompt();
+    const context = process.env.AGENTHUB_OPENCLAW_SYSTEM_CONTEXT;
+    if (!context) return;
+    const appendSystemContext = JSON.parse(context);
     if (appendSystemContext) return { appendSystemContext };
   });
 }

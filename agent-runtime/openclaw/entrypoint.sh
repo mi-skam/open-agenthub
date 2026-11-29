@@ -53,7 +53,9 @@ set +a
 
 # Embedded runs skip gateway bootstrap hooks. Register a prompt-build plugin before any CLI load
 # so both local launch modes append the current session instructions.
-node "$RUNTIME/openclaw/session-prompt.mjs" "$OPENCLAW_CONFIG_PATH" "$OPENCLAW_AGENT_DIR"
+AGENTHUB_OPENCLAW_SYSTEM_CONTEXT="$(node "$RUNTIME/openclaw/session-prompt.mjs" \
+  "$OPENCLAW_CONFIG_PATH" "$OPENCLAW_AGENT_DIR")"
+export AGENTHUB_OPENCLAW_SYSTEM_CONTEXT
 node "$RUNTIME/openclaw/update-policy.js" "$OPENCLAW_CONFIG_PATH"
 
 # The session's auto-approve flag and command policy, as OpenClaw's exec policy. Runs after

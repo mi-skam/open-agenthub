@@ -20,5 +20,6 @@ and isolated home and secrets directory keep provider credentials out of both ru
 The release must omit the owner marker in both modes. The fix must send it once in the
 system message alongside OpenClaw's own tool instructions and the enabled Files guidance.
 The Browser guidance must be absent when startup policy blocks that server. For the removal
-case, the runner serves a state archive containing a stale managed prompt and verifies that
-the entrypoint restored the state, removed the obsolete file, and sent neither owner marker.
+case, the runner serves a state archive containing a stale managed prompt and environment overrides.
+It verifies that the entrypoint restored the state, removed the obsolete file, and sent neither
+owner marker.

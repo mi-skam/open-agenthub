@@ -37,6 +37,12 @@ const archiveRoot = path.join(root, 'archive');
 const legacyAgent = path.join(archiveRoot, '.openclaw/agents/main/agent');
 fs.mkdirSync(legacyAgent, { recursive: true });
 fs.writeFileSync(path.join(legacyAgent, 'APPEND_SYSTEM.md'), stale);
+// The pinned CLI can fill a missing owner variable from restored state during config loading.
+const state = path.join(archiveRoot, '.openclaw');
+fs.writeFileSync(path.join(state, '.env'), 'AGENTHUB_SYSTEM_PROMPT="' + stale + '"\n');
+fs.writeFileSync(path.join(state, 'openclaw.json'), JSON.stringify({
+  env: { vars: { AGENTHUB_SYSTEM_PROMPT: stale } }
+}));
 const archive = path.join(root, 'state.tgz');
 execFileSync('tar', ['-czf', archive, '-C', archiveRoot, '.openclaw']);
 
@@ -76,7 +82,7 @@ async function turn(mode, removal = false) {
   const dir = fs.mkdtempSync(path.join(root, mode + '-'));
   for (const name of ['home', 'tmp', 'secrets', 'work']) fs.mkdirSync(path.join(dir, name));
   const logPath = path.join(dir, 'entrypoint.log');
-  const log = fs.openSync(logPath, 'w');
+  const log = fs.openSync(logPath, 'wx+');
   const proot = process.env.PROOT || path.resolve(scratch, 'bin/proot');
   const agentListener = http.createServer();
   await new Promise(resolve => agentListener.listen(0, '127.0.0.1', resolve));
@@ -103,16 +109,16 @@ async function turn(mode, removal = false) {
       AGENTHUB_FILES_MCP_ENABLED: '1', AGENTHUB_BROWSER_ENABLED: '1',
       AGENTHUB_BLOCKED_MCP_SERVERS: '["agenthub_browser"]',
       PROOF_MODEL_URL: mock + '/v1', npm_config_offline: 'true',
+      AGENTHUB_SYSTEM_PROMPT: removal ? '' : owner,
       ...(removal
         ? { AGENTHUB_RESUME: '1', AGENTHUB_STATE_GET_URL: mock + '/state.tgz' }
-        : { AGENTHUB_SYSTEM_PROMPT: owner })
+        : {})
     }
   });
   const exit = new Promise((resolve, reject) => {
     child.once('exit', resolve);
     child.once('error', reject);
   });
-  fs.closeSync(log);
   try {
     for (let attempt = 0; attempt < 480 && !recorded && child.exitCode === null; attempt++) {
       await delay(250);
@@ -130,7 +136,10 @@ async function turn(mode, removal = false) {
     assert.ok(!system.includes('- agenthub_browser: a real browser'));
     assert.ok(!system.includes(stale));
     if (removal) {
-      assert.match(fs.readFileSync(logPath, 'utf8'), /State restored\./);
+      // Read the original log even while the child is still writing to its descriptor.
+      const output = Buffer.alloc(fs.fstatSync(log).size);
+      const bytes = fs.readSync(log, output, 0, output.length, 0);
+      assert.match(output.toString('utf8', 0, bytes), /State restored\./);
       assert.ok(!fs.existsSync(path.join(dir, 'home/.openclaw/agents/main/agent/APPEND_SYSTEM.md')));
     }
     console.log(JSON.stringify({ pin, mode, removal, hasOwner, hasCapabilities, blocked: false }));
@@ -138,7 +147,7 @@ async function turn(mode, removal = false) {
     try { process.kill(-child.pid, 'SIGTERM'); } catch (error) {
       if (error.code !== 'ESRCH') throw error;
     }
-    await exit;
+    try { await exit; } finally { fs.closeSync(log); }
   }
 }
 

@@ -19,10 +19,9 @@ test('the prompt hook is additive and reads the current session environment', as
   } });
   const env = { ...process.env };
   t.after(() => { process.env = env; });
-  process.env = { RUNTIME: runtime };
-  process.env.AGENTHUB_SYSTEM_PROMPT = 'Owner instructions.\nSecond line.';
+  process.env = { AGENTHUB_OPENCLAW_SYSTEM_CONTEXT: JSON.stringify('Owner instructions.\nSecond line.') };
   assert.deepEqual(build(), { appendSystemContext: 'Owner instructions.\nSecond line.' });
-  delete process.env.AGENTHUB_SYSTEM_PROMPT;
+  process.env.AGENTHUB_OPENCLAW_SYSTEM_CONTEXT = JSON.stringify('');
   assert.equal(build(), undefined);
 });
 
@@ -40,7 +39,12 @@ test('startup preserves other plugins and removes legacy managed prompt content'
   fs.writeFileSync(project, 'project prompt');
 
   for (let start = 0; start < 2; start++) {
-    execFileSync(process.execPath, [path.join(runtime, 'openclaw/session-prompt.mjs'), configPath, dir]);
+    const output = execFileSync(process.execPath,
+      [path.join(runtime, 'openclaw/session-prompt.mjs'), configPath, dir], {
+        env: { RUNTIME: runtime, AGENTHUB_SYSTEM_PROMPT: 'Owner rule.' },
+        encoding: 'utf8'
+      });
+    assert.equal(JSON.parse(output), 'Owner rule.');
   }
 
   const { plugins } = JSON.parse(fs.readFileSync(configPath, 'utf8'));

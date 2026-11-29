@@ -76,9 +76,10 @@ the very problem being avoided.
 
 OpenClaw's embedded interactive and autonomous runs skip the gateway's bootstrap hooks and do
 not pick up the agent directory's `APPEND_SYSTEM.md`. The runtime registers an image-owned prompt
-plugin after restoring state. The plugin reads the current environment at prompt build time and
-appends the available AgentHub capabilities followed by the owner's instructions. The entrypoint
-removes the legacy managed file so it cannot carry old instructions into a gateway run.
+plugin after restoring state. The entrypoint captures the available AgentHub capabilities and the
+owner's instructions from its environment before OpenClaw loads any restored config. The plugin
+appends that context during prompt build. The entrypoint removes the legacy managed file so it
+cannot carry old instructions into a gateway run.
 
 **Writing is unconditional, including the delete.** Codex reads its file from inside the state
 directory restored from the session archive. Removing the file on start when the prompt is empty
