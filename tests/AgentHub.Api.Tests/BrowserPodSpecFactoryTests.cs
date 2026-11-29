@@ -2,6 +2,7 @@ using System.Net;
 using AgentHub.Api.Browser;
 using AgentHub.Api.Models;
 using AgentHub.Api.Persistence;
+using AgentHub.Api.Services;
 using k8s.Models;
 using Xunit;
 
@@ -136,6 +137,33 @@ public sealed class BrowserPodSpecFactoryTests
         Assert.DoesNotContain("lease-secret", resources.Pod.Metadata.Labels.Values);
         Assert.DoesNotContain("lease-secret", resources.Pod.Metadata.Annotations?.Values ?? []);
         Assert.Contains("lease-secret", serialized);
+    }
+
+    [Fact]
+    public void Build_TrustsTheOrganisationCaThroughAReadOnlyManagedPolicy()
+    {
+        var context = Context() with { Options = new BrowserOptions { TrustedCaConfigMap = "company-ca" } };
+
+        var pod = BrowserPodSpecFactory.Build(Session(), Lease(), context).Pod.Spec;
+
+        Assert.Equal("company-ca", Assert.Single(pod.Volumes, v => v.Name == TrustedCa.VolumeName).ConfigMap.Name);
+        var init = Assert.Single(pod.InitContainers, c => c.Name == "trusted-ca");
+        Assert.Contains("CACertificates", init.Command.Last());
+        Assert.True(init.SecurityContext.ReadOnlyRootFilesystem);
+        Assert.Contains(init.VolumeMounts, m => m.MountPath == TrustedCa.ChromiumPolicyDirectory && m.ReadOnlyProperty != true);
+        var browser = Assert.Single(pod.Containers);
+        Assert.True(Assert.Single(browser.VolumeMounts, m => m.MountPath == TrustedCa.ChromiumPolicyDirectory).ReadOnlyProperty);
+        // Never by switching verification off.
+        Assert.DoesNotContain(browser.Args ?? [], a => a.Contains("ignore-certificate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Build_WithoutATrustedCaLeavesChromiumAlone()
+    {
+        var pod = BrowserPodSpecFactory.Build(Session(), Lease(), Context()).Pod.Spec;
+
+        Assert.DoesNotContain(pod.Volumes, v => v.Name == TrustedCa.VolumeName);
+        Assert.DoesNotContain(pod.InitContainers, c => c.Name == "trusted-ca");
     }
 
     private static SessionRecord Session(string id = "session-1") => new()

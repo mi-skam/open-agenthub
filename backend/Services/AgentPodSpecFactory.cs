@@ -393,21 +393,19 @@ public static class AgentPodSpecFactory
             mounts.Add(new V1VolumeMount { Name = "codex-system-config", MountPath = "/etc/codex", ReadOnlyProperty = true });
         }
 
-        // Node downloads attachments directly from storage; the backend's TLS configuration
-        // does not apply to that connection. Add trust without disabling verification.
-        if (!string.IsNullOrWhiteSpace(context.Runtime.TrustedCaConfigMap))
+        // The organisation's CAs, trusted by Node (attachments, the CLIs), curl, git, Python and
+        // Go alike; the backend's TLS configuration does not reach any of them. Verification
+        // stays on: the public roots are kept and the merged bundle only adds to them.
+        var trustedCa = !string.IsNullOrWhiteSpace(context.Runtime.TrustedCaConfigMap);
+        if (trustedCa)
         {
-            volumes.Add(new V1Volume
-            {
-                Name = "trusted-ca",
-                ConfigMap = new V1ConfigMapVolumeSource
-                {
-                    Name = context.Runtime.TrustedCaConfigMap,
-                    Items = [new V1KeyToPath { Key = "ca.crt", Path = "ca.crt" }]
-                }
-            });
-            mounts.Add(new V1VolumeMount { Name = "trusted-ca", MountPath = "/etc/agenthub/ca", ReadOnlyProperty = true });
-            env.Add(new V1EnvVar { Name = "NODE_EXTRA_CA_CERTS", Value = "/etc/agenthub/ca/ca.crt" });
+            volumes.Add(TrustedCa.SourceVolume(context.Runtime.TrustedCaConfigMap));
+            volumes.Add(TrustedCa.BundleVolume());
+            mounts.Add(TrustedCa.SourceMount());
+            mounts.Add(TrustedCa.BundleMount());
+            env.AddRange(TrustedCa.Environment(TrustedCa.SourceFile));
+            // The clone runs before the agent and fetches from the same internal hosts.
+            gitCloneMounts.Add(TrustedCa.BundleMount());
         }
 
         // OpenCode's managed config (/etc/opencode/opencode.json) outranks every config the agent
@@ -442,6 +440,9 @@ public static class AgentPodSpecFactory
         }
 
         var initContainers = new List<V1Container> { TemporaryVolume.Prepare(runtimeImage, context.RuntimeImages.PullPolicy) };
+        // Before git-clone, which reads the bundle through GIT_SSL_CAINFO.
+        if (trustedCa)
+            initContainers.Add(TrustedCa.BuildContainer(context.Runtime.GitCloneImage, null, ContainerSecurity()));
         if (customImage is not null)
         {
             var copyScript = record.Agent switch
@@ -725,18 +726,20 @@ public static class AgentPodSpecFactory
                 fi
                 echo "Clone finished."
                 """;
+            var cloneEnv = new List<V1EnvVar>
+            {
+                new() { Name = "REPOS", Value = reposEnv },
+                new() { Name = "REPOSITORY_CHECKPOINTS", Value = checkpoints },
+                new() { Name = "WORKSPACE_FINGERPRINT", Value = SessionWorkspaceVolumes.Fingerprint(context.Workspace?.Repositories ?? "[]") },
+                new() { Name = "HOME", Value = home }
+            };
+            if (trustedCa) cloneEnv.Add(new V1EnvVar { Name = "GIT_SSL_CAINFO", Value = TrustedCa.BundleFile });
             initContainers.Add(new V1Container
             {
                 Name = "git-clone", Image = context.Runtime.GitCloneImage,
                 Command = new List<string> { "/bin/sh", "-c", ShellScript(context.Workspace is null ? cloneScript :
                     SessionWorkspaceVolumes.BootstrapGuard + "\n" + cloneScript + "\n" + SessionWorkspaceVolumes.BootstrapComplete) },
-                Env = new List<V1EnvVar>
-                {
-                    new() { Name = "REPOS", Value = reposEnv },
-                    new() { Name = "REPOSITORY_CHECKPOINTS", Value = checkpoints },
-                    new() { Name = "WORKSPACE_FINGERPRINT", Value = SessionWorkspaceVolumes.Fingerprint(context.Workspace?.Repositories ?? "[]") },
-                    new() { Name = "HOME", Value = home }
-                },
+                Env = cloneEnv,
                 VolumeMounts = gitCloneMounts, SecurityContext = ContainerSecurity()
             });
         }

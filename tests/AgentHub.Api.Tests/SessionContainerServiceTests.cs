@@ -36,6 +36,42 @@ public sealed class SessionContainerServiceTests
     }
 
     [Fact]
+    public async Task Run_PassesTheSessionsNamespaceCaToTheHelper()
+    {
+        const string pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        var cluster = new FakeCluster();
+        cluster.ConfigMaps["agenthub-sessions/company-ca/ca.crt"] = pem;
+
+        await Service(cluster, trustedCa: "company-ca").RunAsync(Session(), Request());
+
+        var init = Assert.Single(cluster.Pods["db"].Spec.InitContainers);
+        Assert.Equal("registry.example.com/git:1", init.Image);
+        Assert.Equal(pem, Assert.Single(init.Env, e => e.Name == TrustedCa.PemEnv).Value);
+    }
+
+    [Fact]
+    public async Task Run_RefusesAHelperWhenTheConfiguredCaIsMissing()
+    {
+        var cluster = new FakeCluster();
+
+        var error = await Assert.ThrowsAsync<ContainerRequestException>(
+            () => Service(cluster, trustedCa: "company-ca").RunAsync(Session(), Request()));
+
+        Assert.Contains("company-ca", error.Message);
+        Assert.DoesNotContain("pod db", cluster.Calls);
+    }
+
+    [Fact]
+    public async Task Run_WithoutACaReadsNoConfigMap()
+    {
+        var cluster = new FakeCluster();
+        await Service(cluster).RunAsync(Session(), Request());
+
+        Assert.DoesNotContain(cluster.Calls, c => c.StartsWith("read configmap", StringComparison.Ordinal));
+        Assert.Null(cluster.Pods["db"].Spec.InitContainers);
+    }
+
+    [Fact]
     public async Task Run_RetriesWhileTheFreshRoleBindingIsNotYetVisible()
     {
         var cluster = new FakeCluster { RbacDenialsBeforeQuota = 2 };
@@ -197,10 +233,13 @@ public sealed class SessionContainerServiceTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
 
-    private static SessionContainerService Service(FakeCluster cluster, bool enabled = true, int maxPods = 5) =>
+    private static SessionContainerService Service(FakeCluster cluster, bool enabled = true, int maxPods = 5,
+        string? trustedCa = null) =>
         new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["AgentHub:Namespace"] = "agenthub-sessions",
+            ["AgentHub:TrustedCaConfigMap"] = trustedCa,
+            ["AgentHub:GitCloneImage"] = "registry.example.com/git:1",
             ["SessionContainers:Enabled"] = enabled.ToString(),
             ["SessionContainers:HubId"] = "agenthub",
             ["SessionContainers:NamespacePrefix"] = "agenthub-sessions-",
@@ -286,6 +325,12 @@ public sealed class SessionContainerServiceTests
         {
             Calls.Add($"delete policies {namespaceName} {labelSelector}");
             return Task.CompletedTask;
+        }
+        public Dictionary<string, string> ConfigMaps { get; } = [];
+        public Task<string?> ReadConfigMapValueAsync(string namespaceName, string name, string key, CancellationToken ct = default)
+        {
+            Calls.Add($"read configmap {namespaceName}/{name}/{key}");
+            return Task.FromResult(ConfigMaps.GetValueOrDefault($"{namespaceName}/{name}/{key}"));
         }
     }
 

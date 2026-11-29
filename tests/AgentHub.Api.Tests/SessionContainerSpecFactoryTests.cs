@@ -182,6 +182,52 @@ public sealed class SessionContainerSpecFactoryTests
     }
 
     [Fact]
+    public void Pod_WithATrustedCaBuildsTheBundleInAnInitContainerAndPointsTheToolsAtIt()
+    {
+        const string pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        var request = Postgres() with
+        {
+            Env = new Dictionary<string, string> { ["REQUESTS_CA_BUNDLE"] = "/opt/own.pem" },
+            WritableRootFilesystem = true
+        };
+        var (pod, _) = SessionContainerSpecFactory.BuildPod(Options,
+            new AgentPodRuntimeSettings { GitCloneImage = "registry.example.com/git:1" }, SessionId, false, request, pem);
+
+        var init = Assert.Single(pod.Spec.InitContainers);
+        Assert.Equal("registry.example.com/git:1", init.Image);
+        Assert.Equal(pem, Assert.Single(init.Env, e => e.Name == TrustedCa.PemEnv).Value);
+        Assert.Equal(TrustedCa.BundleDirectory, Assert.Single(init.VolumeMounts).MountPath);
+        // The helper's writable root is its own request; the init container stays read-only.
+        AssertEquivalent(AgentPodSpecFactory.ContainerSecurity(false), init.SecurityContext);
+
+        var main = Assert.Single(pod.Spec.Containers);
+        Assert.True(Assert.Single(main.VolumeMounts, m => m.MountPath == TrustedCa.BundleDirectory).ReadOnlyProperty);
+        Assert.Equal(TrustedCa.BundleFile, Assert.Single(main.Env, e => e.Name == "SSL_CERT_FILE").Value);
+        Assert.Equal(TrustedCa.BundleFile, Assert.Single(main.Env, e => e.Name == "GIT_SSL_CAINFO").Value);
+        Assert.Equal(TrustedCa.BundleCaFile, Assert.Single(main.Env, e => e.Name == "NODE_EXTRA_CA_CERTS").Value);
+        // The request's own value wins and is not duplicated.
+        Assert.Equal("/opt/own.pem", Assert.Single(main.Env, e => e.Name == "REQUESTS_CA_BUNDLE").Value);
+        Assert.Contains(pod.Spec.Volumes, v => v.Name == TrustedCa.BundleVolumeName && v.EmptyDir is not null);
+    }
+
+    [Fact]
+    public void Pod_WithoutATrustedCaIsUnchanged()
+    {
+        var (pod, _) = SessionContainerSpecFactory.BuildPod(Options, new AgentPodRuntimeSettings(), SessionId, false, Postgres());
+
+        Assert.Null(pod.Spec.InitContainers);
+        Assert.DoesNotContain(pod.Spec.Containers[0].Env ?? [], e => e.Name == "SSL_CERT_FILE");
+    }
+
+    [Fact]
+    public void Validate_RefusesAVolumeOverTheCaBundle()
+    {
+        var request = Postgres() with { Volumes = [new ContainerVolumeRequest("/etc/agenthub/ca-bundle", null)] };
+
+        Assert.Throws<ContainerRequestException>(() => SessionContainerSpecFactory.Validate(request, Options));
+    }
+
+    [Fact]
     public void Pod_OfARootSessionGetsTheRootSessionsContextAndNoMore()
     {
         var (pod, _) = SessionContainerSpecFactory.BuildPod(Options, new AgentPodRuntimeSettings(), SessionId, true, Postgres());

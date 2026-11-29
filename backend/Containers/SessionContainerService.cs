@@ -29,7 +29,12 @@ public sealed class SessionContainerService : ISessionContainerCleanup
         ILogger<SessionContainerService> log, Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _options = configuration.GetSection("SessionContainers").Get<SessionContainerOptions>() ?? new SessionContainerOptions();
-        _runtime = new AgentPodRuntimeSettings { RuntimeClassName = configuration["AgentHub:RuntimeClassName"] ?? "" };
+        _runtime = new AgentPodRuntimeSettings
+        {
+            RuntimeClassName = configuration["AgentHub:RuntimeClassName"] ?? "",
+            GitCloneImage = configuration["AgentHub:GitCloneImage"] is { Length: > 0 } cloneImage ? cloneImage : "alpine/git:2.45.2",
+            TrustedCaConfigMap = configuration["AgentHub:TrustedCaConfigMap"] ?? ""
+        };
         _sessionsNamespace = configuration["AgentHub:Namespace"] ?? "agenthub-sessions";
         _cluster = cluster;
         _log = log;
@@ -55,7 +60,8 @@ public sealed class SessionContainerService : ISessionContainerCleanup
         if (existing.Count >= _options.MaxPods)
             throw new ContainerRequestException($"this session already runs {existing.Count} containers, the limit is {_options.MaxPods}.");
 
-        var (pod, service) = SessionContainerSpecFactory.BuildPod(_options, _runtime, session.Id, asRoot, request);
+        var trustedCa = await TrustedCaAsync(ct);
+        var (pod, service) = SessionContainerSpecFactory.BuildPod(_options, _runtime, session.Id, asRoot, request, trustedCa);
         try
         {
             if (!await RetryForbiddenAsync(() => _cluster.CreatePodAsync(pod, ct), ct))
@@ -206,6 +212,23 @@ public sealed class SessionContainerService : ISessionContainerCleanup
             // Not a Status body (a proxy in front of the API server, say): the code is all there is.
             return "forbidden";
         }
+    }
+
+    /// <summary>
+    /// Read on every start rather than cached: the agent pod picks up a changed bundle at its
+    /// next start, and a helper started after that should not trust an older one. A missing
+    /// map refuses the helper, as it keeps the session pod itself from starting; a helper that
+    /// silently lacked the organisation's CA would fail later with a TLS error nobody connects
+    /// to this setting.
+    /// </summary>
+    private async Task<string?> TrustedCaAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_runtime.TrustedCaConfigMap)) return null;
+        var pem = await _cluster.ReadConfigMapValueAsync(_sessionsNamespace, _runtime.TrustedCaConfigMap, "ca.crt", ct);
+        if (string.IsNullOrWhiteSpace(pem))
+            throw new ContainerRequestException(
+                $"the trusted CA ConfigMap '{_runtime.TrustedCaConfigMap}' has no ca.crt in {_sessionsNamespace}; ask an administrator to fix agent.trustedCaConfigMap.");
+        return pem;
     }
 
     private static string OneLine(string value) => value.Replace("\r", "").Replace("\n", "");

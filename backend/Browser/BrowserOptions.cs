@@ -17,6 +17,9 @@ public sealed class BrowserOptions
     public int CookieCheckpointSeconds { get; set; } = 60;
     public int CookieStateMaxBytes { get; set; } = 1_048_576;
     public int[] ExtraEgressPorts { get; set; } = [];
+    /// <summary>agent.trustedCaConfigMap: the organisation's CAs, trusted by Chromium through
+    /// a managed policy (docs/agent-trusted-ca.md). Empty leaves Chromium's own roots alone.</summary>
+    public string TrustedCaConfigMap { get; set; } = "";
 
     /// <summary>
     /// Ports on the session's own pod that the browser may open, so an agent can serve a

@@ -31,6 +31,8 @@ public interface ISessionContainerCluster
     Task DeleteServiceAsync(string namespaceName, string name, CancellationToken ct = default);
     Task DeleteNamespaceAsync(string name, CancellationToken ct = default);
     Task DeleteNetworkPoliciesAsync(string namespaceName, string labelSelector, CancellationToken ct = default);
+    /// <summary>One key of a ConfigMap; null when the map or the key does not exist.</summary>
+    Task<string?> ReadConfigMapValueAsync(string namespaceName, string name, string key, CancellationToken ct = default);
 }
 
 public sealed class KubernetesSessionContainerCluster : ISessionContainerCluster
@@ -43,6 +45,16 @@ public sealed class KubernetesSessionContainerCluster : ISessionContainerCluster
             ? KubernetesClientConfiguration.InClusterConfig()
             : KubernetesClientConfiguration.BuildConfigFromConfigFile();
         _k8s = new Kubernetes(config);
+    }
+
+    public async Task<string?> ReadConfigMapValueAsync(string namespaceName, string name, string key, CancellationToken ct = default)
+    {
+        try
+        {
+            var map = await _k8s.CoreV1.ReadNamespacedConfigMapAsync(name, namespaceName, cancellationToken: ct);
+            return map.Data is not null && map.Data.TryGetValue(key, out var value) ? value : null;
+        }
+        catch (HttpOperationException error) when (error.Response.StatusCode == HttpStatusCode.NotFound) { return null; }
     }
 
     public async Task<V1Namespace?> GetNamespaceAsync(string name, CancellationToken ct = default)

@@ -86,6 +86,34 @@ public class AgentPodSpecFactoryTests
         Assert.Equal("/etc/agenthub/ca", mount.MountPath);
         Assert.Contains(container.Env, e => e.Name == "NODE_EXTRA_CA_CERTS" && e.Value == "/etc/agenthub/ca/ca.crt");
         Assert.DoesNotContain(container.Env, e => e.Name == "NODE_TLS_REJECT_UNAUTHORIZED");
+        foreach (var name in new[] { "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO" })
+            Assert.Equal("/etc/agenthub/ca-bundle/ca-certificates.crt", Assert.Single(container.Env, e => e.Name == name).Value);
+        Assert.True(Assert.Single(container.VolumeMounts, m => m.MountPath == "/etc/agenthub/ca-bundle").ReadOnlyProperty);
+
+        var build = Assert.Single(pod.InitContainers, c => c.Name == "trusted-ca");
+        Assert.Equal(Context().Runtime.GitCloneImage, build.Image);
+        Assert.Contains("ca-certificates.crt", build.Command.Last());
+        Assert.Equal(["/etc/agenthub/ca", "/etc/agenthub/ca-bundle"], build.VolumeMounts.Select(m => m.MountPath).Order());
+        Assert.True(build.SecurityContext.ReadOnlyRootFilesystem);
+    }
+
+    [Fact]
+    public void TrustedCa_BundleIsBuiltBeforeTheCloneWhichUsesIt()
+    {
+        var runtime = Context().Runtime with { TrustedCaConfigMap = "runtime-ca" };
+        var request = new CreateSessionRequest
+        {
+            Agent = AgentKind.Claude, AuthMode = AgentAuthMode.Subscription,
+            Repos = [new RepoRef { Url = "https://git.example.com/team/app.git" }]
+        };
+        var pod = AgentPodSpecFactory.Build(Record(AgentKind.Claude, AgentAuthMode.Subscription, SessionMode.Interactive),
+            request, Context() with { Runtime = runtime });
+
+        var names = pod.InitContainers.Select(c => c.Name).ToList();
+        Assert.True(names.IndexOf("trusted-ca") < names.IndexOf("git-clone"));
+        var clone = pod.InitContainers.Single(c => c.Name == "git-clone");
+        Assert.Equal("/etc/agenthub/ca-bundle/ca-certificates.crt", Assert.Single(clone.Env, e => e.Name == "GIT_SSL_CAINFO").Value);
+        Assert.Contains(clone.VolumeMounts, m => m.MountPath == "/etc/agenthub/ca-bundle");
     }
 
     [Fact]
@@ -94,6 +122,8 @@ public class AgentPodSpecFactoryTests
         var pod = Build(AgentKind.Claude, AgentAuthMode.Subscription);
         Assert.DoesNotContain(pod.Volumes, v => v.Name == "trusted-ca");
         Assert.DoesNotContain(Assert.Single(pod.Containers).Env, e => e.Name == "NODE_EXTRA_CA_CERTS");
+        Assert.DoesNotContain(Assert.Single(pod.Containers).Env, e => e.Name == "SSL_CERT_FILE");
+        Assert.DoesNotContain(pod.InitContainers, c => c.Name == "trusted-ca");
     }
 
     [Theory]

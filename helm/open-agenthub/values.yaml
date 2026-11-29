@@ -130,9 +130,16 @@ agent:
   # the image tag moves (e.g. :latest) so nodes don't serve a stale cache.
   pullPolicy: IfNotPresent
   runtimeClassName: ""
-  # Existing ConfigMap in sessionsNamespace with a PEM CA bundle under ca.crt.
-  # Mounted read-only for all providers; Node uses it in addition to public roots.
-  # Takes effect when a session pod starts. Empty preserves the default trust store.
+  # Existing ConfigMap in sessionsNamespace with your organisation's PEM CA bundle under ca.crt
+  # (docs/agent-trusted-ca.md). Trusted in addition to the public roots, never instead of them:
+  # - agent container and git clone: Node, curl, git, Python (requests/pip), Go and OpenSSL
+  #   through a merged bundle and SSL_CERT_FILE, REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE,
+  #   GIT_SSL_CAINFO; NODE_EXTRA_CA_CERTS as before. Java keystores are not changed.
+  # - helper containers (sessionContainers): the same variables and the bundle under
+  #   /etc/agenthub/ca-bundle; whether a tool honours them depends on the image.
+  # - browser: Chromium's CACertificates policy.
+  # The merged bundle is built by an init container in agent.gitCloneImage.
+  # Takes effect when a session pod or browser starts. Empty preserves the default trust store.
   trustedCaConfigMap: ""
   maxCpu: "2"
   maxMemory: 4Gi
