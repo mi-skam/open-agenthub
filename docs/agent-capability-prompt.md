@@ -37,9 +37,9 @@ interactive sessions:
 - **OpenClaw 2026.7.1-2** carried neither — and, already before this change, not the owner's system
   prompt either. Its embedded run (`openclaw tui --local`, `openclaw agent --local`) builds its own
   system prompt and does not read `APPEND_SYSTEM.md`; the bundled `bootstrap-extra-files` hook is
-  not loaded outside the gateway; MCP server instructions do not reach the request. The only
-  supported route left is an OpenClaw plugin on `before_prompt_build`, which is a new runtime
-  component and is left to its own change.
+  not loaded outside the gateway; MCP server instructions do not reach the request. So for now
+  neither the block nor the instructions reach an OpenClaw model; see #588, which takes the one
+  supported route left, an OpenClaw plugin on `before_prompt_build`.
 - **Cursor** cannot be run against a mock model (its CLI only talks to its own service). The rule
   file it reads is covered by the unit tests.
 
