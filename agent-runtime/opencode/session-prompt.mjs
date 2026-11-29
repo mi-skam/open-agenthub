@@ -1,5 +1,9 @@
 import { pathToFileURL } from 'node:url';
 import { writeSystemPromptFile } from '../common/system-prompt-file.mjs';
+import platformCapabilities from '../common/platform-capabilities.js';
+
+// The owner's prompt behind the list of built-in tools this session has (#585).
+const { sessionSystemPrompt } = platformCapabilities;
 
 /**
  * Gives an OpenCode session the caller's extra system prompt.
@@ -16,4 +20,4 @@ export function writeOpenCodeSystemPrompt(filePath, systemPrompt) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  writeOpenCodeSystemPrompt(process.argv[2], process.env.AGENTHUB_SYSTEM_PROMPT);
+  writeOpenCodeSystemPrompt(process.argv[2], sessionSystemPrompt(process.env));

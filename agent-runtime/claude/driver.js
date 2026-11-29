@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const modelEndpoint = require('../common/model-endpoint');
+const { sessionSystemPrompt } = require('../common/platform-capabilities');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function prepare(env) {
@@ -102,7 +103,7 @@ function buildCommand(env, allowResume) {
   const mode = (env.AGENTHUB_MODE || 'interactive').toLowerCase();
   const uiMode = (env.AGENTHUB_UI_MODE || 'terminal').toLowerCase();
   const prompt = env.AGENTHUB_PROMPT || '';
-  const systemPrompt = env.AGENTHUB_SYSTEM_PROMPT || '';
+  const systemPrompt = sessionSystemPrompt(env);
   let sessionId = env.AGENTHUB_CLAUDE_SESSION_ID || '';
   if (allowResume && env.AGENTHUB_RESUME === '1') {
     try {
@@ -125,7 +126,8 @@ function buildCommand(env, allowResume) {
 
   // --append-system-prompt, not --system-prompt: the latter *replaces* Claude Code's own system
   // prompt, taking its tool and environment instructions with it, so a caller adding one line of
-  // persona would silently disable the agent.
+  // persona would silently disable the agent. The text is the list of AgentHub's built-in tools
+  // this session has, then the owner's own prompt (#585).
   if (systemPrompt) args.push('--append-system-prompt', systemPrompt);
 
   if (mode === 'interactive' && uiMode === 'chat') {

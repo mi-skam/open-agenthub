@@ -9,7 +9,15 @@ const text = value => ({
 });
 
 const client = new NetworkBackendClient();
-const server = new McpServer({ name: 'agenthub_network', version: '1.0.0' });
+// Instructions, because a CLI that defers tool schemas shows the model little more than this
+// server's name, and a blocked connection otherwise reads like a broken service (#585).
+const server = new McpServer({ name: 'agenthub_network', version: '1.0.0' }, {
+  instructions: 'This session\'s network is restricted: outgoing traffic is limited to DNS, HTTP(S) '
+    + 'and SSH, and other ports are closed. If a connection to an outside service times out or '
+    + 'is refused, call port_request with direction "egress" instead of giving up. To open a server you run here in the AgentHub '
+    + 'browser, request its port with direction "browser_to_agent". The owner approves each '
+    + 'request; port_list shows what is open.'
+});
 
 const register = (name, config, handler) => server.registerTool(name, config, async input => {
   try { return await handler(input ?? {}); }

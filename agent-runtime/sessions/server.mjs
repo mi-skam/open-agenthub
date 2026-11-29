@@ -15,7 +15,17 @@ const text = value => ({
 });
 
 const client = new SessionsBackendClient();
-const server = new McpServer({ name: 'agenthub_sessions', version: '1.0.0' });
+// Instructions, because a CLI that defers tool schemas shows the model little more than this
+// server's name, and an agent that did not know secret_request existed asked the user to paste
+// an API key into the conversation, where it stays in the transcript (#585).
+const server = new McpServer({ name: 'agenthub_sessions', version: '1.0.0' }, {
+  instructions: 'AgentHub platform tools for this session. Secrets: when you need a credential '
+    + '(API key, token, password, key file), call secret_request; never ask the user to paste it '
+    + 'into the conversation. secrets_list shows which secrets you already have and where to read '
+    + 'them. Agents: agents_list, agent_send and agent_inbox reach other agents; session_create '
+    + 'starts a child session for work that can run in parallel. container_run, when offered, starts '
+    + 'a service container such as a database next to this session.'
+});
 
 const register = (name, config, handler) => server.registerTool(name, config, async input => {
   try { return await handler(input ?? {}); }

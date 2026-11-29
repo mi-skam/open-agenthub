@@ -101,6 +101,24 @@ test('Claude appends a caller system prompt in every mode without replacing its 
     ['--append-system-prompt', 'be terse', '-p', 'fix it', '--permission-mode', 'acceptEdits']);
 });
 
+test('Claude appends the built-in tool list before the owner prompt (#585)', () => {
+  const runtime = require('node:path').join(__dirname, '..', '..');
+  const withTools = driver.buildCommand(environment({
+    RUNTIME: runtime, AGENTHUB_BROWSER_ENABLED: '1', AGENTHUB_SPAWN_MCP_ENABLED: '1',
+    AGENTHUB_SYSTEM_PROMPT: 'be terse'
+  }), true);
+  const appended = withTools.args[withTools.args.indexOf('--append-system-prompt') + 1];
+  assert.match(appended, /^# AgentHub session\n/);
+  assert.match(appended, /secret_request/);
+  assert.ok(appended.endsWith('\n\nbe terse'));
+
+  const blocked = driver.buildCommand(environment({
+    RUNTIME: runtime, AGENTHUB_BROWSER_ENABLED: '1',
+    AGENTHUB_BLOCKED_MCP_SERVERS: '["agenthub_browser"]'
+  }), true);
+  assert.ok(!blocked.args.includes('--append-system-prompt'));
+});
+
 test('Claude does not re-submit the prompt when resuming an interactive session', () => {
   // The restored conversation already contains the task; repeating it would start the work over.
   assert.deepEqual(driver.buildCommand(environment({

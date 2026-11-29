@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { writeSystemPromptFile } from '../common/system-prompt-file.mjs';
+import platformCapabilities from '../common/platform-capabilities.js';
+
+// The owner's prompt behind the list of built-in tools this session has (#585).
+const { sessionSystemPrompt } = platformCapabilities;
 
 /**
  * Gives a Codex session the caller's extra system prompt, and pre-accepts the folder-trust
@@ -57,6 +61,6 @@ export function trustCodexProject(configPath, dir) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [codexHome, configPath, workdir] = process.argv.slice(2);
-  writeCodexSystemPrompt(codexHome, process.env.AGENTHUB_SYSTEM_PROMPT);
+  writeCodexSystemPrompt(codexHome, sessionSystemPrompt(process.env));
   trustCodexProject(configPath, workdir);
 }

@@ -276,7 +276,15 @@ export function createFilesToolHandlers(options = {}) {
 }
 
 export function createFilesServer(options = {}) {
-  const server = new McpServer({ name: 'agenthub_files', version: '1.0.0' });
+  // Instructions, because a CLI that defers tool schemas shows the model little more than this
+  // server's name, and results otherwise stayed on the pod's disk where the user cannot see them
+  // (#585).
+  const server = new McpServer({ name: 'agenthub_files', version: '1.0.0' }, {
+    instructions: 'The session\'s Files, which the user sees in the web app. To show the user a '
+      + 'result (an image, chart, PDF, HTML page, document or video), call present_file; to hand '
+      + 'over a file without showing it, upload_file. list_files and read_file reach files the '
+      + 'user added to this session.'
+  });
   const { handlers, schemas } = createFilesToolHandlers(options);
   const descriptions = {
     list_display_capabilities: 'Report which file types and previews can be displayed.',
