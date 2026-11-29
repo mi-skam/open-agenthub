@@ -17,7 +17,10 @@ import ConversationImage from './ConversationImage.vue'
 // agent is still coming up. An empty conversation is then expected, not a failure, so this wins over
 // a load error (#241); polling keeps going and the first entry replaces it.
 const props = defineProps({ sessionId: String, sharedToken: String, items: { type: Array, default: () => [] }, loading: Boolean, error: String, starting: String, canQuote: Boolean, source: String, inviting: Boolean,
-  hasEarlier: Boolean, startIndex: { type: Number, default: 0 }, pending: { type: Array, default: () => [] } })
+  hasEarlier: Boolean, startIndex: { type: Number, default: 0 }, pending: { type: Array, default: () => [] },
+  // Approvals decided in this view (#579), { key, text, at }: one line each after the conversation,
+  // where the full prompt with its buttons stood until it was answered.
+  decided: { type: Array, default: () => [] } })
 defineEmits(['quote', 'retry', 'dismiss-pending', 'send-pending', 'load-earlier'])
 const scroller = ref(null)
 const query = ref('')
@@ -43,7 +46,7 @@ function latest() {
   following.value = true
   nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
 }
-watch([() => props.items, () => props.pending, query], async () => {
+watch([() => props.items, () => props.pending, () => props.decided, query], async () => {
   await nextTick()
   if (earlierHeight !== null && scroller.value) {
     // Native scroll anchoring may already have moved scrollTop; adding to it moves twice.
@@ -59,6 +62,7 @@ watch([() => props.items, () => props.pending, query], async () => {
   <section class="conversation" aria-label="Conversation" data-workspace-conversation>
     <div class="conversation-toolbar">
       <span>{{ source === 'native' ? 'Conversation' : 'Terminal history' }}</span>
+      <span class="toolbar-actions"><slot name="actions" /></span>
       <input v-model="query" type="search" aria-label="Search conversation" placeholder="Find in conversation…">
     </div>
     <div ref="scroller" class="conversation-scroll" @scroll.passive="onScroll">
@@ -97,6 +101,9 @@ watch([() => props.items, () => props.pending, query], async () => {
             <MessageActions :text="item.text" :can-quote="canQuote" @quote="$emit('quote', $event)" />
           </article>
         </template>
+        <p v-for="entry in (query.trim() ? [] : decided)" :key="entry.key" class="conversation-note decided" data-decided-approval
+          :data-decision="entry.decision">{{ entry.text }}<time v-if="entry.at" class="message-time"
+            :datetime="isoMessageTime(entry.at)" :title="fullMessageTime(entry.at)">{{ shortMessageTime(entry.at) }}</time></p>
         <ol v-if="pending.length && !query.trim()" class="pending" aria-label="Waiting for the agent" data-pending-messages>
           <li v-for="entry in pending" :key="entry.key" class="message message-pending" :class="'pending-' + entry.kind" data-pending-message :data-pending-kind="entry.kind">
             <span class="message-label">{{ entry.label }} <span class="pending-state">· {{ entry.state }}</span><time v-if="entry.at" class="message-time"
@@ -123,14 +130,20 @@ watch([() => props.items, () => props.pending, query], async () => {
 
 <style scoped>
 .conversation { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
-.conversation-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; color: var(--muted-3); font-size: 11px; }
-.conversation-toolbar input { width: min(240px, 55%); border: 1px solid transparent; background: transparent; padding: 5px 8px; font-size: 12px; }
+.conversation-toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--muted-3); font-size: 11px; border-bottom: 1px solid var(--border); }
+.toolbar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.toolbar-actions:empty { display: none; }
+.toolbar-actions:not(:empty) + input { margin-left: 0; }
+.toolbar-actions :deep(button) { border: 0; background: transparent; color: var(--muted-2); font-size: 11px; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
+.toolbar-actions :deep(button[aria-expanded=true]) { color: var(--strong); background: var(--panel-2); }
+.conversation-toolbar input { width: min(220px, 40%); margin-left: auto; border: 1px solid transparent; background: transparent; padding: 5px 8px; font-size: 12px; }
 .conversation-toolbar input:focus { border-color: var(--border-2); background: var(--panel); }
 .conversation-scroll { flex: 1; overflow-y: auto; min-height: 0; }
-.timeline { display: flex; flex-direction: column; max-width: 840px; margin: auto; padding: 16px 32px 36px; gap: 12px; }
+.timeline { display: flex; flex-direction: column; max-width: 840px; margin: auto; padding: 12px 32px 24px; gap: 12px; }
 .conversation-boundary { display: flex; align-items: center; gap: 12px; color: var(--muted-3); font-size: 12px; padding: 16px 0; }
 .conversation-boundary::before, .conversation-boundary::after { content: ""; flex: 1; border-top: 1px solid var(--border-2); }
 .conversation-note { margin: 0; color: var(--muted-3); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+.conversation-note.decided { text-align: left; font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .message { min-width: 0; font-size: 14px; line-height: 1.7; padding: 10px 0; }
 .message-label { display: block; margin-bottom: 8px; color: var(--muted-3); font-size: 11px; font-weight: 600; }
 .message-user { align-self: flex-end; max-width: 88%; padding: 14px 18px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 16px; }

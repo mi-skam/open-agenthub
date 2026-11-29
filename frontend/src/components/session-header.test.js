@@ -58,7 +58,9 @@ describe('session bar (#551)', () => {
     wrapper = mountTerminal()
     await flushPromises()
     const bar = barOnly(wrapper)
-    expect(bar.querySelector('[data-model-switch]')).not.toBeNull()
+    // The model moved to the composer (#579).
+    expect(bar.querySelector('[data-model-switch]')).toBeNull()
+    expect(wrapper.get('[data-workspace-composer]').find('[data-model-switch-toggle]').exists()).toBe(true)
     expect(bar.querySelector('[data-open-workspace]')).not.toBeNull()
     expect(bar.querySelector('[data-share-toggle]')).not.toBeNull()
     expect([...bar.querySelectorAll('button')].some(b => b.getAttribute('aria-label') === 'Pause')).toBe(true)
@@ -128,11 +130,17 @@ describe('session bar (#551)', () => {
   })
 
   it('gives a viewer the view switch, the read-only model and Files only', async () => {
+    mocks.api.sessionModels.mockResolvedValueOnce({ selected: 'model-a', switchMode: 'live', canSwitch: false, models: [] })
     wrapper = mountTerminal({ session: session({ accessRole: 'Viewer' }) })
     await flushPromises()
     const bar = barOnly(wrapper)
     expect(bar.querySelector('[data-share-toggle]')).toBeNull()
-    expect(bar.querySelector('[data-model-readonly], [data-model-switch]')).not.toBeNull()
+    // No composer for a viewer: the model is read-only in the conversation's toolbar (#579).
+    expect(bar.querySelector('[data-model-switch]')).toBeNull()
+    expect(wrapper.find('[data-workspace-composer]').exists()).toBe(false)
+    expect(wrapper.get('.conversation-toolbar').find('[data-model-readonly]').exists()).toBe(true)
+    expect(wrapper.find('[data-model-switch-toggle]').exists()).toBe(false)
+    expect(wrapper.find('[data-auto-approve-toggle]').exists()).toBe(false)
     expect(bar.textContent).toContain('Read-only')
     const items = wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())
     expect(items).toEqual(['Files'])

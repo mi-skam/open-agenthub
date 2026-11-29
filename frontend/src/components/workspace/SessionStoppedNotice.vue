@@ -23,12 +23,14 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
   </section>
 </template>
 <style scoped>
-.stopped-notice { display: flex; flex: none; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--warn); background: var(--panel-2); color: var(--strong); }
+/* Compact (#579): it stands for as long as the session is stopped, so every pixel of it is one
+   the conversation above does not get. */
+.stopped-notice { display: flex; flex: none; align-items: center; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--warn); background: var(--panel-2); color: var(--strong); }
 .stopped-icon { color: var(--warn); font-size: 18px; }
-.stopped-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
-.stopped-text strong { font-size: 15px; }
+.stopped-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.stopped-text strong { font-size: 13px; }
 .stopped-text a { color: var(--accent); font-size: 12px; }
 .stopped-text > span { font-size: 12px; line-height: 1.5; color: var(--muted); }
-button { flex: none; padding: 9px 16px; border-radius: 9px; font-size: 13px; }
+button { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12px; }
 @media (max-width: 640px) { .stopped-notice { padding: 12px; gap: 10px; flex-wrap: wrap; } .stopped-text { flex-basis: calc(100% - 30px); } button { margin-left: 28px; } }
 </style>

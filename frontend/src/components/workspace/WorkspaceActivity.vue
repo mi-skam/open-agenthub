@@ -29,7 +29,7 @@ const stalledText = computed(() => {
   </div>
 </template>
 <style scoped>
-.workspace-activity { display: flex; flex: none; align-items: center; gap: 10px; padding: 10px 24px; border-top: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 13px; }
+.workspace-activity { display: flex; flex: none; align-items: center; gap: 10px; padding: 6px 24px; border-top: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 13px; }
 .activity-mark { width: 12px; height: 12px; flex: none; box-sizing: border-box; border: 2px solid var(--warn); border-radius: 50%; }
 .working .activity-mark { border-color: var(--border-2); border-top-color: var(--accent); animation: activity-turn 1s linear infinite; }
 .stalled { flex-wrap: wrap; color: var(--text); }
