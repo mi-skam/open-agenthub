@@ -23,6 +23,9 @@ const REPO = path.resolve(HERE, '../..')
 const RIG = process.env.RIG || os.homedir() + '/rig'
 const KUBECTL = process.env.KUBECTL || 'kubectl'
 const KC = RIG + '/k8s/kubeconfig'
+// The script's own checks always read the cluster as admin. The backend uses the admin kubeconfig
+// too, unless BACKEND_KUBECONFIG names one for the chart's ServiceAccount (chart-rbac.sh, #590).
+const BACKEND_KC = process.env.BACKEND_KUBECONFIG || KC
 const NS = 'agenthub-sessions'
 const PG_BASE = process.env.PG || 'Host=127.0.0.1;Port=54329;Username=postgres;Database=postgres'
 const DBNAME = `handover501_${Date.now()}`
@@ -73,7 +76,7 @@ try { k('create', 'sa', 'agenthub-agent') } catch { }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'proof501-'))
 fs.mkdirSync(path.join(home, '.kube'))
-fs.copyFileSync(KC, path.join(home, '.kube', 'config'))
+fs.copyFileSync(BACKEND_KC, path.join(home, '.kube', 'config'))
 const dpCert = path.join(home, 'dp-cert.pem'), dpKey = path.join(home, 'dp-key.pem')
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=proof501',
   '-keyout', dpKey, '-out', dpCert], { stdio: 'ignore' })

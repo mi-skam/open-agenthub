@@ -18,7 +18,7 @@ both in Chromium, and the script checks the result over HTTP, in the API server 
 |---|---|
 | Backend | the branch's real `AgentHub.Api.dll`, restarted in each mode on the same database |
 | Identity | `identity.mjs`: a local OIDC fixture with real RS256 tokens, PKCE and single-use codes, reached through the Vite proxy at `/__identity` |
-| Kubernetes | a real kube-apiserver + etcd + kube-controller-manager (job, cronjob controllers); the backend uses the admin kubeconfig (RBAC is not under test here) |
+| Kubernetes | a real kube-apiserver + etcd + kube-controller-manager (job, cronjob controllers); the backend uses the admin kubeconfig, or the chart's own ServiceAccount with `chart-rbac.sh` (below) |
 | Kubelet | `tests/SessionResourcesProof/kubelet.mjs`: marks session pods Running and uploads a real state archive to the pod's own presigned URL |
 | Database | real Postgres, a fresh database per run |
 | Object storage | real S3-compatible storage (Garage) |
@@ -46,8 +46,8 @@ The script starts the issuer, Vite, the kubelet stand-in and the backend itself,
 - What the agent CLI shows when a moved session starts without the credentials that stayed behind:
   the proof shows the pod is created without any reference to the old owner's secrets, not the
   CLI's sign-in screen.
-- RBAC: the chart's role already grants get/list/create/update/delete on secrets and cronjobs,
-  which is all the handover uses; the backend here runs as cluster admin.
+- RBAC of the pods themselves: only the backend's ServiceAccount is under test (agent pods get no
+  token).
 
 ## The card's wording alone (#574)
 
@@ -56,3 +56,21 @@ The script starts the issuer, Vite, the kubelet stand-in and the backend itself,
 at in any browser without the rig above: `node tests/ApiKeyHandoverProof/intro-card.mjs <repo> [port]`
 (after `npm ci` in `frontend/`), then open `http://<host>:<port>/`. It shows only what the card
 renders for a fixed overview; nothing about the backend.
+
+## Under the chart's own RBAC (#590)
+
+`chart-rbac.sh` runs the same proof with the backend authenticated as the chart's
+`agenthub-backend` ServiceAccount (TokenRequest token), bound by the chart's own Role, instead of as
+cluster admin. It renders the chart's ServiceAccounts, Roles and bindings with `helm template`,
+applies them, runs `proof.mjs` with `BACKEND_KUBECONFIG`, and then `audit.mjs` lists every request
+that ServiceAccount made from the API server's audit log, failing on any 403.
+
+Start the API server with an audit log: add
+`--audit-policy-file=$D/audit-policy.yaml --audit-log-path=$D/audit.log` to the kube-apiserver line
+of `start-rig.sh`, with a policy of a single `- level: Metadata` rule. Then, from the node scratch
+directory: `RIG=$RIG KUBECTL=<kubectl> HELM=<helm> bash <repo>/tests/ApiKeyHandoverProof/chart-rbac.sh <dll> <chrome> <outdir>`.
+Delete the `agenthub` and `agenthub-sessions` namespaces between runs.
+
+To see that it catches a missing permission, drop a verb from
+`helm/open-agenthub/templates/rbac.yaml` (copy the file aside and restore it, never stash): without
+`patch` on cronjobs, the hand-over fails in Chromium and `audit.mjs` reports the refused patch.
