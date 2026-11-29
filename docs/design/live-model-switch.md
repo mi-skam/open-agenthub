@@ -39,7 +39,8 @@ Three observations shaped the design more than the table rows:
 
 ## How the Workspace switches
 
-The session bar shows the model the session runs on (the CLI's default until one was chosen) and,
+The Workspace shows the model the session runs on (the CLI's default until one was chosen) in the
+composer's bar since #579 (in the session bar before; see docs/workspace-room.md) and,
 for the owner and collaborators, opens a picker with the account's list from #461 and a field for
 any id. Before anything is pressed it says which of the two ways applies.
 
@@ -134,7 +135,7 @@ own `/model` does the same. Viewers read the current model; the hub refuses thei
 - Cursor's live switch is not verified: its TUI does not start without a real login. The restart
   path (`--model` with `--resume`) is the existing start command, also not run with a real login.
 - OpenClaw's switch is stored in OpenClaw's session, not in the hub: the hub's model field stays
-  empty for OpenClaw (it takes no model at start), so the bar shows the switched model until the
+  empty for OpenClaw (it takes no model at start), so the picker shows the switched model until the
   page is reloaded and the CLI's own status line shows it after that.
 - A runtime image older than this change has no `/agenthub/model`; the hub says so and the edit
   dialog's model still applies at the next start.

@@ -42,7 +42,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
   <div v-if="canToggle || on" ref="root" class="auto-approve" :class="{ on }" data-auto-approve-state :data-on="on ? 'true' : 'false'">
     <button v-if="canToggle" type="button" class="badge" data-auto-approve-toggle :aria-pressed="on ? 'true' : 'false'"
       :aria-expanded="on ? undefined : (confirming ? 'true' : 'false')" :disabled="busy" :title="title" @click="click">
-      <span class="mark" aria-hidden="true">{{ on ? '⚠' : '○' }}</span><span class="text">Auto-approve{{ on ? ' on' : '' }}</span>
+      <span class="mark" aria-hidden="true">{{ on ? '⚠' : '○' }}</span><span class="text">{{ on ? 'Auto-approve on' : 'Auto-approve' }}</span>
     </button>
     <span v-else class="badge" :title="title" data-auto-approve-badge>
       <span class="mark" aria-hidden="true">⚠</span><span class="text">Auto-approve on</span>

@@ -374,6 +374,8 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
 /* A narrow composer keeps every control on its one row by dropping their words, not the controls. */
 @container (max-width: 520px) {
-  .composer-controls :deep(.model-switch .chip .label), .composer-controls :deep(.auto-approve:not(.on) .text) { display: none; }
+  .composer-controls :deep(.model-switch .chip .label) { display: none; }
+  /* Hidden from sight only: the words stay the toggle's accessible name. */
+  .composer-controls :deep(.auto-approve:not(.on) .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 </style>
