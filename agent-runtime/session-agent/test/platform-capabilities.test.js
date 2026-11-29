@@ -82,7 +82,7 @@ test('the owner prompt follows the block unchanged, and either stands alone', ()
   assert.equal(sessionSystemPrompt(allOn(), runtimeDir), capabilityBlock(allOn(), runtimeDir));
 });
 
-test('every runtime session-prompt entry point writes the block and the owner prompt', () => {
+test('file-based session-prompt entry points write the block and the owner prompt', () => {
   const env = { ...process.env, ...allOn({ AGENTHUB_SYSTEM_PROMPT: 'Owner rule 42.' }) };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-session-prompts-'));
   const run = (script, ...args) => execFileSync(process.execPath, [path.join(runtimeDir, script), ...args], { env });
@@ -91,11 +91,10 @@ test('every runtime session-prompt entry point writes the block and the owner pr
   fs.writeFileSync(path.join(dir, 'codex', 'config.toml'), '');
   run('codex/session-prompt.mjs', path.join(dir, 'codex'), path.join(dir, 'codex', 'config.toml'), dir);
   run('opencode/session-prompt.mjs', path.join(dir, 'opencode.md'));
-  run('openclaw/session-prompt.mjs', path.join(dir, 'openclaw'));
   fs.mkdirSync(path.join(dir, 'cursor'));
   run('cursor/session-prompt.mjs', path.join(dir, 'cursor'));
 
-  for (const file of ['codex/AGENTS.md', 'opencode.md', 'openclaw/APPEND_SYSTEM.md',
+  for (const file of ['codex/AGENTS.md', 'opencode.md',
     'cursor/.cursor/rules/agenthub-session.mdc']) {
     const body = fs.readFileSync(path.join(dir, file), 'utf8');
     assert.match(body, /secret_request/, file);

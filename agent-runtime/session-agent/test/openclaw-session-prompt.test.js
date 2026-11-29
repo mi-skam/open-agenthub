@@ -1,48 +1,54 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const runtimeDir = path.join(__dirname, '..', '..');
+const runtime = path.join(__dirname, '..', '..');
+const plugin = 'agenthub-session-context';
 
-function tempAgentDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-openclaw-prompt-'));
-}
-
-test('the caller system prompt is appended, never substituted for OpenClaw own', async () => {
-  const { writeOpenClawSystemPrompt } = await import('../../openclaw/session-prompt.mjs');
-  const agentDir = tempAgentDir();
-
-  const written = writeOpenClawSystemPrompt(agentDir, 'You review, you do not commit.');
-
-  // APPEND_SYSTEM.md is concatenated onto the base prompt; SYSTEM.md would replace it and take
-  // OpenClaw's own tool and gateway instructions with it.
-  assert.equal(written, path.join(agentDir, 'APPEND_SYSTEM.md'));
-  assert.match(fs.readFileSync(written, 'utf8'), /You review, you do not commit\./);
-  assert.equal(fs.existsSync(path.join(agentDir, 'SYSTEM.md')), false);
+test('the prompt hook is additive and reads the current session environment', async t => {
+  const { default: register } = await import('../../openclaw/session-context/index.mjs');
+  let build;
+  register({ on(name, handler) {
+    assert.equal(name, 'before_prompt_build');
+    build = handler;
+  } });
+  const env = { ...process.env };
+  t.after(() => { process.env = env; });
+  process.env = { RUNTIME: runtime };
+  process.env.AGENTHUB_SYSTEM_PROMPT = 'Owner instructions.\nSecond line.';
+  assert.deepEqual(build(), { appendSystemContext: 'Owner instructions.\nSecond line.' });
+  delete process.env.AGENTHUB_SYSTEM_PROMPT;
+  assert.equal(build(), undefined);
 });
 
-test('an empty system prompt removes a file restored from an earlier run of the session', async () => {
-  const { writeOpenClawSystemPrompt } = await import('../../openclaw/session-prompt.mjs');
-  const agentDir = tempAgentDir();
-  const filePath = path.join(agentDir, 'APPEND_SYSTEM.md');
+test('startup preserves other plugins and removes legacy managed prompt content', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-openclaw-prompt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configPath = path.join(dir, 'openclaw.json');
+  const legacy = path.join(dir, 'APPEND_SYSTEM.md');
+  const project = path.join(dir, 'SYSTEM.md');
+  fs.writeFileSync(configPath, JSON.stringify({ plugins: {
+    allow: ['existing'], deny: ['disabled', plugin], load: { paths: ['/existing'] },
+    entries: { existing: { enabled: true }, [plugin]: { enabled: false } }
+  } }));
+  fs.writeFileSync(legacy, 'stale');
+  fs.writeFileSync(project, 'project prompt');
 
-  for (const value of ['', '  ', undefined]) {
-    fs.writeFileSync(filePath, 'instructions from a previous run\n');
-    assert.equal(writeOpenClawSystemPrompt(agentDir, value), null);
-    assert.equal(fs.existsSync(filePath), false);
+  for (let start = 0; start < 2; start++) {
+    execFileSync(process.execPath, [path.join(runtime, 'openclaw/session-prompt.mjs'), configPath, dir]);
   }
-});
 
-test('the openclaw entrypoint writes the prompt into the agent directory it just created', () => {
-  const entrypoint = fs.readFileSync(path.join(runtimeDir, 'openclaw', 'entrypoint.sh'), 'utf8');
-  const agentDirExport = entrypoint.indexOf('export OPENCLAW_AGENT_DIR=');
-  const sessionPrompt = entrypoint.indexOf('openclaw/session-prompt.mjs');
-
-  assert.ok(agentDirExport >= 0 && sessionPrompt > agentDirExport);
-  assert.match(entrypoint,
-    /node "\$RUNTIME\/openclaw\/session-prompt\.mjs" "\$OPENCLAW_AGENT_DIR"/);
+  const { plugins } = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  assert.deepEqual(plugins.load.paths, [path.join(runtime, 'openclaw/session-context/index.mjs'), '/existing']);
+  assert.deepEqual(plugins.allow, ['existing', plugin]);
+  assert.deepEqual(plugins.deny, ['disabled']);
+  assert.deepEqual(plugins.entries.existing, { enabled: true });
+  assert.deepEqual(plugins.entries[plugin], { enabled: true, hooks: { allowPromptInjection: true } });
+  assert.equal(fs.existsSync(legacy), false);
+  assert.equal(fs.readFileSync(project, 'utf8'), 'project prompt');
 });
