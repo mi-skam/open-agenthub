@@ -46,8 +46,8 @@ The script starts the issuer, Vite, the kubelet stand-in and the backend itself,
 - What the agent CLI shows when a moved session starts without the credentials that stayed behind:
   the proof shows the pod is created without any reference to the old owner's secrets, not the
   CLI's sign-in screen.
-- Pods are Pending with the kubelet stand-in: what the chart's RBAC allows a running pod is not
-  in question here (agent pods get no token).
+- RBAC of the pods themselves: only the backend's ServiceAccount is under test (agent pods get no
+  token).
 
 ## The card's wording alone (#574)
 
