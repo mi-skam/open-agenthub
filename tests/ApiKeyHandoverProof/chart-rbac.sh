@@ -15,18 +15,20 @@ K="$KUBECTL --kubeconfig $RIG/k8s/kubeconfig"
 mkdir -p "$OUT"; WORK=$(mktemp -d)
 
 # Release namespace "agenthub", as in the install docs; the Role and the agent ServiceAccount carry
-# sessionsNamespace themselves, the backend ServiceAccount takes the release namespace from -n.
+# sessionsNamespace themselves; the rest gets the release namespace below.
 "$HELM" template agenthub "$REPO/helm/open-agenthub" --namespace agenthub --set-string postgres.password=proof > "$WORK/chart.yaml"
 node -e '
 const fs = require("fs")
 const docs = fs.readFileSync(process.argv[1], "utf8").split(/^---$/m)
 const keep = docs.filter(d => /^kind: (ServiceAccount|Role|RoleBinding|ClusterRole|ClusterRoleBinding)$/m.test(d))
+  // helm template leaves the release namespace off namespaced objects; Helm would add it on install.
+  .map(d => /^kind: (ServiceAccount|Role|RoleBinding)$/m.test(d) && !/^  namespace:/m.test(d) ? d.replace(/^metadata:$/m, "metadata:\n  namespace: agenthub") : d)
 fs.writeFileSync(process.argv[2], keep.join("\n---\n"))
 console.log("chart RBAC objects:", keep.map(d => d.match(/^kind: (\S+)/m)[1] + "/" + d.match(/^  name: (\S+)/m)[1]).join(", "))
 ' "$WORK/chart.yaml" "$WORK/rbac.yaml" | tee "$OUT/chart-rbac.txt"
 $K create ns agenthub 2>/dev/null || true
 $K create ns agenthub-sessions 2>/dev/null || true
-$K apply -n agenthub -f "$WORK/rbac.yaml" | tee -a "$OUT/chart-rbac.txt"
+$K apply -f "$WORK/rbac.yaml" | tee -a "$OUT/chart-rbac.txt"
 
 # A TokenRequest token for the ServiceAccount, as a pod would get it projected.
 TOKEN=$($K -n agenthub create token agenthub-backend --duration=6h)
