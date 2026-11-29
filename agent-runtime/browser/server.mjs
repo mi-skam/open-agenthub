@@ -11,7 +11,17 @@ const text = value => ({
 const image = (data, mimeType) => ({ content: [{ type: 'image', data, mimeType }] });
 
 const browser = new BrowserSession(new BrowserBackendClient(), chromium);
-const server = new McpServer({ name: 'agenthub_browser', version: '1.0.0' });
+// Instructions, because a CLI that defers tool schemas shows the model little more than this
+// server's name: without them a session asked to sign in somewhere asked the user for screenshots
+// or a password instead of opening the page itself (#585).
+const server = new McpServer({ name: 'agenthub_browser', version: '1.0.0' }, {
+  instructions: 'A real Chromium browser for this session, shown live to the user next to the '
+    + 'conversation. Use it whenever a task involves a web page: reading a site, signing in, filling '
+    + 'a form, or checking a UI you built or started. browser_navigate opens a URL and starts the '
+    + 'browser if needed; browser_snapshot returns the page text with element references for '
+    + 'browser_click and browser_type; browser_screenshot shows what the user sees. When a sign-in '
+    + 'needs the user (a password, a second factor), say so: they can type into the same browser.'
+});
 // Rejecters of the calls in flight, so an error nobody awaited can fail them instead of leaving
 // them waiting on a connection that is being dropped.
 const inFlight = new Set();
