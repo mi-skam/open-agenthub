@@ -108,6 +108,38 @@ public static class BrowserPodSpecFactory
                 FailureThreshold = 45
             }
         };
+        var initContainers = new List<V1Container> { TemporaryVolume.Prepare(options.Image, options.PullPolicy) };
+        var volumes = new List<V1Volume>
+        {
+            new() { Name = "data", EmptyDir = new V1EmptyDirVolumeSource() },
+            new() { Name = "tmp", EmptyDir = new V1EmptyDirVolumeSource() },
+            new() { Name = "shm", EmptyDir = new V1EmptyDirVolumeSource { Medium = "Memory", SizeLimit = new ResourceQuantity("512Mi") } }
+        };
+        if (!string.IsNullOrWhiteSpace(options.TrustedCaConfigMap))
+        {
+            // The policy directory is a read-only mount the init container fills: the root
+            // filesystem is read-only, and a policy in the profile under /data would be
+            // writable by the browser process it is meant to constrain.
+            volumes.Add(TrustedCa.SourceVolume(options.TrustedCaConfigMap));
+            volumes.Add(new V1Volume { Name = "chromium-policies", EmptyDir = new V1EmptyDirVolumeSource { SizeLimit = new ResourceQuantity("8Mi") } });
+            initContainers.Add(new V1Container
+            {
+                Name = "trusted-ca",
+                Image = options.Image,
+                ImagePullPolicy = options.PullPolicy,
+                Command = ["/bin/sh", "-c", TrustedCa.ChromiumPolicyScript.Replace("\r\n", "\n")],
+                VolumeMounts =
+                [
+                    TrustedCa.SourceMount(),
+                    new() { Name = "chromium-policies", MountPath = TrustedCa.ChromiumPolicyDirectory }
+                ],
+                SecurityContext = security
+            });
+            mounts.Add(new V1VolumeMount
+            {
+                Name = "chromium-policies", MountPath = TrustedCa.ChromiumPolicyDirectory, ReadOnlyProperty = true
+            });
+        }
         var pod = new V1Pod
         {
             Metadata = new V1ObjectMeta
@@ -133,14 +165,9 @@ public static class BrowserPodSpecFactory
                     FsGroup = 1000,
                     SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" }
                 },
-                InitContainers = [TemporaryVolume.Prepare(options.Image, options.PullPolicy)],
+                InitContainers = initContainers,
                 Containers = [container],
-                Volumes =
-                [
-                    new() { Name = "data", EmptyDir = new V1EmptyDirVolumeSource() },
-                    new() { Name = "tmp", EmptyDir = new V1EmptyDirVolumeSource() },
-                    new() { Name = "shm", EmptyDir = new V1EmptyDirVolumeSource { Medium = "Memory", SizeLimit = new ResourceQuantity("512Mi") } }
-                ],
+                Volumes = volumes,
                 ImagePullSecrets = string.IsNullOrWhiteSpace(options.ImagePullSecret)
                     ? null : [new V1LocalObjectReference { Name = options.ImagePullSecret }]
             }

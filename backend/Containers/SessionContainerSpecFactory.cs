@@ -291,9 +291,12 @@ public static partial class SessionContainerSpecFactory
     /// <param name="sessionRunsAsRoot">Read off the namespace's PSA label, not the session
     /// record: a session switched to root takes effect at its next start, and until then its
     /// namespace — and so its helpers — stay restricted.</param>
+    /// <param name="trustedCaPem">ca.crt of agent.trustedCaConfigMap, or null when none is set.
+    /// Passed as text because the ConfigMap lives in the sessions namespace and a pod can only
+    /// mount one from its own.</param>
     public static (V1Pod Pod, V1Service? Service) BuildPod(
         SessionContainerOptions options, AgentPodRuntimeSettings runtime, string sessionId,
-        bool sessionRunsAsRoot, ContainerRunRequest request)
+        bool sessionRunsAsRoot, ContainerRunRequest request, string? trustedCaPem = null)
     {
         Validate(request, options);
         var ns = NamespaceName(options, sessionId);
@@ -327,6 +330,21 @@ public static partial class SessionContainerSpecFactory
             mounts.Add(new V1VolumeMount { Name = name, MountPath = volume.MountPath });
         }
 
+        var env = request.Env?.Select(e => new V1EnvVar(e.Key, e.Value)).ToList() ?? [];
+        List<V1Container>? initContainers = null;
+        if (!string.IsNullOrWhiteSpace(trustedCaPem))
+        {
+            volumes.Add(TrustedCa.BundleVolume());
+            mounts.Add(TrustedCa.BundleMount());
+            // Before the request's own: an image with a trust store of its own can still point
+            // a variable back at it, and a duplicate name would leave which one wins to the
+            // kubelet's ordering.
+            env.InsertRange(0, TrustedCa.Environment(TrustedCa.BundleCaFile)
+                .Where(variable => request.Env?.ContainsKey(variable.Name) != true));
+            initContainers = [TrustedCa.BuildContainer(runtime.GitCloneImage, "IfNotPresent",
+                AgentPodSpecFactory.ContainerSecurity(sessionRunsAsRoot), trustedCaPem)];
+        }
+
         var ports = request.Ports ?? [];
         var pod = new V1Pod
         {
@@ -338,6 +356,7 @@ public static partial class SessionContainerSpecFactory
                 EnableServiceLinks = false,
                 SecurityContext = AgentPodSpecFactory.PodSecurity(sessionRunsAsRoot),
                 RuntimeClassName = string.IsNullOrEmpty(runtime.RuntimeClassName) ? null : runtime.RuntimeClassName,
+                InitContainers = initContainers,
                 Containers = new List<V1Container>
                 {
                     new()
@@ -347,7 +366,7 @@ public static partial class SessionContainerSpecFactory
                         ImagePullPolicy = "IfNotPresent",
                         Command = request.Command is { Count: > 0 } ? request.Command.ToList() : null,
                         Args = request.Args is { Count: > 0 } ? request.Args.ToList() : null,
-                        Env = request.Env?.Select(e => new V1EnvVar(e.Key, e.Value)).ToList(),
+                        Env = env.Count > 0 ? env : null,
                         Ports = ports.Count > 0
                             ? ports.Select(p => new V1ContainerPort { ContainerPort = p, Protocol = "TCP" }).ToList()
                             : null,
@@ -409,7 +428,9 @@ public static partial class SessionContainerSpecFactory
 
     // Kernel and device trees: an emptyDir over them breaks the container in ways that look
     // like an image bug.
-    private static readonly string[] ReservedMountRoots = ["/proc", "/sys", "/dev"];
+    // /etc/agenthub holds the trusted CA bundle; a volume over it would hide the bundle the
+    // environment points at.
+    private static readonly string[] ReservedMountRoots = ["/proc", "/sys", "/dev", "/etc/agenthub"];
 
     [GeneratedRegex("^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$")]
     private static partial Regex NamePattern();

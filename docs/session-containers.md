@@ -114,6 +114,14 @@ gets the session's static egress list, not the ports the owner approved for the 
 helper is not reachable from the session browser either; the browser's preview pairs select the
 agent pod.
 
+## Trusted CA
+
+With `agent.trustedCaConfigMap` set, every helper gets the organisation's CA bundle under
+`/etc/agenthub/ca-bundle` and `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+`GIT_SSL_CAINFO` and `NODE_EXTRA_CA_CERTS`, built by a small init container. The backend reads the
+ConfigMap from the sessions namespace instead of the helper namespace getting ConfigMap rights;
+docs/agent-trusted-ca.md has why and the limits for arbitrary images.
+
 ## Limits and storage
 
 - **ResourceQuota** per helper namespace from `sessionContainers.quota`: pods (default 5),

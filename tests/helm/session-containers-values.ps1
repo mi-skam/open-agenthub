@@ -132,4 +132,20 @@ foreach ($absent in @('kind: ClusterRole', 'kind: ClusterRoleBinding', 'kind: Va
     Assert-NotContains $disabled $absent
 }
 
+
+# agent.trustedCaConfigMap (docs/agent-trusted-ca.md): the browser gets the same map, and the
+# backend may read exactly that one ConfigMap — only while helpers exist that need it.
+$trusted = Render @('--set', 'agent.trustedCaConfigMap=company-ca')
+Assert-Contains $trusted 'Browser__TrustedCaConfigMap: "company-ca"'
+Assert-Contains $trusted 'AgentHub__TrustedCaConfigMap: "company-ca"'
+$manager = Document $trusted 'Role' 'agenthub-session-manager'
+if ($manager -notmatch '(?s)resources: \["configmaps"\]\s+resourceNames: \["company-ca"\]\s+verbs: \["get"\]') {
+    throw 'The session manager role must grant get on the trusted CA ConfigMap by name only.'
+}
+foreach ($rendered in @($default, (Render @('--set', 'agent.trustedCaConfigMap=company-ca', '--set', 'sessionContainers.enabled=false')))) {
+    if ((Document $rendered 'Role' 'agenthub-session-manager') -match 'configmaps') {
+        throw 'No ConfigMap access without a trusted CA and helper containers.'
+    }
+}
+
 Write-Output 'Session container Helm values, RBAC and admission policy assertions passed.'

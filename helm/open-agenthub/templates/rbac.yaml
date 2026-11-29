@@ -35,6 +35,14 @@ rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
     verbs: ["patch"]
+  {{- if and .Values.agent.trustedCaConfigMap .Values.sessionContainers.enabled }}
+  # Helpers run in a namespace of their own and cannot mount this ConfigMap, so the backend
+  # reads it and hands the bundle to the helper's init container. Only this one map, read only.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ .Values.agent.trustedCaConfigMap | quote }}]
+    verbs: ["get"]
+  {{- end }}
   {{ if or .Values.browser.enabled .Values.agent.portRequests.enabled .Values.sessionContainers.enabled }}
   # Per-session network policies come from three features: the browser (CDP in/out), approved
   # runtime port requests, and session containers (the session pod's egress to its helper
