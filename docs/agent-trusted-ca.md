@@ -19,7 +19,7 @@ changing the ConfigMap; a running process does not reload its trust store.
 
 ## Agent: a merged bundle, built by an init container
 
-Until 1.28 only `NODE_EXTRA_CA_CERTS` was set. That covers Node, and so the CLIs and attachment
+Up to 1.29.0 only `NODE_EXTRA_CA_CERTS` was set. That covers Node, and so the CLIs and attachment
 downloads, but not curl, git, pip or Go, which read the system trust store.
 
 The system store cannot be changed in place: the root filesystem is read-only and the pod runs as
