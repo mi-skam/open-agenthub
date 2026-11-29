@@ -133,8 +133,10 @@ for (const name of phase === 'with' ? ['browser-ca', 'browser-plain'] : []) {
   for (let i = 0; i < 40; i++) { try { kubectl(['-n', BNS, 'exec', pod.metadata.name, '--', 'curl', '-fs', 'http://127.0.0.1:9223/json/version']); break } catch { await sleep(2000) } }
   const out = kubectl(['-n', BNS, 'exec', '-i', pod.metadata.name, '-c', 'browser', '--', 'node', '--input-type=module', '-', 'https://tlssrv.proof.svc/', 'https://example.com/'], cdp)
   console.log(out.trim().split('\n').map(l => '    ' + l).join('\n'))
-  const priv = out.split('\n').find(l => l.startsWith('https://tlssrv')) ?? ''
-  const pub = out.split('\n').find(l => l.startsWith('https://example.com')) ?? ''
+  // Lines are "<url> => <result>"; split on the separator rather than matching a URL prefix.
+  const result = url => out.split('\n').map(l => l.split(' => ')).find(([u]) => u === url)?.join(' => ') ?? ''
+  const priv = result('https://tlssrv.proof.svc/')
+  const pub = result('https://example.com/')
   if (name === 'browser-ca') {
     console.log('    ' + kubectl(['-n', BNS, 'logs', pod.metadata.name, '-c', 'trusted-ca']).trim())
     const policy = kubectl(['-n', BNS, 'exec', pod.metadata.name, '-c', 'browser', '--', 'sh', '-c', 'ls -l /etc/chromium/policies/managed; touch /etc/chromium/policies/managed/x 2>&1 || true'])
