@@ -49,7 +49,7 @@ therefore uses its *appending* path, and the replacing one is deliberately left 
 | Claude | `--append-system-prompt` | `--system-prompt` |
 | Codex | `$CODEX_HOME/AGENTS.md`, the global project doc | `model.base_instructions` |
 | Cursor | `.cursor/rules/agenthub-session.mdc` with `alwaysApply: true` | — (no CLI option at all) |
-| OpenClaw | `<agentDir>/APPEND_SYSTEM.md` | `SYSTEM.md` |
+| OpenClaw | `before_prompt_build` plugin returning `appendSystemContext` | `SYSTEM.md` |
 | OpenCode | `instructions` entry pointing at `~/.config/opencode/agenthub-session.md` | a custom agent `prompt` |
 
 Codex's global `AGENTS.md` is additive and provably so: `codex debug prompt-input` renders both docs
@@ -57,7 +57,7 @@ inside one `<INSTRUCTIONS>` block — the global one first, then `--- project-do
 checked-out repository's own `AGENTS.md`. A caller's instructions cannot silently drop the rules the
 repository ships.
 
-Codex, OpenClaw and OpenCode take the *global* location rather than a file in the workspace for the same
+Codex and OpenCode take the *global* location rather than a file in the workspace for the same
 reason: with a single repository `AGENTHUB_WORKDIR` **is** the clone, so a file there would either
 overwrite the repository's own instructions or leave a stray in a tree the agent is about to commit.
 Leaving the project-scoped location free also means a repository that ships its own file still wins,
@@ -74,11 +74,16 @@ without it the text would only reach the model when Cursor judged it relevant. T
 user's branch; `.gitignore` would have been the wrong lever, since it is tracked and modifying it is
 the very problem being avoided.
 
-**Writing is unconditional, including the delete.** Codex and OpenClaw read these files from inside
-their state directory, and the state directory is restored from the session's own tar on every
-start. If an empty `AGENTHUB_SYSTEM_PROMPT` left the file alone, instructions from an earlier
-incarnation of the session would keep applying, which looks like the agent inventing rules nobody
-gave it. Writing or removing on every start makes the file say exactly what the request said.
+OpenClaw's embedded interactive and autonomous runs skip the gateway's bootstrap hooks and do
+not pick up the agent directory's `APPEND_SYSTEM.md`. The runtime registers an image-owned prompt
+plugin after restoring state. The entrypoint captures the available AgentHub capabilities and the
+owner's instructions from its environment before OpenClaw loads any restored config. The plugin
+appends that context during prompt build. The entrypoint removes the legacy managed file so it
+cannot carry old instructions into a gateway run.
+
+**Writing is unconditional, including the delete.** Codex reads its file from inside the state
+directory restored from the session archive. Removing the file on start when the prompt is empty
+prevents instructions from an earlier incarnation applying again.
 
 ### Changing it later, and copying it
 

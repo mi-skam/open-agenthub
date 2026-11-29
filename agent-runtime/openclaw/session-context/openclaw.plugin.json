@@ -1,0 +1,8 @@
+{
+  "id": "agenthub-session-context",
+  "name": "AgentHub Session Context",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false
+  }
+}

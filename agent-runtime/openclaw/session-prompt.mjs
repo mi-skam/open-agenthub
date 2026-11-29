@@ -1,33 +1,29 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { writeSystemPromptFile } from '../common/system-prompt-file.mjs';
-import platformCapabilities from '../common/platform-capabilities.js';
+import { fileURLToPath } from 'node:url';
+import capabilities from '../common/platform-capabilities.js';
 
-// The owner's prompt behind the list of built-in tools this session has (#585).
-const { sessionSystemPrompt } = platformCapabilities;
+const pluginId = 'agenthub-session-context';
+const pluginPath = fileURLToPath(new URL('./session-context/index.mjs', import.meta.url));
 
-/**
- * Gives an OpenClaw session the caller's extra system prompt.
- *
- * `APPEND_SYSTEM.md`, not `SYSTEM.md`: the CLI discovers both, and SYSTEM.md *replaces* the whole
- * system prompt while APPEND_SYSTEM.md is concatenated onto the end of it. Verified in the pinned
- * CLI (2026.7.1-2), which builds the prompt as `base + "\n\n" + appendSystemPrompt`. Using
- * SYSTEM.md would strip OpenClaw's own tool and gateway instructions, so one line of persona from
- * a caller would leave an agent that cannot use its tools.
- *
- * Written to the agent directory — the CLI's *global* location — rather than to the workspace's
- * `.openclaw/APPEND_SYSTEM.md`, which takes precedence over it. With a single repository the
- * working directory is the clone, so a file there would be a stray in a tree the agent may commit;
- * and leaving project precedence free means a repository that ships its own file still wins.
- *
- * OpenClaw has no folder-trust dialog, so unlike Claude, Codex and Cursor there is nothing else to
- * pre-accept here.
- */
-export function writeOpenClawSystemPrompt(agentDir, systemPrompt) {
-  return writeSystemPromptFile(
-    path.join(agentDir, 'APPEND_SYSTEM.md'), systemPrompt,
-    { header: '# Session instructions\n\nStanding instructions for this AgentHub session.' });
-}
+const [configPath, agentDir] = process.argv.slice(2);
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const plugins = config.plugins ??= {};
+const load = plugins.load ??= {};
+const entries = plugins.entries ??= {};
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  writeOpenClawSystemPrompt(process.argv[2], sessionSystemPrompt(process.env));
+// Use the image's plugin on every start so an older state archive cannot supply its code.
+load.paths = [...new Set([pluginPath, ...(load.paths ?? [])])];
+entries[pluginId] = { enabled: true, hooks: { allowPromptInjection: true } };
+// An empty allowlist lets OpenClaw apply its normal defaults for all other plugins.
+if (plugins.allow?.length) plugins.allow = [...new Set([...plugins.allow, pluginId])];
+if (plugins.deny) plugins.deny = plugins.deny.filter(id => id !== pluginId);
+
+fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+
+// Older runtimes wrote the managed prompt here. A later gateway must not pick it up on resume.
+fs.rmSync(path.join(agentDir, 'APPEND_SYSTEM.md'), { force: true });
+
+// OpenClaw loads environment overrides from restored config. Even an empty context needs a
+// nonempty transport value so that config cannot fill it in after the entrypoint starts the CLI.
+process.stdout.write(JSON.stringify(capabilities.sessionSystemPrompt()));
