@@ -102,16 +102,22 @@ test('file-based session-prompt entry points write the block and the owner promp
   }
 });
 
-test('each in-pod MCP server tells the client when to use it', async () => {
+test('each in-pod MCP server tells the client when to use it', async t => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const expected = {
     browser: /web page/, sessions: /secret_request; never ask the user to paste/,
     files: /present_file/, network: /port_request/
   };
+  // In the images these servers are siblings of node_modules. Recreate that layout because
+  // CI installs the shared dependencies under session-agent in the checkout.
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-mcp-instructions-'));
+  t.after(() => fs.rmSync(runtime, { recursive: true, force: true }));
+  fs.symlinkSync(path.resolve(__dirname, '../node_modules'), path.join(runtime, 'node_modules'), 'dir');
   for (const [dir, pattern] of Object.entries(expected)) {
+    fs.cpSync(path.join(runtimeDir, dir), path.join(runtime, dir), { recursive: true });
     const transport = new StdioClientTransport({
-      command: process.execPath, args: [path.join(runtimeDir, dir, 'server.mjs')],
+      command: process.execPath, args: [path.join(runtime, dir, 'server.mjs')],
       env: { ...process.env, AGENTHUB_CALLBACK_URL: 'http://127.0.0.1:9/internal/sessions/self',
         AGENTHUB_CALLBACK_TOKEN: 'unused', AGENTHUB_SESSION_ID: 'self' },
       stderr: 'ignore'
