@@ -5,6 +5,7 @@
 // words the banner used, root warning included. Switching it off is the safe direction and asks
 // nothing.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../../lib/auto-approve.js'
 
 const props = defineProps({
   on: Boolean,
@@ -19,9 +20,7 @@ const emit = defineEmits(['toggle'])
 const confirming = ref(false)
 const root = ref(null)
 const confirmButton = ref(null)
-const warning = computed(() => props.runAsRoot
-  ? 'This container runs as root, so the agent may run any command as root, unattended.'
-  : 'Recommended only for non-root containers.')
+const warning = computed(() => autoApproveWarning(props.runAsRoot))
 const title = computed(() => props.on
   ? `Auto approve is on — tools run without asking. ${warning.value}${props.canToggle ? ' Click to turn it off.' : ''}`
   : 'Auto approve is off — the agent asks before it uses a tool outside its allow list.')
@@ -49,7 +48,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
       <span class="mark" aria-hidden="true">⚠</span><span class="text">Auto-approve on</span>
     </span>
     <div v-if="confirming" class="confirm" :class="placement" role="dialog" aria-label="Turn on auto approve" data-auto-approve-confirm>
-      <strong>Auto approve every tool for the rest of this session?</strong>
+      <strong>{{ AUTO_APPROVE_QUESTION }}</strong>
       <p :class="{ root: runAsRoot }">{{ warning }}</p>
       <div class="actions">
         <button ref="confirmButton" type="button" class="danger" data-auto-approve-confirm-on @click="confirm">Turn on</button>

@@ -33,6 +33,7 @@ import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
 import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
+import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.js'
 import { busyReason } from '../lib/model-switch.js'
 
 const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null } })
@@ -348,9 +349,12 @@ const autoApprove = ref(!!props.session?.autoApprove)
 const autoApproveBusy = ref(false)
 watch(() => props.session?.autoApprove, v => { autoApprove.value = !!v })
 
-const autoApproveHint = computed(() => props.session?.runAsRoot
-  ? 'Auto approve every tool for this session. This container runs as root, so the agent may run any command as root, unattended.'
-  : 'Auto approve every tool for the rest of this session. Recommended only for non-root containers.')
+const autoApproveHint = computed(() => `${AUTO_APPROVE_QUESTION} ${autoApproveWarning(!!props.session?.runAsRoot)}`)
+// "Allow everything" on an approval asks first, as the composer's toggle does: it turns on the
+// same flag, and a button that skipped the root warning would make the warning on the other path
+// pointless.
+const confirmingAllowAll = ref(false)
+function confirmAllowAll() { confirmingAllowAll.value = false; void toggleAutoApprove(true) }
 
 async function toggleAutoApprove(wanted) {
   const next = typeof wanted === 'boolean' ? wanted : !autoApprove.value
@@ -481,6 +485,7 @@ watch(() => props.session?.id, () => {
   autoSwitched.value = null
   decidedPermissions.value = []
   expandedPermissions.value = new Set()
+  confirmingAllowAll.value = false
   refreshPermissions()
   refreshMessages()
   loadAccounts()
@@ -858,8 +863,21 @@ function interruptWorkspaceAgent() {
               <button class="bar-btn primary" @click="decidePermission(p.id, 'allow')">Allow</button>
               <button class="bar-btn" title="Allow, and do not ask again for this tool" @click="decidePermission(p.id, 'allowAlways')">Always allow</button>
               <button v-if="capabilities.canManage && !sharedToken" class="bar-btn" data-auto-approve
-                      :disabled="autoApproveBusy" :title="autoApproveHint" @click="toggleAutoApprove(true)">Allow everything</button>
+                      :disabled="autoApproveBusy" :title="autoApproveHint" :aria-expanded="confirmingAllowAll ? 'true' : 'false'"
+                      @click="confirmingAllowAll = !confirmingAllowAll">Allow everything</button>
               <button class="bar-btn danger" @click="decidePermission(p.id, 'deny')">Deny</button>
+            </div>
+          </div>
+          <div v-if="confirmingAllowAll" class="perm approval allow-all-confirm" role="alertdialog" :aria-label="AUTO_APPROVE_QUESTION"
+            data-auto-approve-confirm @keydown.esc="confirmingAllowAll = false">
+            <span class="ask-dot"></span>
+            <div class="perm-text">
+              <strong>{{ AUTO_APPROVE_QUESTION }}</strong>
+              <span class="perm-summary" :class="{ root: session.runAsRoot }">{{ autoApproveWarning(!!session.runAsRoot) }}</span>
+            </div>
+            <div class="confirm-actions">
+              <button class="bar-btn danger" data-auto-approve-confirm-on :disabled="autoApproveBusy" @click="confirmAllowAll">Turn on</button>
+              <button class="bar-btn" data-auto-approve-confirm-cancel @click="confirmingAllowAll = false">Cancel</button>
             </div>
           </div>
         </div>
@@ -966,6 +984,10 @@ function interruptWorkspaceAgent() {
 .perm.approval[data-expanded] .perm-text { flex-direction: column; }
 .perm.approval[data-expanded] .perm-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
 .perm.approval .bar-btn { padding: 4px 10px; }
+.allow-all-confirm .perm-summary { cursor: default; white-space: normal; }
+.allow-all-confirm .perm-summary.root { color: var(--warn); }
+.confirm-actions { display: flex; gap: 8px; }
+.confirm-actions .danger { color: var(--warn); border-color: var(--warn); }
 .agent-msg { color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; }
 .msg-dot { background: var(--accent-2); }
 .agent-msg.priority { color: var(--accent); background: #0f1d2e; border-left: 3px solid var(--accent); border-bottom-color: var(--accent); }

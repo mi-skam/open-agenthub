@@ -57,6 +57,10 @@ describe('in-app permission approvals', () => {
     mocks.api.listPermissions.mockResolvedValue([])
     await wrapper.find('[data-auto-approve]').trigger('click')
     await flushPromises()
+    // It asks first, like the composer's toggle (#579).
+    expect(mocks.api.updateSession).not.toHaveBeenCalled()
+    await wrapper.get('[data-approvals] [data-auto-approve-confirm-on]').trigger('click')
+    await flushPromises()
 
     expect(mocks.api.updateSession).toHaveBeenCalledWith('s1', { autoApprove: true })
     // No banner (#579): the composer's badge shows the state, in the warning colour.
@@ -179,6 +183,25 @@ describe('compact approvals and auto approve (#579)', () => {
     expect(wrapper.find('[data-auto-approve-confirm]').exists()).toBe(false)
     expect(mocks.api.updateSession).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('asks first when "Allow everything" is pressed on a root session, and does nothing on cancel', async () => {
+    mocks.api.listPermissions.mockResolvedValue([{ id: 'p1', tool: 'Bash', summary: 'rm -rf build' }])
+    const wrapper = mountView({ session: session({ runAsRoot: true }) })
+    await flushPromises()
+    await wrapper.get('[data-auto-approve]').trigger('click')
+    const confirm = wrapper.get('[data-approvals] [data-auto-approve-confirm]')
+    expect(confirm.text()).toContain('Auto approve every tool for the rest of this session?')
+    expect(confirm.text()).toContain('runs as root')
+    expect(mocks.api.updateSession).not.toHaveBeenCalled()
+    await confirm.get('[data-auto-approve-confirm-cancel]').trigger('click')
+    expect(wrapper.find('[data-approvals] [data-auto-approve-confirm]').exists()).toBe(false)
+    expect(mocks.api.updateSession).not.toHaveBeenCalled()
+    expect(mocks.api.decidePermission).not.toHaveBeenCalled()
+    await wrapper.get('[data-auto-approve]').trigger('click')
+    await wrapper.get('[data-approvals] [data-auto-approve-confirm-on]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.updateSession).toHaveBeenCalledWith('s1', { autoApprove: true })
   })
 
   it('keeps auto approve in sight in the terminal tab, in the session bar', async () => {
