@@ -1,5 +1,6 @@
 <script setup>
-// The model of a running session, in its bar (#478, docs/design/live-model-switch.md). Owners and
+// The model of a running session, next to the composer (#579; in the session bar before that, #478,
+// docs/design/live-model-switch.md). Owners and
 // collaborators pick from the account's list (#461) or type an id; the hub switches the running
 // conversation where the CLI can and confirms it, or stores the pick for the next restart, and
 // this says which before anything is pressed. Viewers see the model only.
@@ -12,6 +13,9 @@ const props = defineProps({
   session: { type: Object, required: true },
   // Why a switch would be refused now (lib/model-switch.js busyReason), '' when it would not.
   busy: { type: String, default: '' },
+  // 'up' opens the picker above the chip: at the bottom of the conversation a panel opening
+  // downwards ends below the window's edge.
+  placement: { type: String, default: 'down' },
   // Injected by tests; the app uses the hub API.
   client: { type: Object, default: () => api }
 })
@@ -104,7 +108,7 @@ onBeforeUnmount(() => {
     <span v-else class="chip readonly" data-model-readonly title="The model this session runs on">
       <span class="label">Model</span><span class="mono value" data-model-current>{{ current || 'CLI default' }}</span>
     </span>
-    <div v-if="open" class="pop" role="dialog" aria-label="Switch model" data-model-switch-pop>
+    <div v-if="open" class="pop" :class="placement" role="dialog" aria-label="Switch model" data-model-switch-pop>
       <p class="note" :class="mode" data-model-switch-mode>{{ switchModeNote(mode, session.agent) }}</p>
       <ul v-if="models.length" class="options" aria-label="Models this account offers">
         <li v-for="model in models" :key="model.id">
@@ -138,6 +142,7 @@ onBeforeUnmount(() => {
 .chip .label { color: var(--muted-3); font-size: 11px; }
 .chip .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(420px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px #0006; }
+.pop.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
 .note { margin: 0 0 8px; font-size: 11px; line-height: 1.5; color: var(--muted-3); }
 .note.restart { color: var(--warn); }
 .options { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; margin: 0 0 8px; padding: 0; list-style: none; }

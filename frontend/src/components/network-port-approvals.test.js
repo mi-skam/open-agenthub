@@ -48,7 +48,7 @@ describe('in-app network port approvals', () => {
     // Same inline banner as tool permissions — no popup.
     expect(wrapper.find('.perm').exists()).toBe(true)
     const labels = wrapper.findAll('.perm-actions button').map(b => b.text())
-    expect(labels).toEqual(['Allow', "Allow (don't ask again)", 'Allow everything', 'Deny'])
+    expect(labels).toEqual(['Allow', 'Always allow', 'Allow everything', 'Deny'])
   })
 
   it('renders a browser-to-agent request with the direction label', async () => {

@@ -197,7 +197,8 @@ describe('integrated workspace', () => {
     terminal.vm.$emit('activity', { state: 'waiting', source: 'hooks', reason: 'answer' })
     await wrapper.vm.$nextTick()
     expect(wrapper.get('[data-workspace-activity]').text()).toBe('Waiting for your answer…')
-    expect(wrapper.get('[data-asking]').text()).toContain('THE AGENT IS ASKING')
+    // The activity line says it; the banner over the session is for the terminal tab only (#579).
+    expect(wrapper.find('[data-asking]').exists()).toBe(false)
     terminal.vm.$emit('activity', { state: 'waiting', source: 'hooks' })
     await wrapper.vm.$nextTick()
     expect(wrapper.get('[data-workspace-activity]').text()).toBe('Waiting for your answer…')

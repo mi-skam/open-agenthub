@@ -32,6 +32,8 @@ import SecretRequestBanner from './SecretRequestBanner.vue'
 import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
+import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
+import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.js'
 import { busyReason } from '../lib/model-switch.js'
 
 const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null } })
@@ -314,9 +316,30 @@ async function sendMessage() {
   }
 }
 
+// What was decided here stays as one line in the conversation (#579) instead of vanishing with the
+// prompt: the person can still see what they let through. Only this view knows it; the hub keeps
+// no record of who answered, so a reload or another browser does not show these lines.
+const decidedPermissions = ref([])
+const DECIDED_KEPT = 20
+const DECISION_WORDS = { allow: 'Allowed', allowAlways: 'Always allowed', deny: 'Denied' }
+function noteDecision(key, decision, text) {
+  decidedPermissions.value = [...decidedPermissions.value, { key, decision, text, at: new Date().toISOString() }].slice(-DECIDED_KEPT)
+}
 async function decidePermission(reqId, decision) {
+  const request = pendingPermissions.value.find(p => p.id === reqId)
   pendingPermissions.value = pendingPermissions.value.filter(p => p.id !== reqId)
-  try { await api.decidePermission(props.session.id, reqId, decision) } catch {}
+  try {
+    await api.decidePermission(props.session.id, reqId, decision)
+    if (request) noteDecision(reqId, decision, `${DECISION_WORDS[decision] || decision} · ${permissionTitle(request.tool)}${request.summary ? ` — ${request.summary}` : ''}`)
+  } catch {}
+}
+// A long summary (a whole shell command) is cut to one line; the person opens it to read it all
+// before deciding.
+const expandedPermissions = ref(new Set())
+function togglePermissionDetails(id) {
+  const next = new Set(expandedPermissions.value)
+  if (next.has(id)) next.delete(id); else next.add(id)
+  expandedPermissions.value = next
 }
 
 // Auto approve takes effect on the running session: the backend reads the flag per
@@ -326,16 +349,24 @@ const autoApprove = ref(!!props.session?.autoApprove)
 const autoApproveBusy = ref(false)
 watch(() => props.session?.autoApprove, v => { autoApprove.value = !!v })
 
-const autoApproveHint = computed(() => props.session?.runAsRoot
-  ? 'Auto approve every tool for this session. This container runs as root, so the agent may run any command as root, unattended.'
-  : 'Auto approve every tool for the rest of this session. Recommended only for non-root containers.')
+const autoApproveHint = computed(() => `${AUTO_APPROVE_QUESTION} ${autoApproveWarning(!!props.session?.runAsRoot)}`)
+// "Allow everything" on an approval asks first, as the composer's toggle does: it turns on the
+// same flag, and a button that skipped the root warning would make the warning on the other path
+// pointless.
+const confirmingAllowAll = ref(false)
+function confirmAllowAll() { confirmingAllowAll.value = false; void toggleAutoApprove(true) }
 
-async function toggleAutoApprove() {
-  const next = !autoApprove.value
+async function toggleAutoApprove(wanted) {
+  const next = typeof wanted === 'boolean' ? wanted : !autoApprove.value
+  if (next === autoApprove.value) return
+  const open = pendingPermissions.value.length
   autoApprove.value = next
   autoApproveBusy.value = true
   try {
     await api.updateSession(props.session.id, { autoApprove: next })
+    noteDecision(`auto-${Date.now()}`, next ? 'auto-on' : 'auto-off', next
+      ? `Auto approve turned on${open ? ` · ${open} open request${open === 1 ? '' : 's'} allowed` : ''}`
+      : 'Auto approve turned off')
     // Enabling it clears the prompts the backend just resolved.
     await refreshPermissions()
   } catch (e) {
@@ -380,6 +411,16 @@ const pendingAccount = computed(() =>
 const accountBusy = ref(false)
 const accountNote = ref('')
 // What the Workspace already knows would make the session agent refuse a live model switch (#478).
+// Where the model picker and the auto approve state sit (#579): in the composer's bar when there
+// is a composer, else in the conversation's toolbar (a viewer, a stopped or autonomous session),
+// or in the strip above a streaming session's drawer. The terminal views keep auto approve in the
+// session bar: a flag that lets tools run unattended must stay in sight on every tab.
+const composerShown = computed(() => workspaceOpened.value && !isChat.value && !isStopped.value && capabilities.value.canWrite
+  && String(props.session.mode).toLowerCase() === 'interactive')
+const controlsAt = computed(() => !modern.value ? 'bar' : isChat.value ? 'drawer' : composerShown.value ? 'composer' : 'toolbar')
+const showModelSwitch = computed(() => !props.sharedToken && !replacementPending.value)
+const canToggleAutoApprove = computed(() => capabilities.value.canManage && !props.sharedToken && isLive.value)
+const showAutoApprove = computed(() => !props.sharedToken && isLive.value && (canToggleAutoApprove.value || autoApprove.value))
 const modelSwitchBusy = computed(() => busyReason(workspaceActivity.value,
   { pendingPermissions: pendingPermissions.value.length, menuOpen: !!cliMenu.value }))
 // The bar shows the account in the "⋯" menu only (#551); the full e-mail sits under the picker
@@ -442,6 +483,9 @@ watch(() => props.session?.id, () => {
   pendingAccountId.value = ''
   accountNote.value = ''
   autoSwitched.value = null
+  decidedPermissions.value = []
+  expandedPermissions.value = new Set()
+  confirmingAllowAll.value = false
   refreshPermissions()
   refreshMessages()
   loadAccounts()
@@ -623,7 +667,8 @@ function interruptWorkspaceAgent() {
           <span v-if="session.sharedBy" class="shared">· shared by {{ session.sharedBy }}</span>
         </div>
       </div>
-      <SessionModelSwitch v-if="!sharedToken && !replacementPending" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" placement="down" :on="autoApprove" :busy="autoApproveBusy"
+        :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
       <span class="conn" :class="connectionTone" role="status" :aria-label="connectionLabel" :title="connectionLabel" data-connection-status
         :data-state="connectionText || null"><span class="conn-dot" aria-hidden="true"></span></span>
       <nav class="tabs" aria-label="View">
@@ -724,22 +769,10 @@ function interruptWorkspaceAgent() {
         </span>
       </div>
     </div>
-    <div v-if="asking && capabilities.canWrite" class="asking" data-asking>
+    <!-- The Workspace says the same in its activity line and in the question notice next to the
+         composer (#579); the banner stays for the terminal tab and streaming sessions. -->
+    <div v-if="asking && capabilities.canWrite && (!modern || isChat)" class="asking" data-asking>
       <span class="ask-dot"></span>{{ asking === 'question' ? 'THE AGENT IS ASKING' : 'THE AGENT IS WAITING FOR YOUR REPLY' }} — reply {{ modern || isChat ? 'below' : 'in the terminal below' }}.
-    </div>
-    <div v-if="autoApprove && isLive && capabilities.canManage && !sharedToken" class="perm auto-on">
-      <span class="ask-dot"></span>
-      <div class="perm-text">
-        <strong>Auto approve is on — tools run without asking.</strong>
-        <span class="perm-summary">
-          {{ session.runAsRoot
-            ? 'This container runs as root, so the agent may run any command as root, unattended.'
-            : 'Recommended only for non-root containers.' }}
-        </span>
-      </div>
-      <div class="perm-actions">
-        <button class="bar-btn" data-auto-approve :disabled="autoApproveBusy" @click="toggleAutoApprove">Turn off</button>
-      </div>
     </div>
     <div v-if="showMessages && sendOpen" class="messages-panel" data-send-message>
       <div class="messages-head">
@@ -783,20 +816,6 @@ function interruptWorkspaceAgent() {
         No open messages. Fleet peers reach this session with agent_send; priority ones go straight into its prompt.
       </div>
     </div>
-    <div v-for="p in pendingPermissions" :key="p.id" class="perm">
-      <span class="ask-dot"></span>
-      <div class="perm-text">
-        <strong>{{ permissionTitle(p.tool) }}</strong>
-        <span v-if="p.summary" class="perm-summary">{{ p.summary }}</span>
-      </div>
-      <div class="perm-actions">
-        <button class="bar-btn primary" @click="decidePermission(p.id, 'allow')">Allow</button>
-        <button class="bar-btn" @click="decidePermission(p.id, 'allowAlways')">Allow (don't ask again)</button>
-        <button v-if="capabilities.canManage && !sharedToken" class="bar-btn" data-auto-approve
-                :disabled="autoApproveBusy" :title="autoApproveHint" @click="toggleAutoApprove">Allow everything</button>
-        <button class="bar-btn danger" @click="decidePermission(p.id, 'deny')">Deny</button>
-      </div>
-    </div>
     <SecretRequestBanner v-if="capabilities.canManage && !sharedToken" :session-id="session.id" />
     <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :can-manage="capabilities.canManage" :shared-token="sharedToken" @updated="emit('runtime-updated')">
       <div class="terminal-stack">
@@ -809,16 +828,64 @@ function interruptWorkspaceAgent() {
         </div>
         <ConversationTimeline v-if="modern && !isChat" :key="session.id" :session-id="session.id" :shared-token="sharedToken" :items="transcriptItems" :loading="transcriptBusy" :starting="conversationStarting"
           :error="transcriptError" :source="conversation?.source" :can-quote="canCompose" :inviting="canTask"
-          :start-index="conversation?.source === 'native' ? conversation.offset : 0" :has-earlier="conversation?.offset > 0" @load-earlier="loadEarlier" :pending="pendingItems" @retry="loadTranscript" @quote="composer?.quote($event)" @dismiss-pending="dismissPending" @send-pending="sendPendingNow" />
+          :start-index="conversation?.source === 'native' ? conversation.offset : 0" :has-earlier="conversation?.offset > 0" @load-earlier="loadEarlier" :pending="pendingItems" @retry="loadTranscript" @quote="composer?.quote($event)" @dismiss-pending="dismissPending" @send-pending="sendPendingNow"
+          :decided="decidedPermissions">
+          <!-- The drawer toggles share the conversation's toolbar (#579); their own strip above the
+               composer cost a line of conversation for two buttons. -->
+          <template #actions>
+            <template v-if="controlsAt === 'toolbar'">
+              <SessionModelSwitch v-if="showModelSwitch" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+              <AutoApproveToggle v-if="showAutoApprove" placement="down" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+                :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+            </template>
+            <button type="button" :aria-expanded="terminalOpened && drawerKind === 'agent'" title="Agent terminal" data-drawer-agent @click="toggleDrawer('agent')">⌘ Terminal</button>
+            <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" title="Shell" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
+          </template>
+        </ConversationTimeline>
         <WorkspaceStream v-if="isChat" v-show="modern" :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" @status="statuses.agent = $event" @activity="agentActivity = $event" />
         <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
         <CliSignInNotice v-if="modern && !isChat && cliMenu?.kind === 'signin'" :menu="cliMenu" :agent="session.agent" :can-answer="capabilities.canWrite && isLive" :send="sendSignInCode"
           @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
         <CliMenuNotice v-else-if="modern && !isChat && questionMenu" :menu="questionMenu" :can-answer="capabilities.canWrite && isLive"
           @choose="answerCliMenu" @answer="answerCliMenuText" @step="stepCliMenu" @confirm="confirmCliMenu" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
-        <div v-if="modern" class="drawer-toolbar">
-          <span v-if="!isChat" class="sync-note">Conversation · follows the agent live</span>
-          <button v-if="!isChat" type="button" :aria-expanded="terminalOpened && drawerKind === 'agent'" data-drawer-agent @click="toggleDrawer('agent')">⌘ Agent terminal</button>
+        <!-- Pending approvals sit next to the composer (#579), one compact row each, in the warning
+             colour: where the answer is typed, and impossible to miss without a banner over the
+             conversation. Decided ones leave a line in the conversation instead. -->
+        <div v-if="pendingPermissions.length" class="approvals" role="region" aria-label="Approvals waiting" data-approvals>
+          <div v-for="p in pendingPermissions" :key="p.id" class="perm approval" data-approval :data-expanded="expandedPermissions.has(p.id) ? 'true' : null">
+            <span class="ask-dot"></span>
+            <div class="perm-text">
+              <strong>{{ permissionTitle(p.tool) }}</strong>
+              <button v-if="p.summary" type="button" class="perm-summary" data-approval-details :aria-expanded="expandedPermissions.has(p.id) ? 'true' : 'false'"
+                :title="expandedPermissions.has(p.id) ? 'Show less' : 'Show all'" @click="togglePermissionDetails(p.id)">{{ p.summary }}</button>
+            </div>
+            <div class="perm-actions">
+              <button class="bar-btn primary" @click="decidePermission(p.id, 'allow')">Allow</button>
+              <button class="bar-btn" title="Allow, and do not ask again for this tool" @click="decidePermission(p.id, 'allowAlways')">Always allow</button>
+              <button v-if="capabilities.canManage && !sharedToken" class="bar-btn" data-auto-approve
+                      :disabled="autoApproveBusy" :title="autoApproveHint" :aria-expanded="confirmingAllowAll ? 'true' : 'false'"
+                      @click="confirmingAllowAll = !confirmingAllowAll">Allow everything</button>
+              <button class="bar-btn danger" @click="decidePermission(p.id, 'deny')">Deny</button>
+            </div>
+          </div>
+          <div v-if="confirmingAllowAll" class="perm approval allow-all-confirm" role="alertdialog" :aria-label="AUTO_APPROVE_QUESTION"
+            data-auto-approve-confirm @keydown.esc="confirmingAllowAll = false">
+            <span class="ask-dot"></span>
+            <div class="perm-text">
+              <strong>{{ AUTO_APPROVE_QUESTION }}</strong>
+              <span class="perm-summary" :class="{ root: session.runAsRoot }">{{ autoApproveWarning(!!session.runAsRoot) }}</span>
+            </div>
+            <div class="confirm-actions">
+              <button class="bar-btn danger" data-auto-approve-confirm-on :disabled="autoApproveBusy" @click="confirmAllowAll">Turn on</button>
+              <button class="bar-btn" data-auto-approve-confirm-cancel @click="confirmingAllowAll = false">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <!-- A streaming session has no conversation toolbar; its strip keeps the shell and the controls. -->
+        <div v-if="modern && isChat && ((isLive && capabilities.canShell) || showModelSwitch || showAutoApprove)" class="drawer-toolbar">
+          <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+          <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+            :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
           <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
         </div>
         <div v-if="!isChat || (isLive && capabilities.canShell && shellOpened)" class="terminal-host"
@@ -830,10 +897,16 @@ function interruptWorkspaceAgent() {
           <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
             :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
         </div>
-        <WorkspaceComposer v-if="workspaceOpened && !isChat && !isStopped && capabilities.canWrite && String(session.mode).toLowerCase() === 'interactive'" v-show="modern"
+        <WorkspaceComposer v-if="composerShown" v-show="modern"
           ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose" :status="statuses.agent" :agent="session.agent"
           :suggestion="canCompose && !questionMenu && agentActivity.state !== 'working' ? promptSuggestion : ''" :send="sendWorkspaceMessage" :interrupt="interruptWorkspaceAgent" @sent="onComposerSent" :load-commands="sharedToken ? undefined : loadAgentCommands"
-          :attach="sharedToken ? undefined : attachWorkspaceFiles" />
+          :attach="sharedToken ? undefined : attachWorkspaceFiles">
+          <template #controls>
+            <SessionModelSwitch v-if="controlsAt === 'composer' && showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+            <AutoApproveToggle v-if="controlsAt === 'composer' && showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+              :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+          </template>
+        </WorkspaceComposer>
         <div v-if="isStopped" class="session-input-state" data-session-input-state>
           <SessionStoppedNotice :session="session" :shared-token="sharedToken" @resume="$emit('resume', $event)" />
           <ConvertSessionCard v-if="showConvert" :session="session" @converted="onConverted" />
@@ -848,7 +921,7 @@ function interruptWorkspaceAgent() {
    second line, so the conversation below keeps a fixed top edge. The container query (at the
    end of the sheet) sizes the controls by the view's own width, which the sidebar changes
    without the viewport changing. */
-.term-bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; }
+.term-bar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; }
 .term-bar > * { flex-shrink: 0; }
 .conn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-3); }
@@ -856,10 +929,6 @@ function interruptWorkspaceAgent() {
 .conn.pending .conn-dot { background: var(--warn); }
 .conn.down .conn-dot { background: var(--danger); }
 .conn.none .conn-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-3); }
-/* The model keeps its full id while the bar has room; only the narrowest tier lets it shrink,
-   and then after the title (whose shrink factor is far larger). */
-.term-bar :deep(.model-switch) { flex: 0 0 auto; max-width: 260px; }
-.term-bar :deep(.model-switch .chip) { max-width: 100%; min-width: 0; }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-radius: 8px; background: none; color: var(--text); font-size: 12px; text-align: left; white-space: nowrap; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); }
 .menu-item.on { background: var(--border-2); color: var(--strong); }
@@ -869,13 +938,15 @@ function interruptWorkspaceAgent() {
 .menu-hint { font-size: 11px; color: var(--muted-3); overflow-wrap: anywhere; }
 .menu-outdated { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 0; margin-top: 2px; border-top: 1px solid var(--border-2); }
 .menu-outdated .menu-item { padding-left: 0; }
-.back { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 9px; border: none; background: none; color: var(--muted); font-size: 16px; padding: 0; flex-shrink: 0; }
+.back { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 9px; border: none; background: none; color: var(--muted); font-size: 16px; padding: 0; flex-shrink: 0; }
 .back:hover { background: var(--panel-2); color: var(--text); }
 /* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
-   session name to its first letter. Everything else in the bar is fixed-size or in the menu. */
-.head-main { min-width: 96px; flex: 0 100 auto; overflow: hidden; }
-.title { font-family: var(--display); font-size: 17px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { display: flex; align-items: center; gap: 7px; margin-top: 2px; font-size: 11px; color: var(--muted-3); white-space: nowrap; overflow: hidden; }
+   session name to its first letter. Everything else in the bar is fixed-size or in the menu.
+   Title and details share one line (#579): stacked, they made the bar two text lines high, and
+   that height came off the conversation on every screen. The details give way before the title. */
+.head-main { min-width: 96px; flex: 0 100 auto; overflow: hidden; display: flex; align-items: baseline; gap: 10px; }
+.title { flex: 0 1 auto; min-width: 48px; font-family: var(--display); font-size: 15px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { flex: 0 1000 auto; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted-3); white-space: nowrap; overflow: hidden; }
 .st { font-weight: 700; }
 .mdot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .mono { font-family: var(--mono); }
@@ -884,11 +955,11 @@ function interruptWorkspaceAgent() {
 .expires.soon { color: var(--warn); }
 .shared { color: var(--accent); }
 .converted { color: var(--faint); }
-.tabs { display: flex; gap: 2px; background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius); padding: 3px; }
-.tabs button { font-size: 12px; font-weight: 700; padding: 5px 14px; border-radius: 8px; border: none; background: none; color: var(--muted-3); }
+.tabs { display: flex; gap: 2px; background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius); padding: 2px; }
+.tabs button { font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 8px; border: none; background: none; color: var(--muted-3); }
 .tabs button:hover { color: var(--text); background: none; }
 .tabs button.on { background: var(--border-2); color: var(--strong); }
-.bar-btn { font-size: 12px; padding: 6px 14px; border-radius: 9px; white-space: nowrap; }
+.bar-btn { font-size: 12px; padding: 5px 12px; border-radius: 9px; white-space: nowrap; }
 .acct-note { color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; }
 .readonly { font-size: 12px; }
 .status { color: var(--muted-3); font: 11px var(--mono); }
@@ -901,6 +972,22 @@ function interruptWorkspaceAgent() {
 .perm-summary { color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .perm-actions { display: flex; gap: 8px; }
 .perm-actions .danger { color: #e5484d; }
+/* Pending approvals next to the composer (#579): one row each, the summary cut to a line until
+   opened, the warning colour and a left rule so the row reads as "your move" at a glance. */
+.approvals { flex: none; display: flex; flex-direction: column; max-height: 40%; overflow-y: auto; border-top: 1px solid #4a3e1e; }
+.perm.approval { padding: 6px 16px; gap: 8px; flex-wrap: nowrap; border-left: 3px solid var(--warn); }
+.perm.approval .perm-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.perm.approval strong { flex: none; white-space: nowrap; }
+.perm.approval .perm-summary { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 12px; cursor: pointer; }
+.perm.approval .perm-summary:hover { color: var(--text); }
+.perm.approval[data-expanded] { align-items: flex-start; }
+.perm.approval[data-expanded] .perm-text { flex-direction: column; }
+.perm.approval[data-expanded] .perm-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+.perm.approval .bar-btn { padding: 4px 10px; }
+.allow-all-confirm .perm-summary { cursor: default; white-space: normal; }
+.allow-all-confirm .perm-summary.root { color: var(--warn); }
+.confirm-actions { display: flex; gap: 8px; }
+.confirm-actions .danger { color: var(--warn); border-color: var(--warn); }
 .agent-msg { color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; }
 .msg-dot { background: var(--accent-2); }
 .agent-msg.priority { color: var(--accent); background: #0f1d2e; border-left: 3px solid var(--accent); border-bottom-color: var(--accent); }
@@ -949,22 +1036,21 @@ function interruptWorkspaceAgent() {
 .drawer-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--bg); }
 .drawer-toolbar button { border: 0; background: transparent; color: var(--muted-2); font-size: 11px; padding: 5px 8px; }
 .drawer-toolbar button[aria-expanded=true] { color: var(--strong); background: var(--panel-2); }
-.sync-note { margin-right: auto; color: var(--muted-3); font-size: 10px; }
-@media(max-width: 640px) { .sync-note { max-width: 45%; line-height: 1.4; } .perm-actions { flex-wrap: wrap; } }
+@media(max-width: 640px) { .perm-actions { flex-wrap: wrap; } }
 /* Last in the sheet: these override the bar rules above at equal specificity. */
 @container session-view (max-width: 860px) {
   .btn-text { display: none; }
-  .icon-btn { padding: 6px 10px; }
-  .term-bar :deep(.model-switch .chip .label) { display: none; }
+  .icon-btn { padding: 5px 10px; }
 }
 @container session-view (max-width: 720px) {
-  .term-bar { gap: 6px; padding: 8px 12px; }
+  .term-bar { gap: 6px; padding: 5px 10px; }
   .back { width: 24px; }
   .head-main { min-width: 64px; }
   .readonly { font-size: 11px; }
-  .icon-btn { padding: 6px 9px; }
-  .tabs button { padding: 5px 6px; font-size: 11px; }
-  .term-bar :deep(.model-switch) { flex-shrink: 1; min-width: 64px; }
+  .icon-btn { padding: 5px 9px; }
+  .tabs button { padding: 4px 6px; font-size: 11px; }
+  /* One approval row cannot hold its question and four buttons here: the buttons take a line. */
+  .perm.approval { flex-wrap: wrap; }
 }
 /* A phone cannot hold the view switch and a title on one line. Rather than letting the row
    overflow, it splits on purpose: title and "⋯" on the first line, the controls on the second.
@@ -976,6 +1062,5 @@ function interruptWorkspaceAgent() {
   .head-main { order: -2; flex: 1 1 calc(100% - 80px); }
   .term-bar :deep(.session-menu) { order: -1; }
   .conn { margin-left: 0; }
-  .term-bar :deep(.model-switch) { flex: 1 1 0; min-width: 64px; max-width: none; }
 }
 </style>

@@ -218,6 +218,16 @@ watch(menuIndex, index => {
   void nextTick(() => document.getElementById(`slash-${props.sessionId}-${index}`)?.scrollIntoView?.({ block: 'nearest' }))
 })
 function trackCaret() { caret.value = input.value?.selectionStart ?? text.value.length }
+// The box grows with what is typed, up to its cap, and shrinks back once sent: a fixed three-line
+// box took that height from the conversation even while empty.
+const MAX_INPUT_PX = 240
+function fitInput() {
+  const el = input.value
+  if (!el) return
+  el.style.height = 'auto'
+  if (el.scrollHeight) el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_PX)}px`
+}
+watch(text, () => { void nextTick(fitInput) })
 function choose(command) {
   const completed = completeCommand(text.value, command)
   text.value = completed.text
@@ -295,8 +305,8 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         :retry="attachments.retry" :remove="attachments.remove" />
       <div class="composer-input">
       <span v-if="ghost" class="composer-ghost" aria-hidden="true" data-composer-suggestion>{{ ghost }}</span>
-      <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="3" aria-label="Message the agent"
-        :placeholder="ghost ? '' : 'Give your agent a task… Type / for commands'" aria-autocomplete="list" :aria-expanded="menuOpen"
+      <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="2" aria-label="Message the agent"
+        :placeholder="ghost ? '' : 'Give your agent a task… / for commands · Shift+Enter for a new line'" aria-autocomplete="list" :aria-expanded="menuOpen"
         :aria-controls="menuOpen ? `slash-menu-${sessionId}` : undefined"
         :aria-activedescendant="menuOpen ? `slash-${sessionId}-${menuIndex}` : undefined"
         @keydown="keydown" @input="trackCaret" @click="trackCaret" @keyup="trackCaret" @paste="pasteFiles"></textarea>
@@ -307,8 +317,12 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
           @change="addFiles($event.target.files); $event.target.value = ''">
         <button v-if="attach" type="button" class="attach" data-composer-attach aria-label="Attach files" title="Attach files — or paste an image"
           :disabled="!canAttach" @click="fileInput?.click()">＋</button>
-        <span class="agent-label">{{ agent || 'Agent' }} <span class="connection">· {{ status }}</span></span>
-        <span class="composer-shortcut">Enter to send · Shift+Enter for newline</span>
+        <!-- The session's own controls (#579): model picker and auto approve, at the place a chat app
+             keeps them, so the bar above the conversation no longer needs a second line for them. -->
+        <slot name="controls" />
+        <span class="agent-label" data-composer-status>
+          <template v-if="status && status !== 'connected'">{{ agent || 'Agent' }} <span class="connection">· {{ status }}</span></template>
+        </span>
         <button type="button" :disabled="!enabled || pending" aria-label="Interrupt agent" @click="stop">◼ Stop</button>
         <button type="submit" class="primary" :disabled="!accepting || pending || !hasContent || !attachmentsSettled">{{ pending ? 'Sending…' : enabled ? '↑ Send' : '↑ Queue' }}</button>
       </div>
@@ -318,23 +332,26 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
     <p v-else-if="draftCommand?.effect === 'new-conversation'" class="composer-hint warn" data-slash-warning>
       /{{ draftCommand.name }} switches the agent to another conversation. This view keeps showing the current one;
       follow the agent terminal from there.</p>
-    <p v-else class="composer-hint">{{ enabled ? 'Messages and slash commands go to the running agent; its menus appear above.'
-      : queueable ? 'The agent is starting. Messages are queued and sent once it is ready.'
-        : 'Connect to a running interactive session to send a message.' }}</p>
+    <!-- Only what differs from sending normally gets a line here (#579): the standing explanation
+         under every composer cost a line of conversation and said what the placeholder says. -->
+    <p v-else-if="!enabled" class="composer-hint">{{ queueable ? 'The agent is starting. Messages are queued and sent once it is ready.'
+      : 'Connect to a running interactive session to send a message.' }}</p>
   </form>
 </template>
 <style scoped>
-.workspace-composer { width: 100%; max-width: 904px; margin: 0 auto; padding: 8px 32px 12px; box-sizing: border-box; }
-.composer-card { padding: 14px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
+.workspace-composer { width: 100%; max-width: 904px; margin: 0 auto; padding: 6px 32px 10px; box-sizing: border-box; container-type: inline-size; }
+.composer-card { padding: 10px 12px 8px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
 .composer-input { position: relative; }
 .composer-ghost { position: absolute; inset: 0; pointer-events: none; color: var(--muted-3); white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.6 var(--ui); }
 .suggestion-hint { color: var(--muted-3); font-size: 10px; }
-textarea { position: relative; width: 100%; min-height: 72px; max-height: 240px; resize: vertical; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
+textarea { position: relative; display: block; width: 100%; min-height: 45px; max-height: 240px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
 textarea:focus { outline: none; }
 .composer-card:focus-within { border-color: var(--accent); }
-.composer-controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--muted); font-size: 11px; }
-.composer-controls > .agent-label { margin-right: auto; }
-.connection, .composer-shortcut { color: var(--muted-3); }
+.composer-controls { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 11px; min-width: 0; }
+.composer-controls > .agent-label { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
+.composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: 0; padding: 4px 8px; }
+.connection { color: var(--muted-3); }
 button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
@@ -354,5 +371,11 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-hint.warn { color: var(--warn); }
 .composer-hint, .composer-error { margin: 8px 0 0; text-align: center; color: var(--muted-3); font-size: 10px; line-height: 1.5; }
 .composer-error { color: var(--danger); }
-@media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-shortcut { display: none; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
+@media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
+/* A narrow composer keeps every control on its one row by dropping their words, not the controls. */
+@container (max-width: 520px) {
+  .composer-controls :deep(.model-switch .chip .label) { display: none; }
+  /* Hidden from sight only: the words stay the toggle's accessible name. */
+  .composer-controls :deep(.auto-approve:not(.on) .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 </style>
