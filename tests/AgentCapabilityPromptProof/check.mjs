@@ -25,13 +25,16 @@ const rows = files.map(file => {
     toolNames = (body.tools || []).map(t => t.name || t.function?.name).filter(Boolean);
   } catch { /* not json */ }
   const found = Object.fromEntries(Object.entries(MARKERS).map(([k, v]) => [k, raw.includes(v)]));
-  return { file, bytes: raw.length, browserTools: toolNames.filter(n => /browser_/.test(n)).length, found };
+  return { file, bytes: raw.length, tools: toolNames.length,
+    browserTools: toolNames.filter(n => /browser_/.test(n)).length, found };
 });
-// Agent turns are the requests carrying the owner's prompt; title or probe requests do not. The
-// first is what a fresh session starts with, the last what it has once every server connected.
-const turns = rows.filter(r => r.found.ownerPrompt);
+// Agent turns are the requests carrying the owner's prompt and offering tools. Probes carry
+// neither, and side requests such as Codex's title generation repeat the prompt but offer no
+// tools. The first is what a fresh session starts with, the last what it has once every server
+// is connected.
+const turns = rows.filter(r => r.found.ownerPrompt && r.tools > 0);
 console.log(`requests recorded: ${rows.length}`);
-for (const r of rows) console.log(`  ${r.file} ${r.bytes}B ${Object.entries(r.found).filter(([, v]) => v).map(([k]) => k).join(',')}`);
+for (const r of rows) console.log(`  ${r.file} ${r.bytes}B tools=${r.tools} ${Object.entries(r.found).filter(([, v]) => v).map(([k]) => k).join(',')}`);
 if (!turns.length) { console.log('RESULT: no request with the owner prompt'); process.exit(0); }
 for (const [label, turn] of [['first', turns[0]], ['last', turns.at(-1)]])
   console.log(`RESULT ${label} turn (${turn.file}): ` + JSON.stringify({ scenario, ...turn.found, browserToolsOffered: turn.browserTools }));
