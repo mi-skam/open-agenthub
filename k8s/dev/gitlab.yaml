@@ -1,0 +1,127 @@
+# GitLab CE for local development, deployed by `setup-dev.sh --with-gitlab`.
+# Not a production manifest: one replica, the bundled Postgres/Redis, and a certificate from a
+# throwaway CA that setup-dev.sh creates and keeps in the gitlab-dev-ca secret.
+# See docs/dev-gitlab.md.
+# In a subdirectory on purpose: the plain manifests in k8s/ are applied as a directory, and
+# `kubectl apply -f k8s/` does not descend into subdirectories without -R, so this file never
+# lands in a production install.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agenthub-dev-gitlab
+---
+# Persistent, because the OAuth app, the user and the stored tokens live in GitLab's database.
+# An emptyDir would lose them on every pod restart (a cluster or laptop restart), while the
+# hub would still hold the client id of an app that no longer exists.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitlab-config
+  namespace: agenthub-dev-gitlab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitlab-data
+  namespace: agenthub-dev-gitlab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitlab
+  namespace: agenthub-dev-gitlab
+spec:
+  replicas: 1
+  # Two pods on the same ReadWriteOnce volumes and database would corrupt each other.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gitlab
+  template:
+    metadata:
+      labels:
+        app: gitlab
+    spec:
+      containers:
+        - name: gitlab
+          image: gitlab/gitlab-ce:19.3.5-ce.0
+          imagePullPolicy: IfNotPresent
+          env:
+            # Only read on the first boot, when GitLab creates the root user.
+            - name: GITLAB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-dev
+                  key: root_password
+            # external_url is the service name on port 443: the one URL the browser, the backend
+            # and the session pods can all use, which the OAuth redirect and the token exchange
+            # require. Where the host cannot resolve it, setup-dev.sh prints a hosts entry and a
+            # port-forward (docs/dev-gitlab.md).
+            - name: GITLAB_OMNIBUS_CONFIG
+              value: |
+                external_url 'https://gitlab.agenthub-dev-gitlab.svc.cluster.local'
+                letsencrypt['enable'] = false
+                nginx['ssl_certificate'] = '/tls/tls.crt'
+                nginx['ssl_certificate_key'] = '/tls/tls.key'
+                prometheus_monitoring['enable'] = false
+                puma['worker_processes'] = 0
+                sidekiq['concurrency'] = 5
+          ports:
+            - containerPort: 443
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              memory: 6Gi
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "curl -fsk https://localhost/-/readiness"]
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: config
+              mountPath: /etc/gitlab
+            - name: data
+              mountPath: /var/opt/gitlab
+            - name: logs
+              mountPath: /var/log/gitlab
+      volumes:
+        - name: tls
+          secret:
+            secretName: gitlab-tls
+        - name: config
+          persistentVolumeClaim:
+            claimName: gitlab-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: gitlab-data
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitlab
+  namespace: agenthub-dev-gitlab
+spec:
+  selector:
+    app: gitlab
+  ports:
+    - name: https
+      port: 443
+      targetPort: 443
