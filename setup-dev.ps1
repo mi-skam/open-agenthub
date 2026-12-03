@@ -11,7 +11,6 @@ $ErrorActionPreference = 'Stop'
 $releaseName = 'agenthub-dev'
 $controlNamespace = 'agenthub-dev'
 $sessionsNamespace = 'agenthub-dev-sessions'
-$requiredContext = 'docker-desktop'
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $chartPath = Join-Path $repoRoot 'helm/open-agenthub'
 $valuesPath = Join-Path $chartPath 'values-dev.yaml'
@@ -34,10 +33,12 @@ foreach ($command in @('docker', 'kubectl', 'helm')) {
     Require-Command $command
 }
 
-$currentContext = (kubectl config current-context 2>$null).Trim()
-if ($currentContext -ne $requiredContext) {
-    throw "Refusing to deploy: kubectl context '$currentContext' is not '$requiredContext'."
-}
+# Any context is accepted; naming it up front is what shows a run aimed at the wrong cluster.
+# The images are built here and deployed as `:local` tags with IfNotPresent, so the cluster has
+# to use this machine's Docker image store (Docker Desktop, OrbStack, ...).
+$currentContext = kubectl config current-context
+Assert-NativeSuccess 'Reading the kubectl context'
+Write-Host "Deploying to kubectl context '$currentContext'."
 
 if (-not (Test-Path -LiteralPath $valuesPath)) {
     throw "Development values file not found: $valuesPath"

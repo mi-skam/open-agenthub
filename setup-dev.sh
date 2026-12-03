@@ -4,7 +4,6 @@ set -Eeuo pipefail
 release_name='agenthub-dev'
 control_namespace='agenthub-dev'
 sessions_namespace='agenthub-dev-sessions'
-required_context='docker-desktop'
 no_port_forward=false
 object_storage=''
 
@@ -32,11 +31,11 @@ for command in docker kubectl helm curl base64; do
   require_command "$command"
 done
 
-current_context="$(kubectl config current-context 2>/dev/null || true)"
-if [[ "$current_context" != "$required_context" ]]; then
-  printf "Refusing to deploy: kubectl context '%s' is not '%s'.\n" "$current_context" "$required_context" >&2
-  exit 1
-fi
+# Any context is accepted; naming it up front is what shows a run aimed at the wrong cluster.
+# The images are built here and deployed as `:local` tags with IfNotPresent, so the cluster has
+# to use this machine's Docker image store (Docker Desktop, OrbStack, ...).
+current_context="$(kubectl config current-context)"
+printf "Deploying to kubectl context '%s'.\n" "$current_context"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 chart_path="$script_dir/helm/open-agenthub"

@@ -460,13 +460,14 @@ allow/deny; quote-reply `always` for allow-always. Commands: `!new [+repo …] <
 **Desktop notifications** (browser): a notification when a session waits for input or
 finishes — enable per device under **Settings → Notifications**.
 
-### Docker Desktop Kubernetes development
+### Local Kubernetes development
 
 For a local Kubernetes environment, the setup scripts build backend, frontend, Claude
 runtime, Codex runtime, Cursor runtime, OpenClaw runtime, OpenCode runtime, and browser images locally, deploy the
 agenthub-dev Helm release into the agenthub-dev control namespace, and use
-agenthub-dev-sessions for session pods. They refuse to run unless the active kubectl
-context is docker-desktop.
+agenthub-dev-sessions for session pods. They deploy to the active kubectl context, which they
+name first; the cluster has to use the images built on this machine directly, as Docker
+Desktop's and OrbStack's do.
 
 On Windows PowerShell:
 
