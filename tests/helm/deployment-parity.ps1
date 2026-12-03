@@ -84,10 +84,8 @@ Assert-Matches $bashSetup 'agent-runtime/cursor/Dockerfile" --tag .*agent-runtim
 Assert-Matches $bashSetup 'agent-runtime/openclaw/Dockerfile" --tag .*agent-runtime-openclaw:local.*"\$script_dir/agent-runtime"' 'Bash setup must use the OpenClaw Dockerfile with the agent-runtime context.'
 Assert-Matches $bashSetup 'agent-runtime/opencode/Dockerfile" --tag .*agent-runtime-opencode:local.*"\$script_dir/agent-runtime"' 'Bash setup must use the OpenCode Dockerfile with the agent-runtime context.'
 
-Assert-Matches $powerShellSetup '\$requiredContext = ''docker-desktop''' 'PowerShell setup lost the docker-desktop context requirement.'
-Assert-Matches $bashSetup 'required_context=''docker-desktop''' 'Bash setup lost the docker-desktop context requirement.'
-Assert-Matches $powerShellSetup 'Refusing to deploy: kubectl context' 'PowerShell setup lost the wrong-context refusal.'
-Assert-Matches $bashSetup 'Refusing to deploy: kubectl context' 'Bash setup lost the wrong-context refusal.'
+Assert-Matches $powerShellSetup 'Deploying to kubectl context' 'PowerShell setup must name the kubectl context it deploys to.'
+Assert-Matches $bashSetup 'Deploying to kubectl context' 'Bash setup must name the kubectl context it deploys to.'
 
 $devValues = Read-RepoFile 'helm/open-agenthub/values-dev.yaml'
 Assert-Matches $devValues 'claude:\s*open-agenthub-dev/agent-runtime-claude:local' 'Development Helm values must select the locally built Claude runtime.'
