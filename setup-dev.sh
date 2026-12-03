@@ -241,7 +241,7 @@ setup_gitlab() {
   done
   store_gitlab_secret
 
-  kubectl apply -f "$script_dir/dev/gitlab.yaml" >/dev/null
+  kubectl apply -f "$script_dir/k8s/dev/gitlab.yaml" >/dev/null
   if [[ "$gitlab_existed" == true && "$cert_issued" == true ]]; then
     kubectl -n "$gitlab_namespace" rollout restart deployment/gitlab
   fi
@@ -266,8 +266,8 @@ setup_gitlab() {
     exit 1
   fi
 
-  # dev/gitlab-setup.rb creates what is missing. Its inputs go in on stdin ahead of the script,
-  # so the password and the client secret never appear in a process list.
+  # scripts/dev-gitlab-setup.rb creates what is missing. Its inputs go in on stdin ahead of the
+  # script, so the password and the client secret never appear in a process list.
   printf 'Ensuring the GitLab user, project and OAuth app...\n'
   local gitlab_pod result
   gitlab_pod="$(kubectl -n "$gitlab_namespace" get pod -l app=gitlab -o name | head -1)"
@@ -275,7 +275,7 @@ setup_gitlab() {
     printf "INPUT = { password: '%s', client_id: '%s', client_secret: '%s', redirect: '%s' }\n" \
       "$(cat "$work_dir/user_password")" "$(cat "$work_dir/client_id")" \
       "$(cat "$work_dir/client_secret")" "$frontend_origin/api/git/callback/gitlab"
-    cat "$script_dir/dev/gitlab-setup.rb"
+    cat "$script_dir/scripts/dev-gitlab-setup.rb"
   } | kubectl -n "$gitlab_namespace" exec -i "$gitlab_pod" -- gitlab-rails runner - | tail -1)"
   case "$result" in
     existing) ;;

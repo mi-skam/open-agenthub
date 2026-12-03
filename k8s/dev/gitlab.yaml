@@ -2,6 +2,9 @@
 # Not a production manifest: one replica, the bundled Postgres/Redis, and a certificate from a
 # throwaway CA that setup-dev.sh creates and keeps in the gitlab-dev-ca secret.
 # See docs/dev-gitlab.md.
+# In a subdirectory on purpose: the plain manifests in k8s/ are applied as a directory, and
+# `kubectl apply -f k8s/` does not descend into subdirectories without -R, so this file never
+# lands in a production install.
 apiVersion: v1
 kind: Namespace
 metadata:

@@ -5,7 +5,7 @@ session gets, `glab` inside the session, a token refresh while the session runs 
 that issues real OAuth and personal access tokens. `--with-gitlab` deploys GitLab CE into the
 local cluster and connects the hub to it, so that test is one flag rather than an afternoon.
 
-What it sets up, all in the namespace `agenthub-dev-gitlab` (`dev/gitlab.yaml`):
+What it sets up, all in the namespace `agenthub-dev-gitlab` (`k8s/dev/gitlab.yaml`):
 
 - GitLab CE, one replica, data on persistent volumes;
 - a user `dev` with a project `dev/sandbox`, and an OAuth app whose callback is
@@ -69,9 +69,9 @@ A redeploy must not change anything that is already in use:
 | OAuth client id and secret | secret `gitlab-dev` | a new app disconnects every account connected through the old one |
 
 This is the same rule the script already follows for object storage credentials. The OAuth app is
-looked up by the stored client id on every run (`dev/gitlab-setup.rb`): if GitLab's volume was
-reset and the app is gone, a new one is created; if its secret was rotated in GitLab and no longer
-matches the stored one, GitLab issues a new secret. Both are stored again, so the hub's token
+looked up by the stored client id on every run (`scripts/dev-gitlab-setup.rb`): if GitLab's volume
+was reset and the app is gone, a new one is created; if its secret was rotated in GitLab and no
+longer matches the stored one, GitLab issues a new secret. Both are stored again, so the hub's token
 exchange does not fail with `invalid_client`. GitLab's data is on persistent volumes for the same reason: with
 an `emptyDir`, a cluster restart would drop the app while the hub still held its client id.
 
@@ -85,8 +85,8 @@ settings, which a developer with their own CA bundle may already set.
 
 The file, and the CA key while a certificate is issued, live in a directory from `mktemp -d`
 (mode 0700) that the script removes on every exit, including a failed one. Secret values reach
-`kubectl` as files rather than `--from-literal`, and the inputs of `dev/gitlab-setup.rb` reach
-`gitlab-rails runner` on stdin ahead of the script, so no password appears on a command line.
+`kubectl` as files rather than `--from-literal`, and the inputs of `scripts/dev-gitlab-setup.rb`
+reach `gitlab-rails runner` on stdin ahead of the script, so no password appears on a command line.
 
 The OAuth callback is `<FrontendOrigin>/api/git/callback/gitlab`, with `FrontendOrigin` rendered
 by `helm template` from the same values files as the deploy. Reading `values-dev.yaml` alone would
