@@ -487,9 +487,10 @@ command checks the backend and frontend, then serves the UI at
 http://localhost:8080 until you stop the port-forward. PostgreSQL uses ephemeral storage
 and a generated password for this development release.
 
-On OrbStack, `./setup-dev.sh --with-gitlab` also deploys a GitLab CE into the cluster, with a
+`./setup-dev.sh --with-gitlab` also deploys a GitLab CE into the cluster, with a
 user, a project and an OAuth app, and connects the hub to it — for testing the git provider
-integration end to end. See [docs/dev-gitlab.md](docs/dev-gitlab.md).
+integration end to end. Where the browser cannot resolve the cluster's service names, the
+script prints one manual step; see [docs/dev-gitlab.md](docs/dev-gitlab.md).
 
 The development profile enables header-based test identities so local integration tests can
 exercise owner, viewer, and collaborator behavior without an external identity provider.

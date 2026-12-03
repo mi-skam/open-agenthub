@@ -61,9 +61,10 @@ spec:
                 secretKeyRef:
                   name: gitlab-dev
                   key: root_password
-            # external_url is the service name: the one host the browser (OrbStack resolves
-            # cluster names on the Mac), the backend and the session pods all reach, which the
-            # OAuth redirect and the token exchange both require.
+            # external_url is the service name on port 443: the one URL the browser, the backend
+            # and the session pods can all use, which the OAuth redirect and the token exchange
+            # require. Where the host cannot resolve it, setup-dev.sh prints a hosts entry and a
+            # port-forward (docs/dev-gitlab.md).
             - name: GITLAB_OMNIBUS_CONFIG
               value: |
                 external_url 'https://gitlab.agenthub-dev-gitlab.svc.cluster.local'

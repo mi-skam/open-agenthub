@@ -41,14 +41,7 @@ done
 current_context="$(kubectl config current-context)"
 printf "Deploying to kubectl context '%s'.\n" "$current_context"
 
-# The OAuth consent page is opened by the browser on the Mac, and the backend and the session
-# pods reach GitLab too; all three must use one host name. Only OrbStack resolves cluster service
-# names on the host. Under Docker Desktop the browser could not open the consent page at all.
 if [[ "$with_gitlab" == true ]]; then
-  if [[ "$current_context" != orbstack ]]; then
-    printf "Refusing --with-gitlab: kubectl context '%s' is not orbstack, the only local cluster whose service names the browser can resolve.\n" "$current_context" >&2
-    exit 1
-  fi
   require_command openssl
 fi
 
@@ -257,50 +250,40 @@ setup_gitlab() {
   fi
   kubectl -n "$gitlab_namespace" rollout status deployment/gitlab --timeout=1200s
 
-  local frontend_origin
-  frontend_origin="$(sed -n 's/^frontendOrigin:[[:space:]]*//p' "$values_path")"
+  # Rendered from the same values files as the deploy, so an override in values-dev.local.yaml
+  # counts, and so does the chart's fallback to https://<ingress.host>. Reading values-dev.yaml
+  # alone would register the callback for an origin the hub does not use.
+  local frontend_origin template_values=(--values "$values_path")
+  if [[ -f "$local_values_path" ]]; then
+    template_values+=(--values "$local_values_path")
+  fi
+  frontend_origin="$(helm template "$release_name" "$chart_path" --namespace "$control_namespace" \
+    "${template_values[@]}" --set "sessionsNamespace=$sessions_namespace" \
+    --set-string "postgres.password=$postgres_password" --show-only templates/configmap.yaml |
+    sed -n 's/^  FrontendOrigin: "\(.*\)"$/\1/p')"
   if [[ -z "$frontend_origin" ]]; then
-    printf 'frontendOrigin not found in %s; the OAuth callback cannot be registered.\n' "$values_path" >&2
+    printf 'Could not render FrontendOrigin from the chart; the OAuth callback cannot be registered.\n' >&2
     exit 1
   fi
 
-  # The user, a project to clone and the OAuth app, each created only when missing. The script
-  # goes in on stdin so the password never appears in a process list. An app is looked up by
-  # the stored client id; a missing one (a GitLab volume that was reset) is created anew.
+  # dev/gitlab-setup.rb creates what is missing. Its inputs go in on stdin ahead of the script,
+  # so the password and the client secret never appear in a process list.
   printf 'Ensuring the GitLab user, project and OAuth app...\n'
   local gitlab_pod result
   gitlab_pod="$(kubectl -n "$gitlab_namespace" get pod -l app=gitlab -o name | head -1)"
-  result="$(kubectl -n "$gitlab_namespace" exec -i "$gitlab_pod" -- gitlab-rails runner - <<RUBY | tail -1
-org = Organizations::Organization.default_organization
-admin = User.find_by_username!('root')
-password = '$(cat "$work_dir/user_password")'
-user = User.find_by_username('dev')
-unless user
-  res = Users::CreateService.new(admin, username: 'dev', name: 'Dev User', email: 'dev@example.com',
-    password: password, password_confirmation: password, skip_confirmation: true,
-    organization_id: org.id).execute
-  raise "user: #{res.message}" unless res.success?
-  user = res.payload[:user]
-end
-unless Project.find_by_full_path('dev/sandbox')
-  project = Projects::CreateService.new(user, name: 'sandbox', path: 'sandbox',
-    namespace_id: user.namespace.id, initialize_with_readme: true, organization_id: org.id).execute
-  raise "project: #{project.errors.full_messages}" unless project.persisted?
-end
-redirect = '$frontend_origin/api/git/callback/gitlab'
-app = Authn::OauthApplication.find_by(uid: '$(cat "$work_dir/client_id")')
-if app
-  app.update!(redirect_uri: redirect) unless app.redirect_uri == redirect
-  puts 'existing'
-else
-  app = Authn::OauthApplication.create!(name: 'Open AgentHub (dev)', redirect_uri: redirect,
-    scopes: 'api read_user', confidential: true, organization_id: org.id)
-  puts "created #{app.uid} #{app.plaintext_secret || app.secret}"
-end
-RUBY
-)"
+  result="$({
+    printf "INPUT = { password: '%s', client_id: '%s', client_secret: '%s', redirect: '%s' }\n" \
+      "$(cat "$work_dir/user_password")" "$(cat "$work_dir/client_id")" \
+      "$(cat "$work_dir/client_secret")" "$frontend_origin/api/git/callback/gitlab"
+    cat "$script_dir/dev/gitlab-setup.rb"
+  } | kubectl -n "$gitlab_namespace" exec -i "$gitlab_pod" -- gitlab-rails runner - | tail -1)"
   case "$result" in
     existing) ;;
+    renewed\ *)
+      printf 'The OAuth app secret no longer matched; GitLab issued a new one.\n'
+      printf '%s' "$result" | cut -d' ' -f2 > "$work_dir/client_secret"
+      store_gitlab_secret
+      ;;
     created\ *)
       printf '%s' "$result" | cut -d' ' -f2 > "$work_dir/client_id"
       printf '%s' "$result" | cut -d' ' -f3 > "$work_dir/client_secret"
@@ -444,6 +427,20 @@ if [[ "$with_gitlab" == true ]]; then
   printf '  Sign in as dev; password: kubectl -n %s get secret gitlab-dev -o jsonpath={.data.user_password} | base64 --decode\n' "$gitlab_namespace"
   printf '  The browser warns about the certificate once: it comes from the development CA in gitlab-dev-ca.\n'
   printf '  Remove GitLab: kubectl delete namespace %s\n' "$gitlab_namespace"
+  # The browser must reach GitLab under the same name the backend and the pods use, because the
+  # OAuth app's URLs are absolute. Some local clusters resolve service names on the host, most do
+  # not; tested rather than assumed from the cluster's name. Without it, everything else is set
+  # up and one manual step remains, which the script does not take itself: it needs sudo and
+  # changes the machine's name resolution.
+  if ! curl --silent --output /dev/null --max-time 5 --cacert "$work_dir/ca.crt" "https://$gitlab_host/-/readiness"; then
+    printf '\nThis machine cannot reach https://%s yet, so the browser cannot open the GitLab sign-in.\n' "$gitlab_host"
+    printf 'One manual step: point the name at this machine (needs sudo, edits /etc/hosts):\n'
+    printf "  echo '127.0.0.1 %s' | sudo tee -a /etc/hosts\n" "$gitlab_host"
+    # Port 443 needs root to listen on 127.0.0.1, on macOS as on Linux. It cannot move: the hub
+    # writes a session's credential for the host without a port, so GitLab has to be on 443.
+    printf 'and keep this running while you use GitLab (port 443 needs sudo):\n'
+    printf '  sudo kubectl --kubeconfig "%s" -n %s port-forward svc/gitlab 443:443\n' "${KUBECONFIG:-$HOME/.kube/config}" "$gitlab_namespace"
+  fi
 fi
 
 if [[ "$no_port_forward" == true ]]; then

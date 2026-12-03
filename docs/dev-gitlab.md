@@ -15,19 +15,36 @@ What it sets up, all in the namespace `agenthub-dev-gitlab` (`dev/gitlab.yaml`):
 
 Remove it with `kubectl delete namespace agenthub-dev-gitlab`.
 
-## OrbStack only
+## One host name for the browser, the backend and the pods
 
 The OAuth flow sends the browser to GitLab's consent page; the backend then exchanges the code at
-GitLab, and session pods clone from and call GitLab. All three must use **one** host name, because
-the OAuth app's URLs are absolute. GitLab therefore runs inside the cluster and is addressed by its
-service name, `gitlab.agenthub-dev-gitlab.svc.cluster.local`. OrbStack resolves cluster service
-names on the Mac; Docker Desktop does not, so there the browser could not open the consent page at
-all. The flag refuses any other context instead of deploying a GitLab nobody can sign in to.
+GitLab, and session pods clone from and call GitLab. All three must use **one** URL, because the
+OAuth app's URLs are absolute. GitLab therefore runs inside the cluster and is addressed by its
+service name, `gitlab.agenthub-dev-gitlab.svc.cluster.local`, on port 443.
 
-- *Rejected: GitLab as a plain container beside the cluster* (`<name>.orb.local`). The Mac
-  resolves that name, but pods do not — their DNS lookup times out — so sessions could not reach it.
-- *Rejected: port-forward and `localhost`.* The browser would use `localhost`, the backend and the
-  pods the service name; the OAuth app can only name one of them.
+Whether the browser can reach that name depends on the local cluster, and the script tests it
+rather than guessing from the cluster's name: it fetches GitLab's readiness page from the host.
+
+- **It can** (OrbStack resolves cluster service names on the Mac): nothing more to do.
+- **It cannot** (Docker Desktop, kind, k3d, most Linux setups): everything else is set up, and
+  the script prints one manual step — a hosts entry pointing the name at `127.0.0.1`, and a
+  `kubectl port-forward` of GitLab's service to port 443 while you use it. With WSL 2 the hosts
+  entry belongs in Windows' `C:\Windows\System32\drivers\etc\hosts`, where the browser runs.
+  The script does not take this step itself: it needs administrator rights and changes the
+  machine's name resolution.
+
+Port 443 is fixed. The hub writes a session's credential as `https://<user>:<token>@<host>` without
+a port, and git matches a stored credential on host *and* port, so a GitLab on another port would
+answer every clone with "could not read Username". Listening on `127.0.0.1:443` needs root on
+macOS and Linux alike, so the printed port-forward runs under `sudo`. (macOS lets an ordinary user
+bind low ports only on all interfaces, which would expose GitLab to the network.)
+
+- *Rejected: refuse unless the cluster is OrbStack.* That leaves out everyone not on a Mac, and a
+  future cluster that resolves service names would be refused by name.
+- *Rejected: GitLab as a plain container beside the cluster* (`<name>.orb.local` on OrbStack). The
+  host resolves that name, but pods do not — their DNS lookup times out.
+- *Rejected: `localhost` for the browser.* The backend and the pods cannot use it, and the OAuth
+  app can name only one host.
 
 ## HTTPS from a development CA
 
@@ -52,8 +69,10 @@ A redeploy must not change anything that is already in use:
 | OAuth client id and secret | secret `gitlab-dev` | a new app disconnects every account connected through the old one |
 
 This is the same rule the script already follows for object storage credentials. The OAuth app is
-looked up by the stored client id on every run; if GitLab's volume was reset and the app is gone,
-a new one is created and stored. GitLab's data is on persistent volumes for the same reason: with
+looked up by the stored client id on every run (`dev/gitlab-setup.rb`): if GitLab's volume was
+reset and the app is gone, a new one is created; if its secret was rotated in GitLab and no longer
+matches the stored one, GitLab issues a new secret. Both are stored again, so the hub's token
+exchange does not fail with `invalid_client`. GitLab's data is on persistent volumes for the same reason: with
 an `emptyDir`, a cluster restart would drop the app while the hub still held its client id.
 
 ## Handing the credentials to Helm
@@ -66,5 +85,10 @@ settings, which a developer with their own CA bundle may already set.
 
 The file, and the CA key while a certificate is issued, live in a directory from `mktemp -d`
 (mode 0700) that the script removes on every exit, including a failed one. Secret values reach
-`kubectl` as files rather than `--from-literal`, and the GitLab setup script reaches
-`gitlab-rails runner` on stdin, so no password appears on a command line.
+`kubectl` as files rather than `--from-literal`, and the inputs of `dev/gitlab-setup.rb` reach
+`gitlab-rails runner` on stdin ahead of the script, so no password appears on a command line.
+
+The OAuth callback is `<FrontendOrigin>/api/git/callback/gitlab`, with `FrontendOrigin` rendered
+by `helm template` from the same values files as the deploy. Reading `values-dev.yaml` alone would
+miss an override in `values-dev.local.yaml`, and the app would redirect to an origin the hub does
+not use.
