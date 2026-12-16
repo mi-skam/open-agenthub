@@ -14,8 +14,10 @@ navigate() {
     --headless --disable-gpu --disable-dev-shm-usage --disable-crash-reporter \
     --no-sandbox --user-data-dir=/tmp/profile --dump-dom "$1/.well-known/openid-configuration"
 }
-navigate "$2" >"$work/plain.html"
-grep -q ERR_CERT_AUTHORITY_INVALID "$work/plain.html"
+# Headless builds may fail navigation on stderr without rendering an interstitial.
+navigate "$2" >"$work/plain.log" 2>&1 || true
+grep -F ERR_CERT_AUTHORITY_INVALID "$work/plain.log" || { cat "$work/plain.log" >&2; exit 1; }
+if grep -q jwks_uri "$work/plain.log"; then echo 'Unexpected discovery without CA' >&2; exit 1; fi
 SOURCE="$1" OUT="$work/policy" sh "$work/browser-policy.sh"
 navigate "$2" >"$work/trusted.html"
 grep -q jwks_uri "$work/trusted.html"
