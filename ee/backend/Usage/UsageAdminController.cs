@@ -32,8 +32,10 @@ public sealed class UsageAdminController : ControllerBase
     private readonly UserDirectory _dir;
 
     public UsageAdminController(IEnterpriseLicense license, AdminAccess access,
-        UsageLimitStore limits, UserGroupStore groups, IUserRoleStore roles, UserDirectory dir)
+        UsageLimitStore limits, UserGroupStore groups, IUserRoleStore roles, UserDirectory dir,
+        ILogger<UsageAdminController>? log = null)
     {
+        _log = log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<UsageAdminController>.Instance;
         _license = license;
         _access = access;
         _limits = limits;
@@ -41,6 +43,8 @@ public sealed class UsageAdminController : ControllerBase
         _roles = roles;
         _dir = dir;
     }
+
+    private readonly ILogger<UsageAdminController> _log;
 
     private string Owner =>
         User.FindFirstValue("preferred_username") ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "dev";
@@ -91,7 +95,7 @@ public sealed class UsageAdminController : ControllerBase
 
     // ---------------------------------------------------------------- Groups & roles
 
-    /// <summary>All known groups (from token claims and role mappings) with member counts.</summary>
+    /// <summary>All known groups (IdP, created here, or only mapped to a role) with member counts.</summary>
     [HttpGet("groups")]
     public async Task<IActionResult> ListGroups(CancellationToken ct)
     {
@@ -109,10 +113,7 @@ public sealed class UsageAdminController : ControllerBase
         if (string.IsNullOrWhiteSpace(group)) return BadRequest(new { error = "Group name is required." });
         if (req.Role is not (null or UserGroupStore.AdminRole or UserGroupStore.UserRole))
             return BadRequest(new { error = $"Unknown role '{req.Role}'." });
-        // Routing decodes everything in a path segment except %2F, which it leaves encoded so it
-        // cannot split the segment. Keycloak subgroup paths ("team/sub") contain slashes, and
-        // left as "team%2Fsub" the mapping would never match a member.
-        var name = GroupClaims.Normalize(Uri.UnescapeDataString(group));
+        var name = GroupName(group);
         if (name.Length == 0) return BadRequest(new { error = "Group name is required." });
 
         await using (await _roles.LockAsync(ct))
@@ -132,4 +133,108 @@ public sealed class UsageAdminController : ControllerBase
         }
         return Ok(await _groups.ListGroupsAsync(ct));
     }
+
+    // Routing decodes everything in a path segment except %2F, which it leaves encoded so it
+    // cannot split the segment. Keycloak subgroup paths ("team/sub") contain slashes, and left
+    // as "team%2Fsub" the mapping would never match a member.
+    private static string GroupName(string? routeValue)
+        => GroupClaims.Normalize(Uri.UnescapeDataString(routeValue ?? ""));
+
+    // ---------------------------------------------------------------- Groups created here
+
+    public sealed record CreateGroupReq(string? Name);
+
+    /// <summary>
+    /// Creates a group in the admin area. A name the identity provider also reports is the same
+    /// group: members from both sources count, which lets an admin add someone the provider does
+    /// not know about to an existing IdP group. See docs/enterprise-groups.md.
+    /// </summary>
+    [HttpPost("groups")]
+    public async Task<IActionResult> CreateGroup([FromBody] CreateGroupReq req, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        var name = GroupClaims.Normalize(req.Name ?? "");
+        if (name.Length == 0) return BadRequest(new { error = "Group name is required." });
+        if (name.Length > 200 || name.Any(char.IsControl))
+            return BadRequest(new { error = "A group name has at most 200 characters and no control characters." });
+        if (!await _groups.CreateManagedGroupAsync(name, Owner, ct))
+            return Conflict(new { error = $"A group named {name} was already created here." });
+        _log.LogInformation("Admin {Actor} created group {Group}", Owner, name);
+        return Ok(await _groups.ListGroupsAsync(ct));
+    }
+
+    /// <summary>Deletes a group created here, with its members added here; IdP members stay.</summary>
+    [HttpDelete("groups/{group}")]
+    public async Task<IActionResult> DeleteGroup(string group, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        var name = GroupName(group);
+        await using (await _roles.LockAsync(ct))
+        {
+            var members = await _groups.ListManagedMembersAsync(name, ct);
+            if (!await _groups.DeleteManagedGroupAsync(name, ct)) return NotFound();
+            // Deleting an admin-mapped group takes admin rights from its members; refuse it when
+            // that leaves nobody, exactly as unmapping the role would be refused.
+            if (!await _access.KeepsAnAdminAsync((await _dir.ListAsync(ct)).Select(u => u.Owner), ct))
+            {
+                await _groups.CreateManagedGroupAsync(name, Owner, ct);
+                foreach (var member in members) await _groups.AddManagedMemberAsync(name, member.Owner, Owner, ct);
+                return Conflict(new { error = "This would leave no admin. Make someone else an admin first." });
+            }
+        }
+        _log.LogInformation("Admin {Actor} deleted group {Group}", Owner, name);
+        return NoContent();
+    }
+
+    public sealed record GroupMembers(string Name, bool Managed, IReadOnlyList<ManagedGroupMember> Members,
+        IReadOnlyList<string> IdpMembers);
+
+    /// <summary>Members of a group: those added here (editable) and those the IdP reported (read-only).</summary>
+    [HttpGet("groups/{group}/members")]
+    public async Task<IActionResult> ListMembers(string group, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        return Ok(await MembersAsync(GroupName(group), ct));
+    }
+
+    /// <summary>Adds a known user to a group created here.</summary>
+    [HttpPut("groups/{group}/members/{owner}")]
+    public async Task<IActionResult> AddMember(string group, string owner, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        var name = GroupName(group);
+        if (!await _groups.ManagedGroupExistsAsync(name, ct))
+            return NotFound(new { error = $"{name} was not created here; members of IdP groups come from the identity provider." });
+        // Only users who have signed in: owner names are case-sensitive keys elsewhere, and a
+        // typo would otherwise create a membership that silently matches nobody.
+        var target = (await _dir.ListAsync(ct))
+            .FirstOrDefault(u => string.Equals(u.Owner, owner, StringComparison.OrdinalIgnoreCase));
+        if (target is null) return NotFound(new { error = $"No user {owner} has signed in yet." });
+        if (!await _groups.AddManagedMemberAsync(name, target.Owner, Owner, ct)) return NotFound();
+        _log.LogInformation("Admin {Actor} added {Member} to group {Group}", Owner, target.Owner, name);
+        return Ok(await MembersAsync(name, ct));
+    }
+
+    /// <summary>Removes a member added here; IdP members can only be removed at the provider.</summary>
+    [HttpDelete("groups/{group}/members/{owner}")]
+    public async Task<IActionResult> RemoveMember(string group, string owner, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        var name = GroupName(group);
+        await using (await _roles.LockAsync(ct))
+        {
+            if (!await _groups.RemoveManagedMemberAsync(name, owner, ct)) return NotFound();
+            if (!await _access.KeepsAnAdminAsync((await _dir.ListAsync(ct)).Select(u => u.Owner), ct))
+            {
+                await _groups.AddManagedMemberAsync(name, owner, Owner, ct);
+                return Conflict(new { error = "This would leave no admin. Make someone else an admin first." });
+            }
+        }
+        _log.LogInformation("Admin {Actor} removed {Member} from group {Group}", Owner, owner, name);
+        return Ok(await MembersAsync(name, ct));
+    }
+
+    private async Task<GroupMembers> MembersAsync(string name, CancellationToken ct)
+        => new(name, await _groups.ManagedGroupExistsAsync(name, ct),
+            await _groups.ListManagedMembersAsync(name, ct), await _groups.ListIdpMembersAsync(name, ct));
 }
