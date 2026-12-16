@@ -148,4 +148,49 @@ foreach ($rendered in @($default, (Render @('--set', 'agent.trustedCaConfigMap=c
     }
 }
 
+# A shared inline bundle must cover both namespaces, even with custom namespace names.
+$pemFile = [IO.Path]::GetTempFileName()
+try {
+    $cert = "-----BEGIN CERTIFICATE-----`r`nQUJD`r`n-----END CERTIFICATE-----"
+    [IO.File]::WriteAllText($pemFile, "$cert`r`n`r`n$cert")
+    $inlineArgs = @('--set-file', "trustedCa.pem=$pemFile")
+    $inline = Render ($inlineArgs + @('--set', 'sessionsNamespace=workloads'))
+    $name = 'agenthub-test-trusted-ca'
+    foreach ($namespace in @('workloads', 'agenthub-test')) {
+        Assert-Contains $inline "name: $name`n  namespace: $namespace`n"
+    }
+    if ([regex]::Matches($inline, '    QUJD').Count -ne 4) { throw 'Both maps need both certificates.' }
+    foreach ($consumer in @('AgentHub', 'Browser')) {
+        Assert-Contains $inline "${consumer}__TrustedCaConfigMap: `"$name`""
+    }
+    Assert-Contains (Document $inline 'Role' 'agenthub-session-manager') "resourceNames: [`"$name`"]"
+    $deployment = Document $inline 'Deployment' 'agenthub-backend'
+    Assert-Contains $deployment "name: `"$name`""
+    Assert-Contains $deployment 'name: SSL_CERT_FILE'
+    Assert-Contains $deployment 'checksum/trusted-ca:'
+    $same = Render ($inlineArgs + @('--set', 'sessionsNamespace=agenthub-test,createSessionsNamespace=false,sessionContainers.enabled=false'))
+    if ([regex]::Matches($same, "(?m)^  name: $name$").Count -ne 1) { throw 'Duplicate or missing map.' }
+    Assert-NotContains (Document $same 'Role' 'agenthub-session-manager') 'configmaps'
+    Assert-NotContains $default 'checksum/trusted-ca:'
+    $external = Render @('--set', 'agent.trustedCaConfigMap=agents,backend.trustedCaConfigMap=hub')
+    Assert-Contains $external 'Browser__TrustedCaConfigMap: "agents"'
+    Assert-Contains (Document $external 'Deployment' 'agenthub-backend') 'name: "hub"'
+    Assert-NotContains $external $name
+
+    foreach ($case in @('agent', 'backend', 'key', 'incomplete', 'bad-body')) {
+        $extra = @()
+        switch ($case) {
+            'agent'   { $extra = @('--set', 'agent.trustedCaConfigMap=existing') }
+            'backend' { $extra = @('--set', 'backend.trustedCaConfigMap=existing') }
+            'key' { [IO.File]::WriteAllText($pemFile, "$cert`n-----BEGIN PRIVATE KEY-----") }
+            'incomplete' { [IO.File]::WriteAllText($pemFile, "$cert`n-----BEGIN CERTIFICATE-----") }
+            'bad-body' { [IO.File]::WriteAllText($pemFile, $cert.Replace('QUJD', '???')) }
+        }
+        $failure = & helm template test $chartPath --set postgres.password=test-only @inlineArgs @extra 2>&1
+        if ($LASTEXITCODE -eq 0 -or "$failure" -notmatch 'trustedCa\.pem') { throw "Expected trustedCa.pem error for $case" }
+    }
+} finally {
+    Remove-Item $pemFile
+}
+
 Write-Output 'Session container Helm values, RBAC and admission policy assertions passed.'

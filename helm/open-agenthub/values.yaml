@@ -51,6 +51,12 @@ ingress:
   annotations: {}
   bodySize: 55m
 
+# Public CA certificates for both the backend and session workloads. Use a PEM
+# block scalar or --set-file trustedCa.pem=company-ca.pem. Never include keys.
+# Leave empty when using either existing trustedCaConfigMap setting.
+trustedCa:
+  pem: ""
+
 backend:
   # Existing ConfigMap in the release namespace with a PEM CA bundle under ca.crt.
   # Adds backend outbound TLS trust; restart the deployment after changing the bundle.

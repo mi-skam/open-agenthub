@@ -84,3 +84,15 @@ Rejected:
 - **`--ignore-certificate-errors-spki-list`.** It pins leaf keys, not a CA, so every renewed
   certificate would need a new list.
 - **`--ignore-certificate-errors`.** Turns verification off for every site.
+
+## One inline bundle for both namespaces
+
+`trustedCa.pem` feeds the existing ConfigMap consumers. A pod cannot mount a ConfigMap
+from another namespace, so Helm writes one copy per distinct namespace. A stable name
+keeps the helper read permission narrow and avoids removing the map under running pods
+on rotation. A checksum rolls the backend because its TLS clients can cache trust.
+
+We rejected silently overriding either existing map. Operators can intentionally give
+the backend and sessions different trust roots, and mixing sources could broaden trust
+unexpectedly. The chart checks the shape of the complete bundle to catch pasted keys
+or incomplete blocks. TLS clients still validate certificates and chains.
