@@ -7,6 +7,27 @@ import { detectAlerts, showAlert } from './desktop-notify.js'
 const s = (id, over = {}) => ({ id: String(id), title: 't' + id, questionPending: false, phase: 'Running', ...over })
 
 describe('detectAlerts', () => {
+  // #601: a share is news only to the recipient's list, so it alerts once, when it first appears.
+  it('alerts once for a session newly shared with the caller', () => {
+    const shared = s(9, { title: 'Release checklist', accessRole: 'Viewer', sharedBy: 'alice' })
+    expect(detectAlerts([s(1)], [s(1), shared])).toEqual([{ id: '9', title: 'Release checklist', kind: 'shared', by: 'alice' }])
+    expect(detectAlerts([s(1), shared], [s(1), shared])).toEqual([])
+  })
+
+  it('alerts once per newly shared project, not per session in it', () => {
+    const p = (id, over = {}) => s(id, { accessRole: 'Collaborator', sharedBy: 'alice', sharedViaProject: 'Platform', ...over })
+    expect(detectAlerts([], [p(1), p(2)])).toEqual([{ id: '1', title: 'Platform', kind: 'shared-project', by: 'alice' }])
+    // A session added later to a project that is already shared is not a new share.
+    expect(detectAlerts([p(1), p(2)], [p(1), p(2), p(3)])).toEqual([])
+    // The same project name from another owner is another share.
+    expect(detectAlerts([p(1)], [p(1), p(4, { sharedBy: 'carol' })]).map(a => a.by)).toEqual(['carol'])
+  })
+
+  it('does not alert for own new sessions or children reached through a known share', () => {
+    expect(detectAlerts([], [s(1), s(2, { accessRole: 'Owner' })])).toEqual([])
+    expect(detectAlerts([], [s(3, { accessRole: 'Viewer', sharedBy: 'alice', inheritedFrom: '9' })])).toEqual([])
+  })
+
   it('fires once when a question becomes pending', () => {
     const prev = [s(1)], next = [s(1, { questionPending: true })]
     expect(detectAlerts(prev, next)).toEqual([{ id: '1', title: 't1', kind: 'question' }])

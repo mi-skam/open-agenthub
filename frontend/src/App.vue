@@ -96,12 +96,15 @@ function sessionIdFromLocation() {
 
 async function refresh() {
   try {
-    const prevSessions = sessions.value // empty on the first refresh — no alerts on page load
+    const prevSessions = sessions.value
+    // Not "prevSessions is empty": a user without sessions of their own has an empty list on
+    // every poll, and the first share would then be swallowed as if it were the page load.
+    const loadedBefore = sessionsLoaded.value
     const [listed, projectList, order] = await Promise.all([api.listSessions(), api.listProjects(), api.listSessionOrder?.().catch(() => []) || []])
     sessions.value = orderedSessions(listed, order)
     sessionsLoaded.value = true
     projects.value = projectList
-    for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
+    if (loadedBefore) for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
   } catch (e) {
     error.value = String(e.message || e)
   }

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { sessionMatches, repoShortName } from '../lib/text.js'
+import { sessionMatches, sessionRepoUrl, repoShortName } from '../lib/text.js'
 import { sessionStatus, statusStyle } from '../lib/status.js'
 import { authLabel } from '../lib/agent.js'
 
@@ -46,7 +46,7 @@ function onBlur() { setTimeout(() => { open.value = false }, 120) }
 
 defineExpose({ focus: () => input.value?.focus() })
 
-function repoLabel(s) { return repoShortName(s.repoUrl || s.repos?.[0]?.url || '') }
+function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 </script>
 <template>
   <div class="search-wrap">
@@ -63,7 +63,7 @@ function repoLabel(s) { return repoShortName(s.repoUrl || s.repos?.[0]?.url || '
         @mousedown.prevent="choose(s)" @mousemove="highlight = i">
         <span class="dot" :style="{ background: statusStyle(s).color }"></span>
         <span class="r-title">{{ s.title }}</span>
-        <span class="r-meta"><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template></span>
+        <span class="r-meta"><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template><template v-if="s.sharedBy"> · <span data-search-shared>shared by {{ s.sharedBy }}</span></template></span>
       </li>
     </ul>
     <div v-else-if="open && modelValue.trim()" class="results empty">No matching sessions.</div>
