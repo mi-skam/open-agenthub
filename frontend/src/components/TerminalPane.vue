@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { api, getSharedTranscript, sharedTerminalUrl, shellUrl, terminalUrl } from '../api.js'
 import { limitHandshake } from '../lib/handshake.js'
+import { reconnectDelay, watchResume } from '../lib/reconnect.js'
 import { SUBMIT_ENTER_DELAY_MS, submitToAgent } from '../lib/terminal-input.js'
 import { FILE_PASTE_NOTICE, attachTerminalClipboard } from '../lib/terminal-clipboard.js'
 import { terminalAttachmentPaths, terminalSafeFile, uploadAttachmentFiles } from '../lib/attachments.js'
@@ -25,6 +26,10 @@ let fitFrame = 0
 let lastSentCols = 0
 let lastSentRows = 0
 let cancelSubmission
+let reconnectAttempt = 0
+// Set once this pane has shown output for the session; see onopen.
+let hasConnected = false
+let stopResumeWatch
 
 const isLive = computed(() => props.kind === 'shell' || ['Running', 'Pending'].includes(props.session?.phase))
 const canSend = computed(() => isLive.value && !props.readonly)
@@ -245,14 +250,32 @@ function enableInput() {
   }
 }
 
+function scheduleReconnect() {
+  clearReconnect()
+  if (disposed || !isLive.value) return
+  reconnectTimer = setTimeout(connect, reconnectDelay(reconnectAttempt++))
+}
+
 async function connect() {
   if (disposed || !isLive.value) return
   clearReconnect()
   const generation = ++connectionGeneration
   const sessionId = props.session.id
-  let url = props.sharedToken
-    ? sharedTerminalUrl(props.sharedToken)
-    : await (props.kind === 'shell' ? shellUrl(sessionId) : terminalUrl(sessionId))
+  let url
+  try {
+    url = props.sharedToken
+      ? sharedTerminalUrl(props.sharedToken)
+      : await (props.kind === 'shell' ? shellUrl(sessionId) : terminalUrl(sessionId))
+  } catch {
+    // The url needs a fresh access token, and fetching one fails while the network or the
+    // identity provider is away. Unhandled, that ended the retries for good and the pane said
+    // "disconnected" until a reload.
+    if (!disposed && generation === connectionGeneration && sessionId === props.session.id) {
+      emit('status', 'disconnected')
+      scheduleReconnect()
+    }
+    return
+  }
   if (disposed || generation !== connectionGeneration || sessionId !== props.session.id) return
 
   if (props.kind === 'agent' && !canSend.value) {
@@ -266,6 +289,11 @@ async function connect() {
   if (term) term.options.convertEol = false
   socket.onopen = () => {
     if (disposed || ws !== socket) return
+    reconnectAttempt = 0
+    // The agent replays its scrollback to every socket that attaches. Written on top of what a
+    // previous socket already drew, a reconnect repeated the whole history in the pane.
+    if (hasConnected && props.kind === 'agent') term?.reset()
+    hasConnected = true
     emit('status', 'connected')
     if (props.kind === 'agent') socket.send(JSON.stringify({ type: 'subscribe', channel: 'activity' }))
     resize(true)
@@ -292,7 +320,7 @@ async function connect() {
     reportSuggestion('')
     emit('activity', { state: 'unknown', source: 'hooks' })
     emit('status', 'disconnected')
-    if (isLive.value) reconnectTimer = setTimeout(connect, 2000)
+    scheduleReconnect()
   }
   socket.onerror = () => {
     if (!disposed && ws === socket) emit('status', 'error')
@@ -312,8 +340,23 @@ async function transcript() {
   term.write(text || '\r\n[no saved transcript]\r\n')
 }
 
+// The tab is back, or the network is (lib/reconnect.js). A pane waiting out its retry timer
+// tries now; a socket that only looks open is replaced when the event says it cannot be trusted.
+// One still in its handshake is left alone: limitHandshake already bounds it.
+function onResume({ stale }) {
+  if (disposed || !isLive.value) return
+  const state = ws?.readyState
+  if (state === 0) return
+  if (state === 1 && !stale) return
+  reconnectAttempt = 0
+  if (state === 1) closeSocket()
+  connect()
+}
+
 function reconnectForCurrentSession() {
   closeSocket()
+  reconnectAttempt = 0
+  hasConnected = false
   term?.clear?.()
   if (isLive.value) {
     enableInput()
@@ -334,6 +377,7 @@ onMounted(() => {
   fitNow()
   ro = new ResizeObserver(scheduleFit)
   ro.observe(host.value)
+  stopResumeWatch = watchResume(onResume)
   if (isLive.value) {
     enableInput()
     connect()
@@ -365,6 +409,7 @@ watch(() => props.active, visible => {
 
 onBeforeUnmount(() => {
   disposed = true
+  stopResumeWatch?.()
   clearTimeout(menuTimer)
   closeSocket()
   if (fitFrame) {
