@@ -124,6 +124,15 @@ async function waitFor(page, fn, arg, ms = 15000) {
   const byTitle = await search('Release')
   check('Ctrl+K: finds a shared session by title', byTitle.some(r => r.id === 'alice-direct'), JSON.stringify(byTitle))
   check('Ctrl+K: result says it is shared and by whom', byTitle.some(r => r.id === 'alice-direct' && /shared by alice/.test(r.text)), JSON.stringify(byTitle))
+  // innerText includes text cut off by an ellipsis, so visibility is measured separately.
+  const marker = await page.evaluate(() => {
+    const el = document.querySelector('[data-search-result="alice-direct"] [data-search-shared]')
+    const meta = el?.closest('.r-meta')
+    return el && meta ? { right: el.getBoundingClientRect().right, limit: meta.getBoundingClientRect().right } : null
+  })
+  check('Ctrl+K: "shared by" is visible, not cut off', marker && marker.right <= marker.limit + 0.5, JSON.stringify(marker))
+  const titleShown = await page.evaluate(() => { const t = document.querySelector('[data-search-result="alice-direct"] .r-title'); return t && t.scrollWidth <= t.clientWidth })
+  check('Ctrl+K: the result title is not truncated', titleShown)
   await page.screenshot({ path: `${SHOTS}/04-search-title.png` })
   const byRepoQuery = await search('widgets')
   check('Ctrl+K: finds a shared session by repository', byRepoQuery.some(r => r.id === 'alice-direct'), JSON.stringify(byRepoQuery))

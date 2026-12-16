@@ -63,7 +63,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
         @mousedown.prevent="choose(s)" @mousemove="highlight = i">
         <span class="dot" :style="{ background: statusStyle(s).color }"></span>
         <span class="r-title">{{ s.title }}</span>
-        <span class="r-meta"><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template><template v-if="s.sharedBy"> · <span data-search-shared>shared by {{ s.sharedBy }}</span></template></span>
+        <span class="r-meta"><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.sharedBy"> · <span data-search-shared>shared by {{ s.sharedBy }}</span></template><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template></span>
       </li>
     </ul>
     <div v-else-if="open && modelValue.trim()" class="results empty">No matching sessions.</div>
@@ -81,6 +81,9 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .results li { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .results li.hl { background: var(--panel-2); }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-.r-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
-.r-meta { margin-left: auto; flex-shrink: 0; font-size: 11px; color: var(--muted-3); font-family: var(--mono); }
+/* The title keeps up to 60% and the meta line yields first: a shared session's meta (repository,
+   "shared by") is long enough to squeeze an unshrinkable title down to its first letter. "shared
+   by" comes right after the status so that it is the part that stays visible. */
+.r-title { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
+.r-meta { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-3); font-family: var(--mono); }
 </style>
