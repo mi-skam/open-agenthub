@@ -111,6 +111,17 @@ describe('showAlert', () => {
     expect(created[0].body).toBe('Session deploy asks: Which database?')
   })
 
+  it('names who shared a session or a project (#601)', () => {
+    showAlert({ id: '9', title: 'Release checklist', kind: 'shared', by: 'alice' })
+    showAlert({ id: '3', title: 'Platform', kind: 'shared-project', by: 'alice' })
+    showAlert({ id: '4', title: 'Docs', kind: 'shared' })
+    expect(created.map(n => n.body)).toEqual([
+      'alice shared session Release checklist with you.',
+      'alice shared project Platform with you.',
+      'Someone shared session Docs with you.'
+    ])
+  })
+
   it('does nothing while the tab is visible', () => {
     setHidden(false)
     showAlert({ id: '7', title: 'deploy', kind: 'finished' })

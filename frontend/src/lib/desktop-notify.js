@@ -11,9 +11,11 @@ const TERMINAL = { Succeeded: 'finished', Failed: 'failed' }
  * `next` alerts only when someone else shared it with the caller (#601): the list is the one
  * place a recipient learns about a share, and a tab in the background would otherwise never
  * hear of it. The caller must not pass the empty snapshot before its first load as `prev`, or
- * every existing share would alert on page load. Returns [{ id, title, kind: 'question'|'finished'|'failed', question? }]: a
- * question dialog that opens (#361) alerts once with its question, even when questionPending
- * turns on in the same poll.
+ * every existing share would alert on page load.
+ * Returns [{ id, title, kind: 'question'|'finished'|'failed'|'shared'|'shared-project', question?, by? }]:
+ * a question dialog that opens (#361) alerts once with its question, even when questionPending
+ * turns on in the same poll; a share alert carries who shared it as `by`, and for a project the
+ * project's name as `title`.
  */
 export function detectAlerts(prev, next) {
   const before = new Map(prev.map(s => [s.id, s]))
