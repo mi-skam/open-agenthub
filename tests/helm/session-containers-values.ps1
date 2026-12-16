@@ -172,11 +172,6 @@ try {
     if ([regex]::Matches($same, "(?m)^  name: $name$").Count -ne 1) { throw 'Duplicate or missing map.' }
     Assert-NotContains (Document $same 'Role' 'agenthub-session-manager') 'configmaps'
     Assert-NotContains $default 'checksum/trusted-ca:'
-    $external = Render @('--set', 'agent.trustedCaConfigMap=agents,backend.trustedCaConfigMap=hub')
-    Assert-Contains $external 'Browser__TrustedCaConfigMap: "agents"'
-    Assert-Contains (Document $external 'Deployment' 'agenthub-backend') 'name: "hub"'
-    Assert-NotContains $external $name
-
     foreach ($case in @('agent', 'backend', 'key', 'incomplete', 'bad-body')) {
         $extra = @()
         switch ($case) {
@@ -189,6 +184,16 @@ try {
         $failure = & helm template test $chartPath --set postgres.password=test-only @inlineArgs @extra 2>&1
         if ($LASTEXITCODE -eq 0 -or "$failure" -notmatch 'trustedCa\.pem') { throw "Expected trustedCa.pem error for $case" }
     }
+
+    $unset = Render @('--set', 'trustedCa=null,agent.trustedCaConfigMap=null,backend.trustedCaConfigMap=null')
+    Assert-NotContains (Document $unset 'Deployment' 'agenthub-backend') 'SSL_CERT_FILE'
+    Assert-NotContains (Document $unset 'Role' 'agenthub-session-manager') 'configmaps'
+
+    # The CI shell propagates the final native exit code, including expected Helm failures.
+    $external = Render @('--set', 'agent.trustedCaConfigMap=agents,backend.trustedCaConfigMap=hub')
+    Assert-Contains $external 'Browser__TrustedCaConfigMap: "agents"'
+    Assert-Contains (Document $external 'Deployment' 'agenthub-backend') 'name: "hub"'
+    Assert-NotContains $external $name
 } finally {
     Remove-Item $pemFile
 }

@@ -221,6 +221,6 @@ admin
 {{- if ($root.Values.trustedCa | default dict).pem -}}
 {{- printf "%s-trusted-ca" $root.Release.Name -}}
 {{- else -}}
-{{- last . -}}
+{{- last . | default "" -}}
 {{- end -}}
 {{- end -}}
