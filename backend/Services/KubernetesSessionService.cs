@@ -36,6 +36,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     private readonly Ee.Sharing.ISessionMcpPolicyReader? _mcpPolicies;
     private readonly Kubernetes _k8s;
     private readonly ISessionExpiryLock? _runtimeUpdateLock;
+    private readonly SessionDefaultsStore? _defaults;
     private readonly ISessionStore _store;
     private readonly IProjectStore _projects;
     private readonly IArtifactStore _artifacts;
@@ -86,8 +87,9 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         Chat.IChatSessionCleanup? chatCleanup = null, ISessionExecutionStore? executions = null, ISessionWorkspaceStore? workspaceStore = null,
         IProviderSwitchStore? providerSwitches = null, IModelCatalogStore? switchCatalogs = null,
         AgentHub.Api.Permissions.PermissionStore? switchPermissions = null, IExecutionUsageSnapshots? executionUsage = null, ISessionMessageStore? switchMessages = null, SessionMessageDelivery? switchDelivery = null,
-        Ee.Sharing.ISessionMcpPolicyReader? mcpPolicies = null)
+        Ee.Sharing.ISessionMcpPolicyReader? mcpPolicies = null, SessionDefaultsStore? defaults = null)
     {
+        _defaults = defaults;
         _switchMessages = switchMessages; _switchDelivery = switchDelivery;
         _executionUsage = executionUsage;
         _providerSwitches = providerSwitches; _switchCatalogs = switchCatalogs; _switchPermissions = switchPermissions;
@@ -1058,7 +1060,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             AllowedToolsJson = SerializeAllowedTools(policy.AllowedTools),
             AutoUpdateRuntimeImages = req.AutoUpdateRuntimeImages,
             Image = image, RunAsRoot = req.RunAsRoot,
-            AutoApprove = CreateSessionRequest.AutoApproveFor(req.AutoApprove, req.Mode),
+            AutoApprove = req.AutoApprove ?? (_defaults is null ? true : (await _defaults.ReadAsync(ct)).AutoApprove),
             Cpu = req.Cpu, Memory = req.Memory, CpuLimit = cpuLimit, MemoryLimit = memoryLimit,
             AgentSessionId = Guid.NewGuid().ToString(),
             CallbackToken = RandomToken(),

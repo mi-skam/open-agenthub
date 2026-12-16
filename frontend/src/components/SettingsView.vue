@@ -7,6 +7,7 @@ import CredentialsDialog from './CredentialsDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import InterfaceSettings from './InterfaceSettings.vue'
 import AdminView from './AdminView.vue'
+import SessionDefaultsPane from './SessionDefaultsPane.vue'
 import AdminLimitsView from './AdminLimitsView.vue'
 import McpConnectionPane from './McpConnectionPane.vue'
 import McpServersPane from './McpServersPane.vue'
@@ -38,6 +39,7 @@ const personalTabs = computed(() => [
 ].filter(t => !t.show || t.show()))
 
 const adminTabs = [
+  { key: 'session-defaults', label: 'Session defaults' },
   { key: 'users', label: 'Users & seats' },
   { key: 'org-mcp', label: 'Org MCP catalog' },
   { key: 'limits', label: 'Usage limits & groups' },
@@ -149,6 +151,7 @@ async function deleteAccount() {
       <WebhooksPane v-else-if="active === 'webhooks'" />
       <AdminView v-else-if="active === 'users'" embedded section="seats" />
       <McpServersPane v-else-if="active === 'org-mcp'" :is-admin="true" mode="org" />
+      <SessionDefaultsPane v-else-if="active === 'session-defaults'" />
       <AdminLimitsView v-else-if="active === 'limits'" embedded />
       <AdminView v-else-if="active === 'billing'" embedded section="billing" />
       <AdminView v-else-if="active === 'license'" embedded section="license" />

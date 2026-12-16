@@ -11,7 +11,7 @@ import { accountOptionLabel, defaultAccountId } from '../lib/agent.js'
 
 const mocks = vi.hoisted(() => ({
   api: {
-    createSession: vi.fn(), updateSession: vi.fn(), duplicateSession: vi.fn(),
+    sessionDefaults: vi.fn().mockResolvedValue({ autoApprove: true }), createSession: vi.fn(), updateSession: vi.fn(), duplicateSession: vi.fn(),
     getCredentialStatus: vi.fn(), storeCredentials: vi.fn(), deleteSubscriptionCredential: vi.fn(),
     getAllowedAgents: vi.fn(), mcpServers: vi.fn(),
     listProviderAccounts: vi.fn(), updateProviderAccount: vi.fn(), deleteProviderAccount: vi.fn(),
@@ -262,6 +262,33 @@ describe('switching the account of a running session', () => {
   const mountTerminal = (props = {}) => mount(TerminalView, {
     props: { session: session(), ...props },
     global: { stubs: { TerminalPane: true, ShareSessionDialog: true } }
+  })
+
+  it('shows the owner the short name and email and reuses switch confirmation', async () => {
+    const wrapper = mountTerminal({ initialUi: 'workspace' })
+    await flushPromises()
+    const chip = wrapper.get('[data-workspace-composer] select[data-session-account]')
+    expect(chip.attributes('title')).toContain(work.email)
+    expect(chip.element.selectedOptions[0].textContent.trim()).toBe('Work')
+    await chip.setValue(personal.id)
+    expect(wrapper.get('[data-account-confirm]').text()).toContain('Personal')
+    expect(mocks.api.switchSessionCredential).not.toHaveBeenCalled()
+  })
+
+  it.each(['Viewer', 'Collaborator'])('shows only the account type to a %s', async accessRole => {
+    const wrapper = mountTerminal({ initialUi: 'workspace', session: session({ accessRole }) })
+    await flushPromises()
+    expect(wrapper.get('span[data-session-account]').text()).toBe('Subscription')
+    expect(wrapper.html()).not.toContain(work.email)
+    expect(wrapper.find('[data-account-switch]').exists()).toBe(false)
+    expect(mocks.api.listProviderAccounts).not.toHaveBeenCalled()
+  })
+
+  it('omits account information on share links', async () => {
+    const wrapper = mountTerminal({ initialUi: 'workspace', sharedToken: 'link', session: session({ accessRole: 'Viewer' }) })
+    await flushPromises()
+    expect(wrapper.find('[data-session-account]').exists()).toBe(false)
+    expect(mocks.api.listProviderAccounts).not.toHaveBeenCalled()
   })
 
   it('offers the owner a dropdown with the current account selected', async () => {
