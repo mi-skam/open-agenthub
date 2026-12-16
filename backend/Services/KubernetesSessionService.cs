@@ -1060,7 +1060,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             AllowedToolsJson = SerializeAllowedTools(policy.AllowedTools),
             AutoUpdateRuntimeImages = req.AutoUpdateRuntimeImages,
             Image = image, RunAsRoot = req.RunAsRoot,
-            AutoApprove = req.AutoApprove ?? (_defaults is null ? true : (await _defaults.ReadAsync(ct)).AutoApprove),
+            AutoApprove = req.AutoApprove ?? (_defaults is null || (await _defaults.ReadAsync(ct)).AutoApprove),
             Cpu = req.Cpu, Memory = req.Memory, CpuLimit = cpuLimit, MemoryLimit = memoryLimit,
             AgentSessionId = Guid.NewGuid().ToString(),
             CallbackToken = RandomToken(),
