@@ -45,7 +45,8 @@ async function openTerminal(id) {
       });
     } catch (error) { socket.terminate(); term.dispose(); throw error; }
     socket.send(JSON.stringify({ type: 'resize', cols: 120, rows: 36 }));
-    return { close() { socket.close(); term.dispose(); } };
+    const screen = () => { const lines = []; for (let y = 0; y < term.buffer.active.length; y++) lines.push(term.buffer.active.getLine(y)?.translateToString(true) ?? ''); return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(); };
+    return { screen, close() { socket.close(); term.dispose(); } };
   }, 'connect terminal ' + id, 240);
 }
 const session = id => api('sessions/' + id);
@@ -78,6 +79,17 @@ function killAgentCli(podName) {
   assert.equal(cli.length, 1, podName + ': expected one claude child of the session agent, found ' + cli.join(', '));
   execFileSync('sudo', ['kill', '-KILL', cli[0]], { stdio: 'inherit' });
   log(podName, 'SIGKILL sent to the agent CLI, host pid', cli[0]);
+}
+
+// A session pod's own log and screen are gone once cleanup deletes it, and the workflow's
+// Diagnostics step only covers the control namespace. Print them while they still exist.
+async function dumpSession(item) {
+  console.log('---- ' + item.name + ' terminal screen ----\n' + (item.terminal?.screen?.() ?? '(no terminal)'));
+  try { console.log('---- ' + item.name + ' agent log ----\n' + kubectl('-n', ns, 'logs', 'session-' + item.id, '-c', 'agent', '--tail=200')); } catch (error) { console.log('agent log:', error.message); }
+  try { console.log('---- ' + item.name + ' pod ----\n' + JSON.stringify(podOf(item.id)?.status, null, 1)); } catch {}
+  try { console.log('---- ' + item.name + ' model requests ----\n' + JSON.stringify((await modelRequests()).filter(row => row.agent === item.name).map(({ sequence, route, markers, characters }) => ({ sequence, route, markers, characters })))); } catch (error) { console.log('model requests:', error.message); }
+  try { console.log('---- ' + item.name + ' conversation ----\n' + JSON.stringify((await api('sessions/' + item.id + '/conversation?offset=0&max=500')).entries?.map(entry => [entry.role ?? entry.kind, entry.text?.slice(0, 160)]))); } catch (error) { console.log('conversation:', error.message); }
+  try { console.log('---- interruption row ----\n' + sql(`select * from session_interruptions where session_id='${item.id}'`)); } catch (error) { console.log('interruption row:', error.message); }
 }
 
 const created = [];
@@ -157,7 +169,12 @@ try {
   for (const item of survivors) {
     item.terminal = await openTerminal(item.id);
     await until(async () => { await api('sessions/' + item.id + '/messages', 'POST', { body: item.after }); return true; }, item.name + ': send after recovery', 120);
-    await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
+    try {
+      await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
+    } catch (error) {
+      await dumpSession(item);
+      throw error;
+    }
     const rows = await modelRequests();
     const resumed = rows.find(row => row.agent === item.name && row.markers?.includes(item.after) && row.markers.includes(item.first));
     assert(resumed, item.name + ': model request after recovery lacks the earlier turn ' + JSON.stringify(rows.filter(row => row.agent === item.name)));
