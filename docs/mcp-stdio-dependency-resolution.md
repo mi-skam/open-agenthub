@@ -13,3 +13,9 @@ The shipped MCP servers use the SDK's stdio transport. The session runtime's
 separate HTTP listener uses Node's HTTP server directly. Keep the transitive
 resolutions current even when the SDK's HTTP example stack is outside the
 application's runtime paths.
+
+For #617, the same approach applies to cross-spawn in both SDK lockfiles and
+to the frontend's diagram sanitizer and test tooling. The existing frontend
+overrides already allow the patched glob and minimatch releases. Keep those
+overrides unchanged because removing them would restore older parent ranges.
+A full lockfile refresh would mix unrelated upgrades into this patch.

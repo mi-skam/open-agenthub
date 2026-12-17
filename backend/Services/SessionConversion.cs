@@ -42,7 +42,7 @@ public static class SessionConversion
                 "Pause the session or wait for it to finish before converting it.");
 
         var uiMode = SessionUiMode.NormalizeForCreate(request.UiMode, record.Agent, SessionMode.Interactive);
-        return new Plan(uiMode, CreateSessionRequest.AutoApproveFor(request.AutoApprove, SessionMode.Interactive));
+        return new Plan(uiMode, request.AutoApprove ?? false);
     }
 
     /// <summary>Rewrites the record; the caller persists it and resumes.</summary>

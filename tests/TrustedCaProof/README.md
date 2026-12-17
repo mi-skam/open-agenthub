@@ -43,3 +43,11 @@ then `tool-matrix.sh` with `ENV_FILE=agent-env.sh` in the agent runtime image an
 `helper-env.sh` in any helper image; `browser-probe.sh` in the browser image with an emptyDir at
 `/etc/chromium/policies/managed`. A new helper may not reach another for its first second or two:
 retry the first download.
+
+## Inline bundle
+
+Dispatch Quickstart install with `prove_backend_private_ca=true`. After the external map
+upgrade, the OIDC proof switches to `trustedCa.pem`, compares the sessions map and backend
+mount with the generated root, and checks both session settings. It runs `inline-browser.sh`
+on the runner with Docker, the released browser image and the branch's policy generator.
+Chromium must reject the private issuer before the policy and load discovery afterwards.

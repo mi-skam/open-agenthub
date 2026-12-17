@@ -197,7 +197,9 @@ export function accountOptionLabel(account) {
  */
 export function accountShortLabel(account, accounts = []) {
   if (!account) return ''
-  const short = a => String(a?.label || '').trim() || String(a?.email || '').split('@')[0] || a?.id || ''
+  // A freshly connected account uses its email as the default label.
+  const short = a => (a?.label !== a?.email && String(a?.label || '').trim()) ||
+    String(a?.email || '').split('@')[0] || a?.id || ''
   const name = short(account)
   return accounts.some(other => other !== account && other?.id !== account.id && short(other) === name)
     ? accountOptionLabel(account) : name

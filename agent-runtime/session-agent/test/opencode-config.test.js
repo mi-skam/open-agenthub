@@ -85,3 +85,17 @@ test('user config lists the instructions file only while it exists', () => {
   fs.writeFileSync(instructions, 'be brief');
   assert.deepEqual(userConfig.userConfig(env).instructions, [instructions]);
 });
+
+test('OpenCode keeps background installs offline in both config roots and preserves restored settings', t => {
+  const { prepareConfigDirectories } = require('../../opencode/config-dependencies');
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  prepareConfigDirectories(home);
+  const state = path.join(home, '.opencode', '.npmrc');
+  assert.equal(fs.readFileSync(state, 'utf8'), 'offline=true\n');
+  assert.equal(fs.readFileSync(path.join(home, '.config', 'opencode', '.npmrc'), 'utf8'), 'offline=true\n');
+  assert.equal(fs.existsSync(path.join(home, '.npmrc')), false);
+  fs.writeFileSync(state, 'audit=false\n');
+  prepareConfigDirectories(home);
+  assert.equal(fs.readFileSync(state, 'utf8'), 'audit=false\n');
+});

@@ -1,3 +1,4 @@
+{{- $ca := include "agenthub.trustedCaName" (list . .Values.backend.trustedCaConfigMap) -}}
 {{- if and (or .Values.chat.telegram.enabled .Values.chat.signal.enabled) (gt (int .Values.backend.replicas) 1) }}
 {{- fail "chat.telegram/chat.signal require backend.replicas=1 (Telegram getUpdates and the Signal receive socket allow only one consumer)" }}
 {{- end }}
@@ -15,6 +16,9 @@ spec:
       labels: { app: agenthub-backend }
       annotations:
         # Force a rollout when the config/secret changes
+        {{- if (.Values.trustedCa | default dict).pem }}
+        checksum/trusted-ca: {{ .Values.trustedCa.pem | sha256sum }}
+        {{- end }}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         checksum/api-key: {{ include (print $.Template.BasePath "/api-key-secret.yaml") . | sha256sum }}
@@ -37,7 +41,7 @@ spec:
             - configMapRef: { name: agenthub-config }
             - secretRef:    { name: agenthub-secrets }
           env:
-          {{- if .Values.backend.trustedCaConfigMap }}
+          {{- if $ca }}
             - name: SSL_CERT_FILE
               value: /etc/agenthub/ca/ca.crt
           {{- end }}
@@ -80,16 +84,16 @@ spec:
             initialDelaySeconds: 15
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
-          {{- if .Values.backend.trustedCaConfigMap }}
+          {{- if $ca }}
             - name: trusted-ca
               mountPath: /etc/agenthub/ca
               readOnly: true
           {{- end }}
       volumes:
-      {{- if .Values.backend.trustedCaConfigMap }}
+      {{- if $ca }}
         - name: trusted-ca
           configMap:
-            name: {{ .Values.backend.trustedCaConfigMap | quote }}
+            name: {{ $ca | quote }}
             items:
               - key: ca.crt
                 path: ca.crt

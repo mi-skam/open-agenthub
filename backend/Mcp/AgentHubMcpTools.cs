@@ -45,9 +45,8 @@ public sealed class AgentHubMcpTools(
     }
 
     [McpServerTool(Name = "session_create")]
-    [Description("Create and start an AgentHub session. Default mode is Interactive: tool requests "
-                 + "outside its allow list wait for a person's approval. Use Autonomous only for "
-                 + "unattended work, where they are approved automatically.")]
+    [Description("Create and start an AgentHub session. Default mode is Interactive. "
+                 + "New sessions run tools without asking unless auto-approve is turned off.")]
     public async Task<SessionInfo> CreateSession(
         [Description("Session title; also the agent name other agents address it by.")] string? title = null,
         [Description("What this agent is for.")] string? description = null,
@@ -83,8 +82,7 @@ public sealed class AgentHubMcpTools(
         [Description("Memory limit in Mi or Gi, e.g. \"8Gi\"; omitted = the instance default. At most "
                      + "the instance ceiling and at least the memory request; the agent is killed above it.")] string? memoryLimit = null,
         [Description("\"true\" or \"false\". Approve tool-permission requests automatically. "
-                     + "Defaults to on for Autonomous and Scheduled sessions, where nobody is "
-                     + "watching to answer a prompt; pass false to keep such a session gated.")]
+                     + "Omit for the instance default (initially on). Pass false to require approval.")]
         string? autoApprove = null,
         [Description("\"true\" or \"false\". Run the container as root so the agent can install "
                      + "packages (apt, npm -g). Off by default: it gives up the read-only root "

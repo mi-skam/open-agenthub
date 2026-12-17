@@ -44,6 +44,7 @@ AgentHub.Api.Files.SessionFileLogging.KeepStreamTicketsOutOfLogs(builder.Service
 // (De)serialize enums as strings – the frontend sends e.g. mode: "Interactive".
 builder.Services.AddControllers().AddJsonOptions(o =>
     o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+builder.Services.AddSingleton<AgentHub.Api.Persistence.SessionDefaultsStore>();
 builder.Services.AddSingleton<ISessionService, KubernetesSessionService>();
 builder.Services.AddSingleton<AgentHub.Api.Files.ISessionFileRegistry, AgentHub.Api.Files.PostgresSessionFileRegistry>();
 builder.Services.AddHttpContextAccessor();

@@ -1045,10 +1045,10 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         sessions.updated_at, sessions.image, sessions.run_as_root, sessions.cpu,
         sessions.memory, sessions.mcp_config, sessions.repos, sessions.question_open,
         sessions.question_title, sessions.parent_session_id, sessions.agent, sessions.ui_mode,
-        sessions.execution_generation, sessions.provider_switch_pending
+        sessions.execution_generation, sessions.provider_switch_pending, sessions.auth_mode
         """;
     // The first column a query adds after SessionColumns.
-    private const int AfterSession = 25;
+    private const int AfterSession = 26;
 
     private static SessionRecord MapSession(NpgsqlDataReader reader) => new()
     {
@@ -1075,6 +1075,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         QuestionTitle = reader.IsDBNull(19) ? null : reader.GetString(19),
         ParentSessionId = reader.IsDBNull(20) ? null : reader.GetString(20),
         Agent = Enum.Parse<AgentKind>(reader.GetString(21)), UiMode = reader.GetString(22),
-        ExecutionGeneration = reader.GetInt64(23), ProviderSwitchPending = reader.GetBoolean(24)
+        ExecutionGeneration = reader.GetInt64(23), ProviderSwitchPending = reader.GetBoolean(24),
+        AuthMode = Enum.Parse<AgentAuthMode>(reader.GetString(25))
     };
 }

@@ -56,6 +56,7 @@ const createSchema = z.object({
   policy: z.record(z.string(), z.unknown()).optional(),
   image: z.string().max(512).optional(),
   runAsRoot: z.boolean().optional(),
+  autoApprove: z.boolean().optional(),
   cpu: z.string().max(32).optional(),
   memory: z.string().max(32).optional()
     .describe('Memory request in Mi or Gi, e.g. "1Gi"; at least 256Mi by default. "m" means milli, so "512m" is half a byte.'),
@@ -83,9 +84,9 @@ const createSchema = z.object({
 
 register('session_create', {
   description: 'Create and start an AgentHub session. Default mode is Interactive: the session '
-    + 'starts working on its prompt and stays live, tool requests outside its allow list wait for '
-    + 'a person\'s approval, and the response carries "url" — the page to hand to that person. '
-    + 'Use Autonomous only for unattended work, where such requests are approved automatically. '
+    + 'starts working on its prompt and stays live. The response carries "url" for the session. '
+    + 'New sessions run tools without asking unless auto-approve is turned off. '
+    + 'Pass autoApprove: false to require approval. '
     + 'autoDeleteAfter ("90m", "12h", "3d") makes the session delete itself after that long since '
     + 'its last activity (autoDeleteFrom "lastActivity", the default) or since its start; the '
     + 'response\'s expiresAt says when. '

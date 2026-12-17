@@ -192,6 +192,10 @@ public sealed class PostgresSessionStore : ISessionStore
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         const string ddl = """
+            CREATE TABLE IF NOT EXISTS session_defaults (
+                singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+                auto_approve BOOLEAN NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS sessions (
                 id                TEXT PRIMARY KEY,
                 owner             TEXT NOT NULL,

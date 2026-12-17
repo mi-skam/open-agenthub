@@ -213,3 +213,14 @@ dev
 admin
 {{- end -}}
 {{- end -}}
+
+{{/* Keep the mount, both session settings and the name-scoped helper permission in sync.
+     Releases upgraded with --reuse-values may predate the trustedCa section. */}}
+{{- define "agenthub.trustedCaName" -}}
+{{- $root := first . -}}
+{{- if ($root.Values.trustedCa | default dict).pem -}}
+{{- printf "%s-trusted-ca" $root.Release.Name -}}
+{{- else -}}
+{{- last . | default "" -}}
+{{- end -}}
+{{- end -}}
