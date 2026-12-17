@@ -25,6 +25,13 @@ grep -q 'FATAL: OIDC startup validation failed' "$output/untrusted-pods.log"
 grep -Ei 'certificate|SSL|TLS|UntrustedRoot' "$output/untrusted-pods.log"
 helm rollback agenthub "$previous" -n agenthub --wait --timeout 3m
 helm upgrade "${args[@]}" --set backend.trustedCaConfigMap=backend-proof-ca --wait --timeout 3m
+# Switch from the operator-owned map to the inline bundle on the same release.
+helm upgrade "${args[@]}" --set backend.trustedCaConfigMap= --set-file "trustedCa.pem=$output/ca.crt" --wait --timeout 3m
+map=$(kubectl -n agenthub get configmap agenthub-config -o jsonpath='{.data.Browser__TrustedCaConfigMap}')
+test "$map" = agenthub-trusted-ca
+test "$(kubectl -n agenthub get configmap agenthub-config -o jsonpath='{.data.AgentHub__TrustedCaConfigMap}')" = "$map"
+kubectl -n agenthub-sessions get configmap "$map" -o jsonpath='{.data.ca\.crt}' >"$output/session.crt"
+cmp "$output/ca.crt" "$output/session.crt"
 # Run in the installed backend image, so host trust or an SDK image cannot hide a
 # regression where the private-only bundle replaces the runtime's public roots.
 mkdir -p "$output/client"
@@ -45,6 +52,7 @@ kubectl port-forward -n agenthub svc/agenthub-frontend 18080:80 >"$output/proxy.
 proxy_pid=$!
 for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:18080/api/config >/dev/null; then break; fi; sleep 1; done
 NODE_EXTRA_CA_CERTS="$output/ca.crt" node "$proof_dir/exchange.mjs"
+bash "$proof_dir/../TrustedCaProof/inline-browser.sh" "$output/session.crt" "$PROOF_ISSUER"
 helm rollback agenthub "$previous" -n agenthub --wait --timeout 3m
 kubectl delete configmap backend-proof-ca -n agenthub
 echo 'PASS: private CA fails without bundle, succeeds with read-only backend bundle; quickstart restored'

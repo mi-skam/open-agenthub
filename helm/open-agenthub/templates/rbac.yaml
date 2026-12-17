@@ -1,3 +1,4 @@
+{{- $ca := include "agenthub.trustedCaName" (list . .Values.agent.trustedCaConfigMap) -}}
 # ServiceAccount of the backend (control plane)
 apiVersion: v1
 kind: ServiceAccount
@@ -35,12 +36,12 @@ rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
     verbs: ["patch"]
-  {{- if and .Values.agent.trustedCaConfigMap .Values.sessionContainers.enabled }}
+  {{- if and $ca .Values.sessionContainers.enabled }}
   # Helpers run in a namespace of their own and cannot mount this ConfigMap, so the backend
   # reads it and hands the bundle to the helper's init container. Only this one map, read only.
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: [{{ .Values.agent.trustedCaConfigMap | quote }}]
+    resourceNames: [{{ $ca | quote }}]
     verbs: ["get"]
   {{- end }}
   {{ if or .Values.browser.enabled .Values.agent.portRequests.enabled .Values.sessionContainers.enabled }}

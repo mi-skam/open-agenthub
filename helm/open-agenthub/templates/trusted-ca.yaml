@@ -1,0 +1,26 @@
+{{- $pem := (.Values.trustedCa | default dict).pem -}}
+{{- if and (ne (kindOf $pem) "invalid") (not (kindIs "string" $pem)) -}}
+{{- fail "trustedCa.pem must be a PEM string" -}}
+{{- end -}}
+{{- if $pem -}}
+{{- if or .Values.agent.trustedCaConfigMap .Values.backend.trustedCaConfigMap -}}
+{{- fail "trustedCa.pem cannot be combined with agent.trustedCaConfigMap or backend.trustedCaConfigMap" -}}
+{{- end -}}
+{{- $bundle := $pem | replace "\r\n" "\n" | trim -}}
+{{- /* Match the whole input so a key or a broken second block cannot slip into a public map. */ -}}
+{{- if not (regexMatch `^(-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/]+\n)*[A-Za-z0-9+/]+={0,2}\n-----END CERTIFICATE-----\n+)+$` (printf "%s\n" $bundle)) -}}
+{{- fail "trustedCa.pem must contain only PEM CERTIFICATE blocks (no keys)" -}}
+{{- end -}}
+{{- range $namespace := uniq (list .Release.Namespace .Values.sessionsNamespace) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agenthub.trustedCaName" (list $ "") }}
+  namespace: {{ $namespace }}
+  labels: {{ include "agenthub.labels" $ | nindent 4 }}
+data:
+  ca.crt: |
+    {{- $bundle | nindent 4 }}
+{{- end }}
+{{- end }}
