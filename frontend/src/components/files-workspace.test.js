@@ -27,6 +27,7 @@ vi.mock('../api.js', () => ({
 
 describe('files workspace', () => {
   beforeEach(() => {
+    localStorage.clear()
     vi.clearAllMocks()
     mocks.capabilities.mockResolvedValue({ limits: { presentationPollMilliseconds: 60_000 } })
     mocks.list.mockResolvedValue([{ id: 'f1', name: 'shot.png', mimeType: 'image/png', size: 12, state: 'Ready' }])
@@ -47,6 +48,30 @@ describe('files workspace', () => {
     await flushPromises()
     expect(wrapper.get('[data-workspace-tab="files"]').element.parentElement.classList).toContain('active')
     expect(wrapper.get('[data-file="f1"]').classes()).toContain('active')
+  })
+
+  it('keeps a local close across new presentations and restores an explicit open without one', async () => {
+    const mountPane = () => mount(SessionWorkspace, {
+      props: { session: { id: 's1' } },
+      global: { stubs: { BrowserPane: true, FilePreview: true } }
+    })
+    const wrapper = mountPane()
+    await flushPromises()
+    await wrapper.get('[data-files-close]').trigger('click')
+    await wrapper.setProps({ session: { id: 's2' } })
+    await flushPromises()
+    expect(wrapper.find('[data-files-pane]').exists()).toBe(true)
+    mocks.presentation.mockResolvedValue({ revision: 9, fileId: 'f1' })
+    await wrapper.setProps({ session: { id: 's1' } })
+    await flushPromises()
+    expect(wrapper.find('[data-files-pane]').exists()).toBe(false)
+    await wrapper.vm.openFiles()
+    wrapper.unmount()
+    mocks.presentation.mockResolvedValue({ revision: 10, fileId: null })
+    const restored = mountPane()
+    await flushPromises()
+    expect(restored.find('[data-files-pane]').exists()).toBe(true)
+    restored.unmount()
   })
 
   // The reported failure: a file uploaded through the pane disappeared from the listing after
