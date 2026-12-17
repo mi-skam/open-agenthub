@@ -175,8 +175,8 @@ try {
   // Project share with the AgentHub group, observed from the recipients' side.
   const project = (await call('alice', 'POST', '/api/projects', { name: 'Budget' })).body
   check(!!project?.id, 'alice creates a project')
-  sql(`INSERT INTO sessions (id, owner, title, mode, project_id, claude_session_id, callback_token, created_at)
-       VALUES ('proof602-s1', 'alice', 'Budget session', 'Interactive', '${project.id}', 'c-proof602', 'cb-proof602', now())`)
+  sql(`INSERT INTO sessions (id, owner, title, mode, project_id, claude_session_id, agent_session_id, callback_token, created_at)
+       VALUES ('proof602-s1', 'alice', 'Budget session', 'Interactive', '${project.id}', 'c-proof602', 'c-proof602', 'cb-proof602', now())`)
   const shared = async user => ((await call(user, 'GET', '/api/sessions/shared')).body ?? []).map(s => s.id)
   check((await call('alice', 'PUT', `/api/ee/projects/${project.id}/shares`, { subjectType: 'group', subject: 'agenthub:finance', role: 'Viewer' })).status === 200,
     'alice shares the project with "finance · AgentHub"')
