@@ -39,7 +39,11 @@ import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
 import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.js'
 import { busyReason } from '../lib/model-switch.js'
 
-const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null } })
+const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null },
+  // No sidebar shows the session's title (collapsed to its rail), so the session bar does.
+  showTitle: { type: Boolean, default: false },
+  // The phone's navigation, which the bar's ☰ opens, is open.
+  navigationOpen: { type: Boolean, default: false } })
 const runtimeUpdateError = ref('')
 const runtimeUpdating = ref(false)
 const providerPending = ref(false)
@@ -66,7 +70,7 @@ async function pauseAndResumeRuntime() {
   } catch (error) { runtimeUpdateError.value = error.message || 'Pause and resume failed' }
   finally { runtimeUpdating.value = false }
 }
-const emit = defineEmits(['runtime-updated', 'back', 'resume', 'pause', 'edit', 'duplicate', 'converted', 'transferred'])
+const emit = defineEmits(['runtime-updated', 'navigation', 'resume', 'pause', 'edit', 'duplicate', 'converted', 'transferred'])
 const localOpen = ref(false)
 const capabilities = computed(() => sessionCapabilities(props.session))
 const isLive = computed(() => ['Running', 'Pending'].includes(props.session?.phase))
@@ -652,6 +656,14 @@ function loadAgentCommands() {
 function interruptStalledTurn() {
   try { agentTerminal.value?.interruptQueue() } catch {}
 }
+// A file picked here takes the path a pasted image takes (#649): uploaded, materialized in the pod,
+// and its path pasted into the CLI's input without Enter, so the person adds their words to it.
+const attachInput = ref(null)
+const terminalAttach = computed(() => activeTab.value === 'agent' && !isChat.value && !props.sharedToken && capabilities.value.canWrite && isLive.value)
+function attachToTerminal(fileList) {
+  const files = [...(fileList || [])]
+  if (files.length) void agentTerminal.value?.attachFiles(files)
+}
 function interruptWorkspaceAgent() {
   if (!canCompose.value || !agentTerminal.value) throw new Error('Agent is disconnected')
   return agentTerminal.value.interruptAgent()
@@ -659,76 +671,6 @@ function interruptWorkspaceAgent() {
 </script>
 <template>
   <div class="term-wrap" :class="{ 'modern-workspace': modern }">
-    <div class="term-bar">
-      <button v-if="!sharedToken" class="back" title="Back" @click="$emit('back')">‹</button>
-      <div class="head-main">
-        <div class="title">{{ session.title }}</div>
-        <div class="meta">
-          <span class="st" :style="{ color: statusStyle(session).color }" :title="questionTooltip(session) || null" data-session-status>{{ sessionStatus(session) }}</span>
-          <span class="mdot" :style="{ background: statusStyle(session).color }"></span>
-          <span v-if="session.mode">{{ session.mode }}</span>
-          <span v-if="converted" class="converted" data-converted-from>({{ converted }})</span>
-          <span v-if="session.agent">· {{ session.agent }}<template v-if="session.authMode"> / {{ authLabel(session.authMode) }}</template></span>
-          <span v-if="repoLabel" class="mono">· {{ repoLabel }}</span>
-          <span v-if="session.schedule" class="cron">· ▶ {{ session.schedule }}</span>
-          <span v-if="session.expiresAt" class="expires" :class="{ soon: isExpiringSoon(session.expiresAt) }"
-            data-expires-at :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`">· <SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
-          <span v-if="session.sharedBy" class="shared">· shared by {{ session.sharedBy }}</span>
-        </div>
-      </div>
-      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" placement="down" :on="autoApprove" :busy="autoApproveBusy"
-        :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
-      <span class="conn" :class="connectionTone" role="status" :aria-label="connectionLabel" :title="connectionLabel" data-connection-status
-        :data-state="connectionText || null"><span class="conn-dot" aria-hidden="true"></span></span>
-      <nav class="tabs" aria-label="View">
-        <button :class="{ on: modern }" :aria-pressed="modern ? 'true' : 'false'" data-open-workspace @click="selectTab('workspace')">Workspace</button>
-        <button v-if="!isChat" :class="{ on: activeTab === 'agent' }" :aria-pressed="activeTab === 'agent' ? 'true' : 'false'" @click="selectTab('agent')">Terminal</button>
-        <button v-if="isLive && capabilities.canShell" :class="{ on: activeTab === 'shell' }" :aria-pressed="activeTab === 'shell' ? 'true' : 'false'" @click="selectTab('shell')">{{ tabLabel('shell') }}</button>
-      </nav>
-      <span v-if="!capabilities.canWrite" class="readonly">Read-only</span>
-      <template v-if="capabilities.canManage">
-        <button v-if="canPause(session)" class="bar-btn icon-btn" aria-label="Pause" title="Pause" @click="$emit('pause', session.id)"><span aria-hidden="true">❚❚</span><span class="btn-text"> Pause</span></button>
-        <button v-if="session.canResume" class="bar-btn icon-btn" aria-label="Resume" title="Resume" @click="$emit('resume', session.id)"><span aria-hidden="true">▶</span><span class="btn-text"> Resume</span></button>
-        <button class="bar-btn primary icon-btn" aria-label="Share" title="Share" :aria-expanded="shareOpen ? 'true' : 'false'" data-share-toggle
-          @click="shareOpen = !shareOpen; localOpen = false"><span aria-hidden="true">↗</span><span class="btn-text"> Share</span></button>
-      </template>
-      <SessionMenu ref="sessionMenu" :attention="menuAttention">
-        <div v-if="showAccountSwitch" class="menu-acct" data-account-switch>
-          <label class="menu-label" :for="`acct-${session.id}`">Account</label>
-          <select :id="`acct-${session.id}`" data-account-select :value="pendingAccountId || currentAccountId" :disabled="accountBusy"
-            aria-label="Provider account of this session" @change="chooseAccount">
-            <option v-for="a in accountList" :key="a.id" :value="a.id" :data-account-option="a.id"
-              :data-account-exhausted="isAccountExhausted(a) ? 'true' : null" :title="accountOptionLabel(a)">{{ accountShortLabel(a, accountList) }}{{ isAccountExhausted(a) ? ` (${accountLimitLabel(a)})` : '' }}</option>
-          </select>
-          <span v-if="currentAccountIdentity" class="menu-hint" data-account-identity :title="currentAccountIdentity">{{ currentAccountIdentity }}</span>
-        </div>
-        <button v-if="capabilities.canManage && !sharedToken" type="button" class="menu-item" data-menu-closes data-provider-switch-open
-          @click="providerSwitch?.toggle()">{{ replacementPending ? 'Provider replacement…' : 'Switch provider…' }}</button>
-        <button type="button" class="menu-item" data-menu-closes data-open-files @click="workspace?.openFiles()">Files</button>
-        <button v-if="browserRunning" type="button" class="menu-item" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
-        <template v-if="capabilities.canManage">
-          <button v-if="showMessages" type="button" class="menu-item" data-menu-closes data-send-message-toggle :class="{ on: sendOpen }"
-            :aria-pressed="sendOpen ? 'true' : 'false'" @click="sendOpen = !sendOpen">✉ Messages<span v-if="visibleMessages.length" class="msg-badge" data-message-badge>{{ visibleMessages.length }}</span></button>
-          <button type="button" class="menu-item" data-menu-closes data-edit-session @click="$emit('edit', session.id)">✎ Edit session</button>
-          <button v-if="(session.agent || 'Claude') === 'Claude' && !sharedToken" type="button" class="menu-item" data-menu-closes data-continue-locally-toggle
-            :class="{ on: localOpen }" @click="localOpen = !localOpen; shareOpen = false">⇩ Continue locally</button>
-        </template>
-        <div v-if="session.outdatedImage" class="menu-outdated">
-          <span class="menu-hint" data-outdated-image>outdated image</span>
-          <button v-if="capabilities.canManage && !sharedToken" type="button" class="menu-item" data-menu-closes :disabled="runtimeUpdating" @click="updateRuntime">Update now</button>
-        </div>
-      </SessionMenu>
-      <ProviderSwitch v-if="capabilities.canManage && !sharedToken" ref="providerSwitch" :trigger="false" :session="session"
-        @updated="emit('runtime-updated')" @pending="providerPending = $event" />
-      <div v-if="localOpen" class="share-pop" data-continue-locally-pop>
-        <div class="share-head"><span>Continue locally</span><button class="ghost" @click="localOpen = false">✕</button></div>
-        <ContinueLocallyDialog :session="session" @close="localOpen = false" @changed="$emit('transferred')" />
-      </div>
-      <div v-if="shareOpen" class="share-pop">
-        <div class="share-head"><span>Share session</span><button class="ghost" @click="shareOpen = false">✕</button></div>
-        <ShareSessionDialog embedded :session="session" @close="shareOpen = false" />
-      </div>
-    </div>
     <p v-if="runtimeUpdateError" role="alert">{{ runtimeUpdateError }}</p>
     <div v-if="runtimeUpdateConfirmation && capabilities.canManage && !sharedToken" role="alertdialog" aria-label="Confirm runtime update" class="perm">
       <div class="perm-text">
@@ -903,7 +845,7 @@ function interruptWorkspaceAgent() {
         <div v-if="!isChat || (isLive && capabilities.canShell && shellOpened)" class="terminal-host"
           :class="{ 'terminal-drawer': modern, 'menu-open': modern && questionMenu && drawerKind === 'agent' }" v-show="activeTab === 'agent' || activeTab === 'shell' || (modern && terminalOpened)">
           <TerminalPane v-if="!isChat" ref="agentTerminal" v-show="activeTab === 'agent' || (modern && drawerKind === 'agent')"
-            :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent" :show-composer="!modern"
+            :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent"
             :active="activeTab === 'agent' || (modern && terminalOpened && drawerKind === 'agent')" @status="statuses.agent = $event"
             @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="stateWithheld = $event.withheld" @handover="handoverProblem = $event.failed ? $event : null" />
           <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
@@ -927,22 +869,133 @@ function interruptWorkspaceAgent() {
         </div>
       </div>
     </SessionWorkspace>
+    <!-- The session bar sits under the conversation (#648): the controls are where the composer is,
+         and the whole height above goes to the conversation or the terminal. It spans the Files and
+         Browser panes too, so nothing in it hides when a phone shows one of them instead of the agent. -->
+    <div class="session-bar" role="region" aria-label="Session controls" data-session-bar>
+      <button v-if="!sharedToken" type="button" class="nav-toggle" data-navigation-toggle aria-controls="app-sidebar"
+        :aria-expanded="navigationOpen ? 'true' : 'false'" aria-label="Sessions and navigation" title="Sessions and navigation" @click="emit('navigation')">☰</button>
+      <!-- The sidebar lists the session's title and state; the bar repeats them only where no sidebar
+           is in view: collapsed to its rail, on a phone, or behind a share link. -->
+      <div class="bar-title" :class="{ shown: showTitle || sharedToken }" data-bar-title>
+        <span class="mdot" :style="{ background: statusStyle(session).color }" aria-hidden="true"></span>
+        <span class="title" :title="session.title">{{ session.title }}</span>
+      </div>
+      <nav class="tabs" aria-label="View">
+        <button :class="{ on: modern }" :aria-pressed="modern ? 'true' : 'false'" data-open-workspace @click="selectTab('workspace')">Workspace</button>
+        <button v-if="!isChat" :class="{ on: activeTab === 'agent' }" :aria-pressed="activeTab === 'agent' ? 'true' : 'false'" data-open-terminal @click="selectTab('agent')">Terminal</button>
+        <button v-if="isLive && capabilities.canShell" :class="{ on: activeTab === 'shell' }" :aria-pressed="activeTab === 'shell' ? 'true' : 'false'" @click="selectTab('shell')">{{ tabLabel('shell') }}</button>
+      </nav>
+      <span class="conn" :class="connectionTone" role="status" :aria-label="connectionLabel" :title="connectionLabel" data-connection-status
+        :data-state="connectionText || null"><span class="conn-dot" aria-hidden="true"></span></span>
+      <span v-if="!capabilities.canWrite" class="readonly">Read-only</span>
+      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" :on="autoApprove" :busy="autoApproveBusy"
+        :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+      <!-- The terminal has no composer (#649): the person types into the CLI itself. Pasting an image
+           there attaches it; this is the same path for a file picked from disk. -->
+      <template v-if="terminalAttach">
+        <input ref="attachInput" class="file-input" type="file" multiple tabindex="-1" aria-hidden="true" data-terminal-attach-input
+          @change="attachToTerminal($event.target.files); $event.target.value = ''">
+        <button type="button" class="bar-btn icon-btn" data-terminal-attach aria-label="Attach files" title="Attach files — or paste an image into the terminal"
+          @click="attachInput?.click()"><span aria-hidden="true">＋</span><span class="btn-text"> Attach</span></button>
+      </template>
+      <span class="bar-gap"></span>
+      <template v-if="capabilities.canManage">
+        <button v-if="canPause(session)" class="bar-btn icon-btn wide-only" aria-label="Pause" title="Pause" @click="$emit('pause', session.id)"><span aria-hidden="true">❚❚</span><span class="btn-text"> Pause</span></button>
+        <button v-if="session.canResume" class="bar-btn icon-btn wide-only" aria-label="Resume" title="Resume" @click="$emit('resume', session.id)"><span aria-hidden="true">▶</span><span class="btn-text"> Resume</span></button>
+        <button class="bar-btn primary icon-btn wide-only" aria-label="Share" title="Share" :aria-expanded="shareOpen ? 'true' : 'false'" data-share-toggle
+          @click="shareOpen = !shareOpen; localOpen = false"><span aria-hidden="true">↗</span><span class="btn-text"> Share</span></button>
+      </template>
+      <SessionMenu ref="sessionMenu" placement="up" :attention="menuAttention">
+        <!-- What the old header said about the session next to its title (#648). -->
+        <div class="menu-info" data-session-info>
+          <strong class="menu-title">{{ session.title }}</strong>
+          <span class="menu-meta">
+            <span class="st" :style="{ color: statusStyle(session).color }" :title="questionTooltip(session) || null" data-session-status>{{ sessionStatus(session) }}</span>
+            <span v-if="session.mode"> · {{ session.mode }}</span>
+            <span v-if="converted" class="converted" data-converted-from> ({{ converted }})</span>
+            <span v-if="session.agent"> · {{ session.agent }}<template v-if="session.authMode"> / {{ authLabel(session.authMode) }}</template></span>
+          </span>
+          <span v-if="repoLabel" class="menu-meta mono">{{ repoLabel }}</span>
+          <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }}</span>
+          <span v-if="session.expiresAt" class="menu-meta expires" :class="{ soon: isExpiringSoon(session.expiresAt) }" data-expires-at
+            :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
+          <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>
+          <span v-else-if="session.sharedBy" class="menu-meta shared" data-shared-info>shared by {{ session.sharedBy }}</span>
+        </div>
+        <!-- Where the bar is too narrow to hold them, the session's own actions are in here rather
+             than pushing the bar onto a second line; CSS displays one of each pair. -->
+        <template v-if="capabilities.canManage">
+          <button v-if="canPause(session)" type="button" class="menu-item narrow-only" data-menu-closes data-menu-pause @click="$emit('pause', session.id)">❚❚ Pause</button>
+          <button v-if="session.canResume" type="button" class="menu-item narrow-only" data-menu-closes data-menu-resume @click="$emit('resume', session.id)">▶ Resume</button>
+          <button type="button" class="menu-item narrow-only" data-menu-closes data-menu-share :aria-expanded="shareOpen ? 'true' : 'false'" @click="shareOpen = !shareOpen; localOpen = false">↗ Share</button>
+        </template>
+        <div v-if="showAccountSwitch" class="menu-acct" data-account-switch>
+          <label class="menu-label" :for="`acct-${session.id}`">Account</label>
+          <select :id="`acct-${session.id}`" data-account-select :value="pendingAccountId || currentAccountId" :disabled="accountBusy"
+            aria-label="Provider account of this session" @change="chooseAccount">
+            <option v-for="a in accountList" :key="a.id" :value="a.id" :data-account-option="a.id"
+              :data-account-exhausted="isAccountExhausted(a) ? 'true' : null" :title="accountOptionLabel(a)">{{ accountShortLabel(a, accountList) }}{{ isAccountExhausted(a) ? ` (${accountLimitLabel(a)})` : '' }}</option>
+          </select>
+          <span v-if="currentAccountIdentity" class="menu-hint" data-account-identity :title="currentAccountIdentity">{{ currentAccountIdentity }}</span>
+        </div>
+        <button v-if="capabilities.canManage && !sharedToken" type="button" class="menu-item" data-menu-closes data-provider-switch-open
+          @click="providerSwitch?.toggle()">{{ replacementPending ? 'Provider replacement…' : 'Switch provider…' }}</button>
+        <button type="button" class="menu-item" data-menu-closes data-open-files @click="workspace?.openFiles()">Files</button>
+        <button v-if="browserRunning" type="button" class="menu-item" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
+        <template v-if="capabilities.canManage">
+          <button v-if="showMessages" type="button" class="menu-item" data-menu-closes data-send-message-toggle :class="{ on: sendOpen }"
+            :aria-pressed="sendOpen ? 'true' : 'false'" @click="sendOpen = !sendOpen">✉ Messages<span v-if="visibleMessages.length" class="msg-badge" data-message-badge>{{ visibleMessages.length }}</span></button>
+          <button type="button" class="menu-item" data-menu-closes data-edit-session @click="$emit('edit', session.id)">✎ Edit session</button>
+          <button v-if="(session.agent || 'Claude') === 'Claude' && !sharedToken" type="button" class="menu-item" data-menu-closes data-continue-locally-toggle
+            :class="{ on: localOpen }" @click="localOpen = !localOpen; shareOpen = false">⇩ Continue locally</button>
+        </template>
+        <div v-if="session.outdatedImage" class="menu-outdated">
+          <span class="menu-hint" data-outdated-image>outdated image</span>
+          <button v-if="capabilities.canManage && !sharedToken" type="button" class="menu-item" data-menu-closes :disabled="runtimeUpdating" @click="updateRuntime">Update now</button>
+        </div>
+      </SessionMenu>
+      <ProviderSwitch v-if="capabilities.canManage && !sharedToken" ref="providerSwitch" :trigger="false" :session="session"
+        @updated="emit('runtime-updated')" @pending="providerPending = $event" />
+      <div v-if="localOpen" class="share-pop" data-continue-locally-pop>
+        <div class="share-head"><span>Continue locally</span><button class="ghost" @click="localOpen = false">✕</button></div>
+        <ContinueLocallyDialog :session="session" @close="localOpen = false" @changed="$emit('transferred')" />
+      </div>
+      <div v-if="shareOpen" class="share-pop">
+        <div class="share-head"><span>Share session</span><button class="ghost" @click="shareOpen = false">✕</button></div>
+        <ShareSessionDialog embedded :session="session" @close="shareOpen = false" />
+      </div>
+    </div>
   </div>
 </template>
 <style scoped>
 .term-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); container-type: inline-size; container-name: session-view; }
 /* One row at every width (#551): the controls that do not fit go into the "⋯" menu, not onto a
-   second line, so the conversation below keeps a fixed top edge. The container query (at the
+   second line, so the conversation above keeps a fixed bottom edge. The container query (at the
    end of the sheet) sizes the controls by the view's own width, which the sidebar changes
-   without the viewport changing. */
-.term-bar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; }
-.term-bar > * { flex-shrink: 0; }
-.conn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+   without the viewport changing. At the bottom since #648; the phone's home indicator gets its
+   inset below it. */
+.session-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px calc(5px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; min-width: 0; }
+.session-bar > * { flex-shrink: 0; }
+.bar-gap { flex: 1 1 0; min-width: 0; }
+.conn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-3); }
 .conn.ok .conn-dot { background: var(--ok); }
 .conn.pending .conn-dot { background: var(--warn); }
 .conn.down .conn-dot { background: var(--danger); }
 .conn.none .conn-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-3); }
+.nav-toggle { display: none; width: 30px; height: 30px; padding: 0; align-items: center; justify-content: center; border: none; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }
+.nav-toggle:hover, .nav-toggle[aria-expanded='true'] { background: var(--panel-2); color: var(--text); }
+/* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
+   session name to its first letter. */
+.bar-title { display: none; align-items: center; gap: 7px; min-width: 48px; flex: 0 100 auto; overflow: hidden; }
+.bar-title.shown { display: flex; }
+.title { min-width: 0; font-family: var(--display); font-size: 14px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-input { display: none; }
+.menu-item.narrow-only { display: none; }
+.menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
+.menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
+.menu-meta { overflow-wrap: anywhere; }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-radius: 8px; background: none; color: var(--text); font-size: 12px; text-align: left; white-space: nowrap; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); }
 .menu-item.on { background: var(--border-2); color: var(--strong); }
@@ -952,15 +1005,6 @@ function interruptWorkspaceAgent() {
 .menu-hint { font-size: 11px; color: var(--muted-3); overflow-wrap: anywhere; }
 .menu-outdated { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 0; margin-top: 2px; border-top: 1px solid var(--border-2); }
 .menu-outdated .menu-item { padding-left: 0; }
-.back { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 9px; border: none; background: none; color: var(--muted); font-size: 16px; padding: 0; flex-shrink: 0; }
-.back:hover { background: var(--panel-2); color: var(--text); }
-/* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
-   session name to its first letter. Everything else in the bar is fixed-size or in the menu.
-   Title and details share one line (#579): stacked, they made the bar two text lines high, and
-   that height came off the conversation on every screen. The details give way before the title. */
-.head-main { min-width: 96px; flex: 0 100 auto; overflow: hidden; display: flex; align-items: baseline; gap: 10px; }
-.title { flex: 0 1 auto; min-width: 48px; font-family: var(--display); font-size: 15px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { flex: 0 1000 auto; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted-3); white-space: nowrap; overflow: hidden; }
 .st { font-weight: 700; }
 .mdot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .mono { font-family: var(--mono); }
@@ -977,8 +1021,10 @@ function interruptWorkspaceAgent() {
 .acct-note { color: var(--accent-2); background: var(--info-surface); border-bottom: 1px solid var(--info-line); }
 .readonly { font-size: 12px; }
 .status { color: var(--muted-3); font: 11px var(--mono); }
-.share-pop { position: absolute; top: 100%; right: 16px; margin-top: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); z-index: 50; }
+.share-pop { position: absolute; bottom: 100%; right: 16px; margin-bottom: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); z-index: 50; }
 .share-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 0; font-family: var(--display); font-weight: 700; color: var(--strong); }
+/* The provider panel opens below its trigger, which was the header; from the bar it opens upwards. */
+.session-bar :deep(.provider-panel) { inset: auto 12px calc(100% + 8px) auto; }
 .asking { display: flex; align-items: center; gap: 8px; padding: 10px 20px; font-weight: 700; color: var(--warn); font-size: 12px; background: var(--warn-surface); border-bottom: 1px solid var(--warn-line); }
 .ask-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
 .perm { display: flex; align-items: center; gap: 10px; padding: 10px 20px; font-size: 12px; color: var(--warn); background: var(--warn-surface); border-bottom: 1px solid var(--warn-line); flex-wrap: wrap; }
@@ -1051,30 +1097,32 @@ function interruptWorkspaceAgent() {
 .drawer-toolbar button { border: 0; background: transparent; color: var(--muted-2); font-size: 11px; padding: 5px 8px; }
 .drawer-toolbar button[aria-expanded=true] { color: var(--strong); background: var(--panel-2); }
 @media(max-width: 640px) { .perm-actions { flex-wrap: wrap; } }
+/* The app's sidebar is hidden on a phone (App.vue, same breakpoint), so the bar brings back the
+   way to it and says which session this is. */
+@media (max-width: 760px) {
+  .nav-toggle { display: inline-flex; }
+  .bar-title { display: flex; }
+}
 /* Last in the sheet: these override the bar rules above at equal specificity. */
 @container session-view (max-width: 860px) {
   .btn-text { display: none; }
   .icon-btn { padding: 5px 10px; }
 }
 @container session-view (max-width: 720px) {
-  .term-bar { gap: 6px; padding: 5px 10px; }
-  .back { width: 24px; }
-  .head-main { min-width: 64px; }
+  .session-bar { gap: 6px; padding-inline: 8px; }
   .readonly { font-size: 11px; }
   .icon-btn { padding: 5px 9px; }
   .tabs button { padding: 4px 6px; font-size: 11px; }
   /* One approval row cannot hold its question and four buttons here: the buttons take a line. */
   .perm.approval { flex-wrap: wrap; }
 }
-/* A phone cannot hold the view switch and a title on one line. Rather than letting the row
-   overflow, it splits on purpose: title and "⋯" on the first line, the controls on the second.
-   512 px is the narrowest view in which an owner's bar still fits one row (measured in Chromium);
-   a 768 px window with the default sidebar leaves 520. */
-@container session-view (max-width: 511px) {
-  .term-bar { flex-wrap: wrap; row-gap: 8px; }
-  .back { order: -3; }
-  .head-main { order: -2; flex: 1 1 calc(100% - 80px); }
-  .term-bar :deep(.session-menu) { order: -1; }
-  .conn { margin-left: 0; }
+/* Pause, Resume and Share go into the menu here; with them the owner's bar fits a 390 px phone in
+   one row. Anything that still does not fit wraps instead of scrolling the page sideways, and the
+   title, sized from zero, is what gives way. */
+@container session-view (max-width: 520px) {
+  .wide-only { display: none; }
+  .menu-item.narrow-only { display: flex; }
+  .session-bar { flex-wrap: wrap; row-gap: 6px; }
+  .bar-title { flex: 1 1 0; }
 }
 </style>

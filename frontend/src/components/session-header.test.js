@@ -38,7 +38,7 @@ function mountTerminal(props = {}) {
 }
 // The bar's own row, without what the menu holds.
 const barOnly = wrapper => {
-  const bar = wrapper.get('.term-bar').element.cloneNode(true)
+  const bar = wrapper.get('[data-session-bar]').element.cloneNode(true)
   bar.querySelector('[data-session-menu-panel]')?.remove()
   return bar
 }
@@ -238,5 +238,102 @@ describe('SessionMenu keyboard', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await flushPromises()
     expect(toggle.attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('session bar at the bottom (#648) and the terminal without a composer (#649)', () => {
+  let wrapper
+  const attachFiles = vi.fn().mockResolvedValue()
+  const TerminalPaneStub = { props: ['kind'], setup(_, { expose }) { expose({ attachFiles }); return () => null } }
+  const mountView = (props = {}) => mount(TerminalView, {
+    props: { session: session(), ...props },
+    attachTo: document.body,
+    global: { stubs: { TerminalPane: TerminalPaneStub, ShareSessionDialog: true, ContinueLocallyDialog: true } }
+  })
+  beforeEach(() => { vi.clearAllMocks(); mocks.api.listProviderAccounts.mockResolvedValue({}) })
+  afterEach(() => wrapper?.unmount())
+
+  it('puts the bar last, under the conversation and the composer, with its menu opening upwards', async () => {
+    wrapper = mountView()
+    await flushPromises()
+    const root = wrapper.get('.term-wrap').element
+    expect(root.lastElementChild.matches('[data-session-bar]')).toBe(true)
+    expect(wrapper.find('[data-session-bar] [data-workspace-composer]').exists()).toBe(false)
+    expect(wrapper.get('[data-session-menu-panel]').classes()).toContain('up')
+  })
+
+  it('names the session in the bar only where no sidebar shows it', async () => {
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-bar-title]').classes()).not.toContain('shown')
+    await wrapper.setProps({ showTitle: true })
+    expect(wrapper.get('[data-bar-title]').classes()).toContain('shown')
+    expect(wrapper.get('[data-bar-title]').text()).toBe('Coder')
+  })
+
+  it('opens the navigation from the bar, except behind a share link', async () => {
+    wrapper = mountView({ navigationOpen: true })
+    await flushPromises()
+    const toggle = wrapper.get('[data-navigation-toggle]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.attributes('aria-controls')).toBe('app-sidebar')
+    await toggle.trigger('click')
+    expect(wrapper.emitted('navigation')).toHaveLength(1)
+    wrapper.unmount()
+    wrapper = mountView({ sharedToken: 'tok', session: session({ accessRole: 'Viewer', sharedBy: 'alice' }) })
+    await flushPromises()
+    expect(wrapper.find('[data-navigation-toggle]').exists()).toBe(false)
+    expect(wrapper.get('[data-bar-title]').classes()).toContain('shown')
+    expect(wrapper.get('[data-shared-info]').text()).toBe('Shared session · Viewer · shared by alice')
+  })
+
+  it('keeps what the header said about the session in the menu', async () => {
+    wrapper = mountView({ session: session({ repos: [{ url: 'https://example.com/acme/billing.git' }], schedule: '0 6 * * *',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(), sharedBy: 'bob', accessRole: 'Collaborator' }) })
+    await flushPromises()
+    const info = wrapper.get('[data-session-menu-panel] [data-session-info]').text()
+    for (const part of ['Coder', 'Interactive', 'Claude / Subscription', 'billing', '0 6 * * *', 'expires in', 'shared by bob'])
+      expect(info, part).toContain(part)
+  })
+
+  it('offers Pause and Share in the menu for the narrow bar, to managers only', async () => {
+    wrapper = mountView()
+    await flushPromises()
+    const panel = wrapper.get('[data-session-menu-panel]')
+    expect(panel.find('[data-menu-share]').exists()).toBe(true)
+    expect(panel.find('[data-menu-pause]').exists()).toBe(true)
+    await panel.get('[data-menu-share]').trigger('click')
+    expect(wrapper.get('[data-share-toggle]').attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+    wrapper = mountView({ session: session({ accessRole: 'Viewer' }) })
+    await flushPromises()
+    expect(wrapper.find('[data-menu-share]').exists()).toBe(false)
+    expect(wrapper.find('[data-menu-pause]').exists()).toBe(false)
+  })
+
+  it('has no composer in the terminal and attaches a picked file through the agent terminal', async () => {
+    wrapper = mountView({ initialUi: 'terminal' })
+    await flushPromises()
+    expect(wrapper.find('[data-workspace-composer]').exists()).toBe(false)
+    expect(wrapper.find('input[placeholder="Message the agent…"]').exists()).toBe(false)
+    const input = wrapper.get('[data-terminal-attach-input]')
+    const file = new File(['png'], 'shot.png', { type: 'image/png' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    expect(attachFiles).toHaveBeenCalledWith([file])
+    // The Workspace keeps its composer and has its own attach button.
+    await wrapper.get('[data-open-workspace]').trigger('click')
+    expect(wrapper.find('[data-terminal-attach]').exists()).toBe(false)
+    expect(wrapper.get('[data-workspace-composer]').find('[data-composer-attach]').exists()).toBe(true)
+  })
+
+  it('offers no attach button to a viewer, a share link or a stopped session', async () => {
+    for (const props of [{ session: session({ accessRole: 'Viewer' }) }, { sharedToken: 'tok' }, { session: session({ phase: 'Stopped' }) }]) {
+      wrapper = mountView({ initialUi: 'terminal', ...props })
+      await flushPromises()
+      expect(wrapper.find('[data-terminal-attach]').exists(), JSON.stringify(props)).toBe(false)
+      wrapper.unmount()
+      wrapper = null
+    }
   })
 })

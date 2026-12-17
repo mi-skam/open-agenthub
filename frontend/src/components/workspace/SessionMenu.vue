@@ -7,7 +7,9 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 const props = defineProps({
   // Shown as a dot on the button: something in the menu wants attention (open messages, an
   // outdated image) and would otherwise be invisible behind a closed menu.
-  attention: { type: String, default: '' }
+  attention: { type: String, default: '' },
+  // 'up' where the bar sits at the bottom of the view (#648), else the panel would open off screen.
+  placement: { type: String, default: 'down' }
 })
 const open = ref(false)
 const root = ref(null)
@@ -59,7 +61,7 @@ defineExpose({ close })
     </button>
     <!-- v-show, not v-if: the items keep their state and the components inside (the account
          picker, the outdated-image action) stay mounted while the menu is closed. -->
-    <div v-show="open" :id="panelId" ref="panel" class="panel" role="group" aria-label="Session actions" data-session-menu-panel
+    <div v-show="open" :id="panelId" ref="panel" class="panel" :class="placement" role="group" aria-label="Session actions" data-session-menu-panel
       @click="$event.target.closest('[data-menu-closes]') && close()">
       <slot />
     </div>
@@ -73,4 +75,5 @@ defineExpose({ close })
 .attention { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: max-content; min-width: 200px; max-width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto;
   display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); }
+.panel.up { top: auto; bottom: calc(100% + 8px); }
 </style>

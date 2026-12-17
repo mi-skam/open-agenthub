@@ -131,13 +131,13 @@ describe('continuing an autonomous session interactively', () => {
     expect(alert).not.toHaveBeenCalled()
   })
 
-  it('marks a converted session in the header without hiding its mode', () => {
+  it('marks a converted session in the session info without hiding its mode', () => {
     const wrapper = mountTerminal({
       id: 's1', title: 'Nightly triage', phase: 'Running', mode: 'Interactive', agent: 'Claude',
       convertedFrom: 'Autonomous', canConvertToInteractive: false
     })
     expect(wrapper.find('[data-converted-from]').text()).toBe('(converted from autonomous)')
-    expect(wrapper.find('.meta').text()).toContain('Interactive')
+    expect(wrapper.find('[data-session-info]').text()).toContain('Interactive')
     expect(mountTerminal(finished()).find('[data-converted-from]').exists()).toBe(false)
   })
 })

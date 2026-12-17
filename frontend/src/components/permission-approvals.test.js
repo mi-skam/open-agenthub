@@ -207,9 +207,9 @@ describe('compact approvals and auto approve (#579)', () => {
   it('keeps auto approve in sight in the terminal tab, in the session bar', async () => {
     const wrapper = mountView({ initialUi: 'terminal', session: session({ autoApprove: true }) })
     await flushPromises()
-    const state = wrapper.get('.term-bar [data-auto-approve-state]')
+    const state = wrapper.get('[data-session-bar] [data-auto-approve-state]')
     expect(state.attributes('data-on')).toBe('true')
-    expect(wrapper.find('.term-bar [data-model-switch]').exists()).toBe(false)
+    expect(wrapper.find('[data-session-bar] [data-model-switch]').exists()).toBe(false)
   })
 
   it('shows a collaborator the state while it is on, without the toggle, and a shared link nothing', async () => {
