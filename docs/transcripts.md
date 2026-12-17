@@ -288,10 +288,15 @@ A failed read showed "Could not load the conversation" in the Workspace.
   then appended the rest 500 entries per poll.
 - The resume endpoint streams. The pod still needs the whole file, because it compares the
   file with what it restored (#146). The hub decides from the newest window and the database
-  tail which bytes to send, and streams the object's prefix up to the join, then the tail. A
-  join that lies further back than the window is not looked for. In that case the tail is
-  appended after the object, which is the rule's existing fallback when the copies do not
-  overlap.
+  tail which bytes to send: the object, or its prefix up to the join, then the tail. These are
+  the bytes the whole-string rule gave. The conversation shown is the newest window of the same
+  join, decided by the same code.
+- A database copy can be older than the window, for example when a pod's object upload went
+  through and its callback did not. Its join then lies before the window, and the object is
+  searched for it by streaming it once, with flat memory. The first version skipped that search
+  and appended the copy after the window. That put older turns after newer ones: in the
+  Workspace, and through the resume endpoint in the file the CLI continues. A 190 MB resume
+  with this search took 2.2 s, against 0.4–1 s without it.
 - Parsing walks the text line by line instead of splitting it, which held a second copy.
 
 Nothing in storage is changed. The window bounds what is read and shown, not what is kept, and
