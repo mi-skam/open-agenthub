@@ -61,6 +61,11 @@ public static class SessionInterruptionPolicy
     public static PodCondition Classify(V1Pod? pod, DateTime now, TimeSpan stuckDeletion)
     {
         if (pod is null) return PodCondition.Lost;
+        // The kubelet ended the pod for the node's sake — node-pressure eviction, a node shutdown —
+        // whatever its containers report: an evicted agent can also show OOMKilled when the node,
+        // not the session's own limit, ran out of memory.
+        if (pod.Status?.Reason is "Evicted" or "Terminated" or "NodeShutdown" or "NodeLost" or "Shutdown")
+            return PodCondition.Lost;
         var agent = pod.Status?.ContainerStatuses?.FirstOrDefault(c => c.Name == "agent");
         // The OOM killer ends the session agent itself only when the session outgrew its memory
         // limit; a new pod with the same limit runs into the same wall.
@@ -76,6 +81,17 @@ public static class SessionInterruptionPolicy
         return PodCondition.Healthy;
     }
 
+    /// <summary>
+    /// What an out-of-memory end says, with the limit the session hit: "Failed" alone sent people
+    /// looking for a bug in their agent when the remedy is one field in the session settings.
+    /// </summary>
+    public static string OutOfMemoryReason(V1Pod? pod)
+    {
+        var limit = pod?.Spec?.Containers?.FirstOrDefault(c => c.Name == "agent")?.Resources?.Limits?
+            .TryGetValue("memory", out var quantity) == true ? quantity.ToString() : null;
+        return $"Ran out of memory{(limit is null ? "" : $" (limit {limit})")}. Increase the session's memory limit, then resume it.";
+    }
+
     public static TimeSpan Delay(int attempts, SessionInterruptionOptions options)
     {
         var factor = Math.Pow(2, Math.Clamp(attempts - 1, 0, 20));
@@ -86,7 +102,7 @@ public static class SessionInterruptionPolicy
     /// <param name="record">The session, read under its lock.</param>
     /// <param name="row">Its interruption, null when none is recorded.</param>
     public static RecoveryDecision Decide(SessionRecord record, SessionInterruption? row, PodCondition pod,
-        DateTime now, SessionInterruptionOptions options)
+        DateTime now, SessionInterruptionOptions options, V1Pod? livePod = null)
     {
         if (record.Mode == SessionMode.Scheduled) return new(RecoveryAction.None);
         // A provider replacement (#529) holds the session; its own worker finishes or rolls back.
@@ -97,8 +113,7 @@ public static class SessionInterruptionPolicy
         // The owner paused it meanwhile; the pause also forgets the interruption.
         if (record.Status == SessionStatus.Paused) return new(RecoveryAction.None);
 
-        if (pod == PodCondition.AgentFailure) return new(RecoveryAction.AgentFailure,
-            "The session ran out of memory. Increase its memory limit, then resume it.");
+        if (pod == PodCondition.AgentFailure) return new(RecoveryAction.AgentFailure, OutOfMemoryReason(livePod));
         if (pod == PodCondition.Healthy)
         {
             // Back for good once the agent has said Running again and kept running for a while; a

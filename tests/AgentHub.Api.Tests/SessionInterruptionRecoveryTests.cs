@@ -41,6 +41,28 @@ public class SessionInterruptionRecoveryTests
         Assert.Equal(PodCondition.AgentFailure, Classify(pod));
     }
 
+    [Theory]
+    [InlineData("Evicted")]
+    [InlineData("Terminated")]
+    public void APodTheKubeletEndedForTheNode_IsLost_EvenWithAnOomKilledAgent(string reason)
+    {
+        // Node-pressure eviction: the node ran out of memory, not the session's own limit.
+        var pod = Pod("Failed", terminatedReason: "OOMKilled");
+        pod.Status.Reason = reason;
+        Assert.Equal(PodCondition.Lost, Classify(pod));
+    }
+
+    [Fact]
+    public void AnOutOfMemoryEnd_NamesTheLimit()
+    {
+        var pod = Pod("Failed", terminatedReason: "OOMKilled");
+        pod.Spec = new V1PodSpec { Containers = [new V1Container { Name = "agent",
+            Resources = new V1ResourceRequirements { Limits = new Dictionary<string, ResourceQuantity> { ["memory"] = new("2Gi") } } }] };
+        var decision = SessionInterruptionPolicy.Decide(Record(), null, PodCondition.AgentFailure, Now, Options, pod);
+        Assert.Equal("Ran out of memory (limit 2Gi). Increase the session's memory limit, then resume it.", decision.Reason);
+        Assert.Equal(decision.Reason, SessionStartupFailure.FromPod(pod, [])!.Message);
+    }
+
     [Fact]
     public void AnAgentContainerThatTerminatedUnderARunningPhase_IsLost()
         // What the kubelet reports for a moment after a node restart, before the phase follows.

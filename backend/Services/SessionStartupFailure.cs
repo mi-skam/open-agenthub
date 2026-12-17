@@ -19,7 +19,7 @@ public sealed record SessionStartupFailure(string Step, string Message, bool Ter
                 var step = container.Name == "git-clone" ? "clone" : init ? "initialization" : "agent start";
                 var detail = dead.Message ?? dead.Reason ?? $"Exit code {dead.ExitCode}";
                 if (step == "clone") detail = CloneDetail(detail, repos);
-                if (dead.Reason == "OOMKilled") detail = "The container ran out of memory. Increase the session's memory limit.";
+                if (dead.Reason == "OOMKilled") return Failure(step, SessionInterruptionPolicy.OutOfMemoryReason(pod), true);
                 return Failure(step, $"{step}: {detail}", true);
             }
             if (container.State?.Waiting is { } waiting && waiting.Reason is not (null or "ContainerCreating" or "PodInitializing"))

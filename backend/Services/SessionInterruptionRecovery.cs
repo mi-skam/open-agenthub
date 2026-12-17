@@ -134,8 +134,9 @@ public sealed class SessionInterruptionRecoveryService(
         var record = await sessions.GetByIdAsync(id, ct);
         if (record is null) return false;
         var row = await interruptions.GetAsync(id, ct);
-        var condition = SessionInterruptionPolicy.Classify(await runtime.ReadAgentPodAsync(id, ct), Now, options.StuckDeletion);
-        var decision = SessionInterruptionPolicy.Decide(record, row, condition, Now, options);
+        var pod = await runtime.ReadAgentPodAsync(id, ct);
+        var condition = SessionInterruptionPolicy.Classify(pod, Now, options.StuckDeletion);
+        var decision = SessionInterruptionPolicy.Decide(record, row, condition, Now, options, pod);
         switch (decision.Action)
         {
             case RecoveryAction.None:
