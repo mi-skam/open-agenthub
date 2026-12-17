@@ -2565,51 +2565,91 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         return (IArtifactStore.TranscriptKey(Sanitize(owner), id), token => _store.GetTranscriptAsync(id, token));
     }
 
+    // How the object and the database tail make up the transcript: the rule of
+    // TranscriptReader.ReadTranscriptAsync, decided from the object's newest window. Keep says how
+    // many of the object's bytes come first (null: all of them); Tail, if any, follows them.
+    private sealed record TranscriptPlan(TranscriptTail? Window, long? Keep, byte[]? Tail);
+
+    private async Task<TranscriptPlan?> PlanTranscriptAsync(string owner, string id, CancellationToken ct)
+    {
+        if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
+        var key = sources.Key;
+        var tail = await sources.ReadTail(ct);
+        var window = await TranscriptTail.ReadAsync(_artifacts, key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct);
+        if (window is null || (window.Text.Length == 0 && !window.Cut))
+            return tail is null ? new TranscriptPlan(null, 0, null) : new TranscriptPlan(null, 0, Encoding.UTF8.GetBytes(tail));
+        if (string.IsNullOrEmpty(tail) || window.Text.Contains(tail, StringComparison.Ordinal))
+            return new TranscriptPlan(window, null, null);
+        var tailBytes = Encoding.UTF8.GetBytes(tail);
+        var newline = tail.IndexOf('\n');
+        var firstLine = newline < 0 ? tail : tail[..(newline + 1)];
+        var join = window.Text.IndexOf(firstLine, StringComparison.Ordinal);
+        if (join >= 0)
+            return new TranscriptPlan(window, window.StartByte + Encoding.UTF8.GetByteCount(window.Text.AsSpan(0, join)), tailBytes);
+        if (window.Cut)
+        {
+            // The database copy can be older than the window. The whole-file rule then found it in
+            // the object; appending it after the window instead would put older turns after newer
+            // ones, in the Workspace and in the file a resuming CLI continues.
+            var earlier = await TranscriptTail.FindLineAsync(_artifacts, key, firstLine, window.StartByte, ct);
+            if (earlier >= 0)
+                return await ObjectHoldsAsync(key, earlier, tailBytes, ct)
+                    ? new TranscriptPlan(window, null, null) : new TranscriptPlan(window, earlier, tailBytes);
+        }
+        return new TranscriptPlan(window, null, window.Text.EndsWith('\n') ? tailBytes : [(byte)'\n', .. tailBytes]);
+    }
+
     /// <summary>
-    /// The newest <see cref="AgentHubOptions.HistoryMaxMiB"/> of the transcript joined with the newer
-    /// database tail, which is all a reader is shown (#620). The object itself is never read whole.
+    /// The newest window of the transcript (AgentHub:HistoryMaxMiB), joined with the database tail
+    /// as the whole-file rule joins them: all a reader is shown (#620). The object is never read whole.
     /// </summary>
     private async Task<TranscriptTail?> ReadTranscriptWindowAsync(string owner, string id, CancellationToken ct)
     {
-        if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
-        TranscriptTail? window = null;
-        var text = await TranscriptReader.ReadTranscriptAsync(
-            async token => (window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), token))?.Text,
-            sources.ReadTail, ct);
-        return text is null ? null : new TranscriptTail(text, window?.StartByte ?? 0);
+        if (await PlanTranscriptAsync(owner, id, ct) is not { } plan) return null;
+        var tail = plan.Tail is null ? "" : Encoding.UTF8.GetString(plan.Tail);
+        if (plan.Window is not { } window) return plan.Tail is null ? null : new TranscriptTail(tail, 0);
+        if (plan.Keep is not { } keep) return new TranscriptTail(window.Text + tail, window.StartByte);
+        if (keep >= window.StartByte)
+        {
+            var kept = window.Text[..Encoding.UTF8.GetCharCount(Encoding.UTF8.GetBytes(window.Text), 0, (int)(keep - window.StartByte))];
+            return new TranscriptTail(kept + tail, window.StartByte);
+        }
+        // The join lies before the window: the newest part before it, then the tail.
+        var before = await TranscriptTail.ReadAsync(_artifacts, (await TranscriptSourcesAsync(owner, id, ct))!.Value.Key,
+            TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct, end: keep);
+        return new TranscriptTail((before?.Text ?? "") + tail, before?.StartByte ?? 0);
     }
 
     /// <summary>
     /// The transcript file for a resuming pod (#146), streamed: the pod compares it with its
     /// restored file and appends what is newer, so it needs the whole file, but the backend must
     /// not hold it: a long session's file as one string exhausted the backend's heap (#620).
-    /// Decides from the newest window and the database tail which bytes to send, then streams the
-    /// object (or its prefix up to where the newer tail joins) followed by that tail; the same
-    /// result <see cref="TranscriptReader.ReadTranscriptAsync"/> gives on whole strings, except
-    /// that a join is looked for in the window only. A tail that overlaps the object farther back
-    /// than that is appended after it, the rule's own fallback for a missing overlap.
+    /// The bytes are the ones <see cref="TranscriptReader.ReadTranscriptAsync"/> gives on whole
+    /// strings: the object, or its part up to where the database tail joins, then that tail.
     /// </summary>
     public async Task<Stream?> OpenTranscriptFileAsync(string owner, string id, CancellationToken ct = default)
     {
-        if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
-        var tail = await sources.ReadTail(ct);
-        var window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct);
-        if (window is null || (window.Text.Length == 0 && !window.Cut))
-            return tail is null ? null : new MemoryStream(Encoding.UTF8.GetBytes(tail), writable: false);
-        if (string.IsNullOrEmpty(tail) || window.Text.Contains(tail, StringComparison.Ordinal))
-            return await OpenWholeAsync(sources.Key, ct);
-        var tailBytes = Encoding.UTF8.GetBytes(tail);
-        var newline = tail.IndexOf('\n');
-        var join = window.Text.IndexOf(newline < 0 ? tail : tail[..(newline + 1)], StringComparison.Ordinal);
-        if (join >= 0)
+        if (await PlanTranscriptAsync(owner, id, ct) is not { } plan) return null;
+        if (plan.Window is null) return plan.Tail is null ? null : new MemoryStream(plan.Tail, writable: false);
+        var key = (await TranscriptSourcesAsync(owner, id, ct))!.Value.Key;
+        var head = plan.Keep switch
         {
-            var prefix = window.StartByte + Encoding.UTF8.GetByteCount(window.Text.AsSpan(0, join));
-            var head = prefix == 0 ? Stream.Null : await _artifacts.OpenReadRangeAsync(sources.Key, 0, prefix, ct) ?? Stream.Null;
-            return new ConcatenatedStream([head, new MemoryStream(tailBytes, writable: false)]);
-        }
-        byte[] separator = window.Text.EndsWith('\n') ? [] : "\n"u8.ToArray();
-        return new ConcatenatedStream([await OpenWholeAsync(sources.Key, ct), new MemoryStream(separator, writable: false),
-            new MemoryStream(tailBytes, writable: false)]);
+            null => await OpenWholeAsync(key, ct),
+            0 => Stream.Null,
+            { } keep => await _artifacts.OpenReadRangeAsync(key, 0, keep, ct) ?? Stream.Null,
+        };
+        return plan.Tail is null ? head : new ConcatenatedStream(head, plan.Tail);
+    }
+
+    private async Task<bool> ObjectHoldsAsync(string key, long at, byte[] expected, CancellationToken ct)
+    {
+        await using var stream = await _artifacts.OpenReadRangeAsync(key, at, expected.Length, ct);
+        if (stream is null) return false;
+        var actual = new byte[expected.Length];
+        var read = 0;
+        int count;
+        while (read < actual.Length && (count = await stream.ReadAsync(actual.AsMemory(read), ct)) > 0) read += count;
+        return read == expected.Length && actual.AsSpan().SequenceEqual(expected);
     }
 
     private async Task<Stream> OpenWholeAsync(string key, CancellationToken ct)
