@@ -403,7 +403,8 @@ public sealed class InternalController : ControllerBase
     {
         var rec = await AuthAsync(id, ct);
         if (rec is null) return Unauthorized();
-        return Content(await _svc.GetTranscriptFileAsync(rec.Owner, id, ct) ?? "", "application/x-ndjson");
+        var file = await _svc.OpenTranscriptFileAsync(rec.Owner, id, ct);
+        return file is null ? Content("", "application/x-ndjson") : File(file, "application/x-ndjson");
     }
 
     public record PermissionBody(string Tool, string? Input, string? Kind = null, string? Server = null);
