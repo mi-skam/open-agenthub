@@ -130,6 +130,27 @@ Normalization lives in `ChatFormatting` rather than each relay, so displayed tag
 bare prefixes follow the same uniqueness and owner checks. Status and reply routing use
 bindings or message context, not typed tags; the thread-based relay has no tag command.
 
+## Completion delivery (#656)
+
+A question used to be the only event that could open a conversation. A job that ran
+without questions therefore had nowhere to send its final status. Resolve the owner's
+current destination again at delivery, including for a job with no conversation.
+A share grants access in the app. It does not subscribe the recipient to chat updates.
+An instance-wide fallback channel is unsuitable for a new job summary.
+
+Track forwarded input and successful relay posts separately for each channel in
+Postgres. A working indicator, a failed post and a post to the other channel are
+not answers. A direct message sent outside the hub is invisible to this mechanism.
+Use the runtime's turn boundary and the authenticated process exit callback.
+Silence on a terminal is unreliable while a tool runs. Keep the existing question
+relay for genuine questions and the existing per-channel notification switches.
+
+A short delay lets successive stops collapse and gives a concurrent reply time to
+cancel a pending notice. Claim each notice atomically before posting because callbacks
+and polling workers can run on different replicas. Retrying an ambiguous network
+failure could duplicate a delivered message. Delivery is best effort if a worker
+dies after claiming or a chat service is unavailable.
+
 ## Current notification settings
 
 Read the owner's notification choice before reusing a conversation. Cache only the

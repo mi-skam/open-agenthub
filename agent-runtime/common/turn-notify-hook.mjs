@@ -167,6 +167,10 @@ export async function cli({ idle = false } = {}) {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
 
   const body = decide(payload);
+  if (body && process.argv.includes('--completion')) {
+    if (payload.agent_id == null) await send({ ...body, event: 'turn-ended', idle: true });
+    return;
+  }
   if (body) await send(idle ? { ...body, idle: true } : body);
 }
 

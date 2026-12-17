@@ -62,7 +62,8 @@ render_settings() {
     ],
     "Stop": [
       { "hooks": [ { "type": "command", "command": "$SKILL_REMINDER", "timeout": 10 },
-        { "type": "command", "command": "$FLEET_TURN", "timeout": 10 } ] }
+        { "type": "command", "command": "$FLEET_TURN", "timeout": 10 } ] },
+      { "hooks": [ { "type": "command", "command": "'$NODE_BIN' '${RUNTIME:-/opt/session-agent}/common/turn-notify-hook.mjs' --completion", "timeout": 5 } ] }
     ]
   }
 }
