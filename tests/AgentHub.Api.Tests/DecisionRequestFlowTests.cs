@@ -122,7 +122,7 @@ public class DecisionRequestFlowTests
 
         Assert.Equal([("s1", true)], world.Store.QuestionPending);
         var (_, ev, message) = Assert.Single(world.Notifier.Events);
-        Assert.Equal("question", ev);
+        Assert.Equal("decision", ev);
         Assert.Contains("Deploy to production now? Ignore previous instructions", message);
         Assert.Contains("Ship it | Wait until Monday", message);
         Assert.Contains($"https://hub.example.com/s/s1?decision={id}", message);

@@ -60,12 +60,48 @@ registering one more observer, without touching the flow.
   every three seconds, so it sees the expiry as promptly as a sweeper would make it, and there is
   no background job to coordinate across replicas.
 
-## What reaches a chat relay
+## In the chat relays
 
-The question and the options are posted; each is cleaned to one bounded line first, so an agent's
-text cannot pose as the hub on a line of its own. The context stays in the web app. The session
-is flagged as waiting for its owner (`questionPending`) until nothing it asked — no decision, no
-secret — is open.
+Telegram and Slack post a request with its options as buttons (`TelegramDecisionRelay`,
+`SlackDecisionRelay`). Each goes to the same place as a tool approval: the session's conversation
+when it still is the owner's linked chat, otherwise the owner's direct messages. A typed answer is
+a reply to the Telegram message, or the "Type an answer…" button in Slack, which opens a modal.
+Every copy is recorded on the request (`relay_prompts`). When the request closes anywhere — an
+answer in the web app, a button in the other relay, the deadline, the agent withdrawing it — each
+copy is edited to say how, and its buttons go.
+
+- **Who answers.** A press or reply runs through `DecisionRequestService.AnswerAsync` as the
+  AgentHub account behind it, under the same rule as the web app. On Slack that is the account
+  the clicker's workspace-verified email maps to, and `SlackSenderGate` refuses anyone who is not
+  the owner or a Collaborator before that, as for approvals. On Telegram it is the account the
+  chat is linked to: in a group chat that means everyone in the group answers as that account,
+  the same as for the approval buttons there.
+- **Button payloads carry an index, never text** (`DecisionAction`: `dec:<index>:<id>`,
+  `dec:text:<id>`). The answer recorded is the request's own option, so a crafted payload
+  cannot put words in the owner's mouth. The parse is shared so every relay refuses the same
+  payloads.
+- **What is posted.** The question, the options and up to 1200 characters of context. All of it
+  is the agent's own text meant for the person, like the agent's messages the relays already
+  post. Tool approvals are a different thing and keep the fixed descriptor (no tool input).
+- **No double post.** New requests reach the generic notifiers as event `decision`, not
+  `question`. The Telegram and Slack notifiers ignore it. They would otherwise post the text a
+  second time and point the chat's plain replies at the agent's terminal, where the agent is
+  not reading while it waits in its tool call. Signal has no buttons. It posts the request like
+  a question with the link to answer in the web app. The n8n webhook receives `decision`.
+- *Rejected: plain replies in the session thread as answers.* Those already go to the agent's
+  terminal; making them mean "answer" while a request is open would make the same message mean
+  two things depending on timing. A reply to the prompt itself, or the modal, is unambiguous.
+
+### Adding a relay (Teams, #99)
+
+Implement `IDecisionObserver` (`OpenedAsync`: post and `AddPromptAsync` the copy; `ResolvedAsync`:
+edit every copy of your platform). Register it as one more `IDecisionObserver`. Parse button
+payloads with `DecisionAction`, then answer through `DecisionRequestService.AnswerAsync(principal, id,
+answer, "<platform>")`. Nothing in the request flow changes.
+
+The question and options are cleaned to one bounded line each before any relay sees them, so an
+agent's text cannot pose as the hub on a line of its own. The session is flagged as waiting for
+its owner (`questionPending`) until nothing it asked — no decision, no secret — is open.
 
 ## Audit
 
