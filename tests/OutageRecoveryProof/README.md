@@ -17,8 +17,10 @@ Two backend replicas run against one database. Then:
    the node. Backends and the database go down too. k3s starts again 200 s later.
 3. Checks:
    - Both sessions are `Running` again in a new pod, and the API never showed them `Failed`.
-   - A new owner turn, typed into the terminal as the Workspace does, reaches the model together
-     with the turn from before the outage.
+   - A new owner turn, sent as a plain inbox message (`POST /api/sessions/{id}/messages`), reaches
+     the model together with the turn from before the outage. Should a resumed session hold the
+     message (the behaviour #643 fixed), the log says `PLAIN MESSAGE NOT DELIVERED` and the turn is
+     typed into the terminal instead, so the recovery is still checked; the final line names it.
    - The self-failing session stays `Failed`, without a pod or an interruption row.
    - Each restored session has exactly one recorded attempt, and one restart log line across both
      replicas.

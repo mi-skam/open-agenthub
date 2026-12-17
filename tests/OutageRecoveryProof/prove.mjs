@@ -170,21 +170,32 @@ try {
   }
 
   // The conversation continues: a new owner turn reaches the model together with the turn from
-  // before the outage, which only a resumed native conversation can contain. The owner types it
-  // into the terminal, as the Workspace does. A plain inbox message is not the owner's path: a
-  // CLI without the fleet mod (Codex) holds it until a turn ends, and a resumed CLI reports no
-  // turn until someone types, so it would wait (run 49985575423).
+  // before the outage, which only a resumed native conversation can contain. It goes in as a plain
+  // inbox message: before #643 a CLI without the fleet mod (Codex) held such a message until a
+  // turn ended, and a resumed CLI reports no turn until someone types (run 49985575423). If it is
+  // still held, the proof says so loudly and types the turn into the terminal, the Workspace's
+  // path, so the recovery itself is still checked.
+  const typedInstead = [];
   for (const item of survivors) {
     item.terminal = await openTerminal(item.id);
     await until(() => /Ask Codex|❯|>\s*$|›/m.test(item.terminal.screen()), item.name + ': prompt shown after recovery', 120)
-      .catch(() => log(item.name, 'no prompt recognised on screen; typing anyway'));
-    await sleep(2000);
-    await item.terminal.type(item.after);
+      .catch(() => log(item.name, 'no prompt recognised on screen'));
+    const sent = await until(() => api('sessions/' + item.id + '/messages', 'POST', { body: item.after }), item.name + ': send after recovery', 120);
+    log(item.name, 'plain message after recovery:', JSON.stringify(sent));
     try {
-      await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
-    } catch (error) {
+      await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer to the plain message', 240);
+      log(item.name, 'plain message to the resumed session was answered');
+    } catch {
+      log('PLAIN MESSAGE NOT DELIVERED to the resumed', item.name, 'session; typing the turn instead');
       await dumpSession(item);
-      throw error;
+      typedInstead.push(item.name);
+      await item.terminal.type(item.after);
+      try {
+        await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
+      } catch (error) {
+        await dumpSession(item);
+        throw error;
+      }
     }
     const rows = await modelRequests();
     const resumed = rows.find(row => row.agent === item.name && row.markers?.includes(item.after) && row.markers.includes(item.first));
@@ -221,7 +232,8 @@ try {
   assert(jobsAfter.length >= 1, 'no run after the outage');
   for (let index = 1; index < jobsAfter.length; index++)
     assert(jobsAfter[index] - jobsAfter[index - 1] >= 45000, 'missed runs started in a burst');
-  log(`OUTAGE PROOF PASSED (outage ${Math.round((restartAt - outageAt) / 1000)} s)`);
+  log(`OUTAGE PROOF PASSED (outage ${Math.round((restartAt - outageAt) / 1000)} s; plain message after recovery ` +
+    (typedInstead.length ? 'NOT delivered to ' + typedInstead.join(', ') + ', typed instead)' : 'answered by every session)'));
 } finally {
   for (const id of created) {
     try { await api('sessions/' + id, 'DELETE', undefined, 204); } catch (error) { console.error('cleanup', id, error.message); }
