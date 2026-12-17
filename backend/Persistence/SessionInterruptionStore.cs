@@ -1,0 +1,121 @@
+using Npgsql;
+
+namespace AgentHub.Api.Persistence;
+
+/// <summary>
+/// A session whose pod the platform lost while its agent was running (docs/session-interruption-recovery.md).
+/// <see cref="State"/> is <c>restarting</c> while the hub brings it back, <c>gave_up</c> once it left the
+/// session paused instead.
+/// </summary>
+public sealed record SessionInterruption(
+    string SessionId, string State, int Attempts, DateTime InterruptedAt,
+    DateTime? LastAttemptAt, DateTime? NextAttemptAt, string? Reason)
+{
+    public const string Restarting = "restarting";
+    public const string GaveUp = "gave_up";
+}
+
+public interface ISessionInterruptionStore
+{
+    Task InitializeAsync(CancellationToken ct = default);
+    Task<SessionInterruption?> GetAsync(string sessionId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<string, SessionInterruption>> GetManyAsync(IReadOnlyCollection<string> sessionIds,
+        CancellationToken ct = default);
+    Task UpsertAsync(SessionInterruption interruption, CancellationToken ct = default);
+    /// <summary>Forgets the interruption: the session recovered, ended on its own, or its owner acted.</summary>
+    Task DeleteAsync(string sessionId, CancellationToken ct = default);
+    /// <summary>
+    /// Sessions the recovery pass looks at: those whose agent last said it was running, and those
+    /// the hub is restarting. Ids only — the pass reads the pods once and loads just the records
+    /// whose pod is not healthy, instead of every running session on every pass.
+    /// </summary>
+    Task<IReadOnlyList<string>> ListCandidateIdsAsync(CancellationToken ct = default);
+}
+
+public sealed class PostgresSessionInterruptionStore(IConfiguration configuration) : ISessionInterruptionStore
+{
+    private readonly NpgsqlDataSource _db = PostgresDataSources.Shared(configuration);
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        // A table of its own rather than columns on sessions: the session row is written back whole
+        // by every edit (UpsertAsync), and a recovery counter carried along in a stale copy would
+        // reset the backoff or resurrect a finished interruption.
+        await SchemaScript.ApplyAsync(_db, nameof(PostgresSessionInterruptionStore), """
+            CREATE TABLE IF NOT EXISTS session_interruptions (
+                session_id      TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                state           TEXT NOT NULL,
+                attempts        INT NOT NULL DEFAULT 0,
+                interrupted_at  TIMESTAMPTZ NOT NULL,
+                last_attempt_at TIMESTAMPTZ,
+                next_attempt_at TIMESTAMPTZ,
+                reason          TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_sessions_running ON sessions(status) WHERE status = 'Running';
+            """, ct);
+    }
+
+    private const string Columns = "session_id, state, attempts, interrupted_at, last_attempt_at, next_attempt_at, reason";
+
+    public async Task<SessionInterruption?> GetAsync(string sessionId, CancellationToken ct = default)
+        => (await GetManyAsync([sessionId], ct)).GetValueOrDefault(sessionId);
+
+    public async Task<IReadOnlyDictionary<string, SessionInterruption>> GetManyAsync(
+        IReadOnlyCollection<string> sessionIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<string, SessionInterruption>();
+        if (sessionIds.Count == 0) return result;
+        await using var command = _db.CreateCommand($"SELECT {Columns} FROM session_interruptions WHERE session_id = ANY(@ids)");
+        command.Parameters.AddWithValue("ids", sessionIds.ToArray());
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var row = new SessionInterruption(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
+                DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
+                reader.IsDBNull(4) ? null : DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc),
+                reader.IsDBNull(5) ? null : DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc),
+                reader.IsDBNull(6) ? null : reader.GetString(6));
+            result[row.SessionId] = row;
+        }
+        return result;
+    }
+
+    public async Task UpsertAsync(SessionInterruption row, CancellationToken ct = default)
+    {
+        await using var command = _db.CreateCommand($"""
+            INSERT INTO session_interruptions ({Columns})
+            VALUES (@id, @state, @attempts, @interrupted, @last, @next, @reason)
+            ON CONFLICT (session_id) DO UPDATE SET state = EXCLUDED.state, attempts = EXCLUDED.attempts,
+                interrupted_at = EXCLUDED.interrupted_at, last_attempt_at = EXCLUDED.last_attempt_at,
+                next_attempt_at = EXCLUDED.next_attempt_at, reason = EXCLUDED.reason
+            """);
+        command.Parameters.AddWithValue("id", row.SessionId);
+        command.Parameters.AddWithValue("state", row.State);
+        command.Parameters.AddWithValue("attempts", row.Attempts);
+        command.Parameters.AddWithValue("interrupted", row.InterruptedAt);
+        command.Parameters.AddWithValue("last", (object?)row.LastAttemptAt ?? DBNull.Value);
+        command.Parameters.AddWithValue("next", (object?)row.NextAttemptAt ?? DBNull.Value);
+        command.Parameters.AddWithValue("reason", (object?)row.Reason ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task DeleteAsync(string sessionId, CancellationToken ct = default)
+    {
+        await using var command = _db.CreateCommand("DELETE FROM session_interruptions WHERE session_id = @id");
+        command.Parameters.AddWithValue("id", sessionId);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<string>> ListCandidateIdsAsync(CancellationToken ct = default)
+    {
+        await using var command = _db.CreateCommand("""
+            SELECT id FROM sessions WHERE status = 'Running' AND mode <> 'Scheduled'
+            UNION
+            SELECT session_id FROM session_interruptions WHERE state = 'restarting'
+            """);
+        var ids = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) ids.Add(reader.GetString(0));
+        return ids;
+    }
+}

@@ -776,8 +776,16 @@ public static class SessionDuplication
 }
 
 /// <summary>View of a running or scheduled session.</summary>
+/// <summary>
+/// The session's pod was lost to the platform while its agent ran (docs/session-interruption-recovery.md).
+/// <c>restarting</c>: the hub is bringing it back; <c>gaveUp</c>: it was left paused, <see cref="Reason"/> says why.
+/// </summary>
+public sealed record SessionInterruptionInfo(string State, int Attempts, DateTime InterruptedAt,
+    DateTime? NextAttemptAt, string? Reason);
+
 public record SessionInfo
 {
+    public SessionInterruptionInfo? Interruption { get; init; }
     public long ExecutionGeneration { get; init; }
     public bool ProviderSwitchPending { get; init; }
     public string? AccessRole { get; init; }

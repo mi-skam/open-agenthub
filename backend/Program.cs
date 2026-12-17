@@ -330,6 +330,10 @@ builder.Services.AddSingleton<SessionStorageCleanup>();
 builder.Services.AddSingleton<ClaudeStateCleanup>();
 builder.Services.AddSingleton<ISessionExpiryLock, PostgresSessionExpiryLock>();
 builder.Services.AddHostedService<SessionExpirySweepService>();
+builder.Services.AddSingleton<AgentHub.Api.Persistence.ISessionInterruptionStore, AgentHub.Api.Persistence.PostgresSessionInterruptionStore>();
+builder.Services.AddSingleton(sp => SessionInterruptionOptions.From(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddSingleton<ISessionRecoveryRuntime>(sp => (KubernetesSessionService)sp.GetRequiredService<ISessionService>());
+builder.Services.AddHostedService<SessionInterruptionRecoveryService>();
 builder.Services.AddSingleton<TranscriptHistoryTrim>();
 builder.Services.AddHostedService<TranscriptHistoryTrimService>();
 builder.Services.AddHostedService<SessionRuntimeImageSweepService>();
@@ -592,6 +596,7 @@ await AgentHub.Api.Persistence.SchemaMigrationLock.RunAsync(app.Configuration, a
         var store = scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISessionStore>();
         await store.InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISessionExecutionStore>().InitializeAsync();
+        await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISessionInterruptionStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISessionWorkspaceStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IProviderSwitchStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISessionMessageStore>().InitializeAsync();

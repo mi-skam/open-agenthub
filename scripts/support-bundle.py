@@ -50,6 +50,7 @@ SCHEMA_NAMES = frozenset((
     'PostgresSecretRequestStore',
     'PostgresSessionExecutionStore',
     'PostgresSessionFileRegistry',
+    'PostgresSessionInterruptionStore',
     'PostgresSessionMessageStore',
     'PostgresSessionOrderStore',
     'PostgresSessionStore',

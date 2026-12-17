@@ -24,4 +24,19 @@ describe('stopped session notice', () => {
     expect(wrapper.text()).toContain('Session could not start')
     expect(wrapper.find('button').exists()).toBe(false)
   })
+  it('announces a restart after an interruption while the new pod starts (#621)', () => {
+    const wrapper = mount(SessionStoppedNotice, { props: { session: { ...session, phase: 'Pending', canResume: false,
+      interruption: { state: 'restarting', attempts: 2 } } } })
+    expect(wrapper.text()).toContain('Restarting after an interruption')
+    expect(wrapper.find('[data-session-interruption]').text()).toContain('(attempt 2)')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+  it('says why a session was left paused after an interruption, with one-click resume', async () => {
+    const wrapper = mount(SessionStoppedNotice, { props: { session: { ...session,
+      interruption: { state: 'gaveUp', attempts: 5, reason: 'The session stopped because the platform lost its pod, and 5 automatic restarts did not bring it back.' } } } })
+    expect(wrapper.text()).toContain('Paused after an interruption')
+    expect(wrapper.find('[data-session-interruption]').text()).toContain('5 automatic restarts')
+    await wrapper.find('[data-stopped-resume]').trigger('click')
+    expect(wrapper.emitted('resume')).toEqual([['s1']])
+  })
 })

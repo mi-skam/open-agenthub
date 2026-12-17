@@ -1,0 +1,114 @@
+# Sessions after a platform outage
+
+A session that was running when its node, the kubelet or the whole cluster went down comes back by
+itself: the backend notices the lost pod and starts the session again from its saved state, the same
+way Resume does. If that does not work after a few attempts, the session is left **Paused**, not
+Failed, with the reason and the usual one-click Resume. This file records how a lost pod is told
+apart from a session that ended on its own, and the alternatives that were rejected (#621).
+
+## The problem
+
+Session pods run with `restartPolicy: Never` (`AgentPodSpecFactory`). After a node restart the pod
+is gone or reports its agent container as terminated, and every session list read that as a
+startup failure: the record was rewritten to `Failed` with "agent start: Error". Nothing brought the
+session back, and it looked as if the session itself had broken.
+
+## Telling a platform loss from the session's own end
+
+The signal is the session's own report, not the pod's exit code:
+
+- The session agent posts its end (`Succeeded` or `Failed`, a signal exit included since #535) to
+  `/internal/sessions/{id}/status` **before** its process exits.
+- A pause writes `Paused` to the record before the pod is deleted.
+- On SIGTERM the agent uploads its state and exits **without** posting an end.
+
+So a session whose record still says `Running` while its pod is missing, finished, failed or
+`Unknown` was ended neither by its agent nor by its owner. The platform took the pod. The one
+exception is an agent container that the OOM killer stopped. A new pod with the same memory limit
+would run into the same wall, so that case is recorded as the session's failure and not
+restarted. Its reason names the limit ("Ran out of memory (limit 2Gi)"). A pod the kubelet ended
+for the node's sake (`Evicted` under node pressure, `Terminated`/`NodeShutdown` on a node shutdown)
+is always a platform loss, even when its containers report OOMKilled. In that case the node ran
+out of memory, not the session.
+
+Rejected: **classifying by exit code or pod reason.** A graceful node shutdown sends SIGTERM, and the
+agent then exits 0, so the pod looks `Succeeded`. A hard reboot gives exit code 255 or `Unknown`. An
+agent's own failure can produce any code. No mapping from those values separates the two cases,
+while the agent's report does.
+
+Rejected: **`restartPolicy: OnFailure`/`Always`, or a Deployment per session.** The kubelet would
+also restart an agent that ended on its own, which is the restart loop the issue rules out. A
+container restart inside the same pod also does not survive the node: the pod is bound to the node
+that is gone.
+
+## The recovery pass
+
+`SessionInterruptionRecoveryService` runs 20 s after the backend starts, then every 30 s. After a
+whole-cluster restart, object storage and the API server's watch cache often come up after the
+backend, and a restart that finds no saved conversation gives up instead of retrying.
+
+1. It lists the candidates: sessions whose record says `Running` (not scheduled), plus those it is
+   already restarting. It lists the agent pods once, from the watch cache. A healthy running session
+   costs no lock and no further read.
+2. For each candidate whose pod is not healthy, it takes the **same per-session advisory lock**
+   that pause, resume, delete and runtime maintenance hold (`ISessionExpiryLock`, key space 1). If
+   another replica holds the lock, or the owner is pressing Resume at that moment, the session is
+   skipped. Under the lock the record and the pod are read again, the pod with a quorum read.
+3. Restart: the attempt is recorded **first**, so a backend that dies in the middle of a restart
+   still counts it. Then the dead pod is force-deleted (grace 0). A pod on a node that is gone
+   never confirms a graceful deletion, and its name stays taken. After that the session goes
+   through the ordinary resume path (`ResumeSessionCoreAsync`), which keeps every check Resume has:
+   the agent is still allowed, the usage limit, the provider generation's archive, and the
+   repository checkpoint. The idle countdown is not reset, because nobody asked for this start.
+4. Backoff is 30 s, doubling to at most 10 min, for up to 5 attempts
+   (`AgentHub:InterruptionRecovery:*`). A session counts as recovered once its agent has reported
+   `Running` again and kept running for 10 min. Resetting at the first `Running` would let a node
+   that keeps falling over restart the session forever.
+5. Giving up leaves the session `Paused` with a reason. This happens after the last attempt, at
+   once when the hub itself refuses the start (usage limit, agent no longer allowed, no saved
+   conversation), and for a session last heard from more than 72 h ago. That last case is a record
+   whose pod vanished long ago, for example removed by hand or lost with a rebuilt cluster, and it is
+   not brought back unasked days later. A pause, a resume or the agent's own end clears the
+   interruption.
+
+Rejected: **columns on `sessions`.** Every edit writes the session row back whole
+(`UpsertAsync`), and a recovery counter carried along in a stale copy would reset the backoff or
+bring back a finished interruption. The table `session_interruptions` is written only by the
+recovery, and it cascades on delete.
+
+Rejected: **restarting without a saved conversation.** The pod's entrypoint then starts fresh and
+later uploads that empty conversation over the old one. The pass checks for the archive and leaves
+the session paused if there is none.
+
+### What it leaves alone
+
+- **Scheduled sessions.** Their runs are Jobs created by a CronJob (`concurrencyPolicy: Forbid`, no
+  `startingDeadlineSeconds`). After an outage the CronJob controller starts **only the most recent
+  missed run, once**. There is no burst, and the run is not repeated. A run whose pod the outage
+  killed ends as a failed Job (`backoffLimit: 0`), and the next scheduled time runs normally.
+- **A held provider switch** (#529, `provider_switch_pending`). The replacement worker finishes it or
+  rolls it back.
+- **The running-session limit.** It is not checked again: a session in recovery was already counted.
+  Paused counts toward the limit just as Running does.
+
+## Known limits
+
+- If the session agent process itself crashes before it can post its end, that looks like a
+  platform loss. The retry limit bounds it.
+- If an agent ends while the backend cannot be reached, its end report is lost, and the agent is
+  restarted with its conversation. The retry limit bounds that as well.
+- The restart continues from the last state archive the pod uploaded before the outage (periodic
+  archives plus the transcript tail in Postgres). Anything after the last upload is not in it.
+
+## How it is proven
+
+`tests/OutageRecoveryProof` kills a whole k3s node in the `install-smoke` workflow (dispatch input
+`prove_outage_recovery`) and checks that the sessions come back. For that run only, the workflow
+sets `kernel.apparmor_restrict_unprivileged_unconfined=0` before k3s is installed. This is a proof
+setting, not a product requirement. The hosted runner's kernel stacks an unconfined label onto some
+container processes and not onto others, and AppArmor denies signals between the two labels. The
+bundled Postgres then loses its own latch wakeups and stayed in crash recovery for longer than the
+proof waits, so without the setting the proof measured the runner's database, not the recovery.
+Production nodes with the same kernel setting are tracked separately (#642). The proof kills the
+self-failing session's CLI from the node by exact pid, for the same reason: a signal from a process
+exec'd into the pod is denied.

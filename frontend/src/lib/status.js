@@ -35,10 +35,25 @@ export function sessionStatus(session) {
   if (!session) return 'Unknown'
   if (session.questionOpen) return QUESTION_OPEN
   if (session.questionPending) return 'Waiting'
+  // The hub is bringing it back after the platform lost its pod (#621); its phase meanwhile is
+  // whatever the dead or new pod says, which read as "Failed" or "Starting" for no reason of its own.
+  if (session.interruption?.state === 'restarting') return RESTARTING
   return { Succeeded: 'Done', Pending: 'Starting' }[session.phase] || session.phase || 'Unknown'
 }
 
 export const QUESTION_OPEN = 'Question open'
+export const RESTARTING = 'Restarting'
+
+/** One line about an interruption (#621) for the Workspace, or '' when there is none. */
+export function interruptionText(session) {
+  const interruption = session?.interruption
+  if (!interruption) return ''
+  if (interruption.state === 'restarting') {
+    return 'Restarting after an interruption: the platform lost this session\'s pod, and it is being started again from its saved state' +
+      (interruption.attempts > 1 ? ` (attempt ${interruption.attempts})` : '') + '.'
+  }
+  return interruption.reason || 'The platform lost this session\'s pod and it could not be restarted automatically.'
+}
 
 /** Whether the session waits for the person: an open question dialog or a pending reply. A
  *  viewer of a shared session cannot answer either, so it never waits on them; its row still
@@ -58,6 +73,7 @@ export function questionTooltip(session) {
 export const STATUS_STYLES = {
   Running:   { color: 'var(--running)', bg: 'color-mix(in srgb, var(--ok) 10%, transparent)' },
   Starting:  { color: 'var(--accent)', bg: 'color-mix(in srgb, var(--accent) 10%, transparent)' },
+  [RESTARTING]: { color: 'var(--warn)', bg: 'color-mix(in srgb, var(--warn) 12%, transparent)' },
   Waiting:   { color: 'var(--warn)', bg: 'color-mix(in srgb, var(--warn) 12%, transparent)' },
   [QUESTION_OPEN]: { color: 'var(--warn)', bg: 'color-mix(in srgb, var(--warn) 12%, transparent)' },
   Scheduled: { color: 'var(--sched)', bg: 'color-mix(in srgb, var(--sched) 10%, transparent)' },
