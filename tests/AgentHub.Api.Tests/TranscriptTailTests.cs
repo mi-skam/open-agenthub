@@ -102,6 +102,8 @@ public class TranscriptTailTests
     [InlineData("current")]
     [InlineData("frozen-overlapping")]
     [InlineData("frozen-apart")]
+    [InlineData("database-older-than-window")]
+    [InlineData("database-older-and-diverging")]
     [InlineData("database-only")]
     public async Task The_resume_file_is_streamed_with_the_same_join_as_before(string shape)
     {
@@ -112,6 +114,10 @@ public class TranscriptTailTests
             "current" => (whole, Lines(turns - 20, 20)),
             "frozen-overlapping" => (whole, Lines(turns - 5, 30)),
             "frozen-apart" => (whole, Lines(turns + 100, 3)),
+            // The database copy ends before the window starts: the join lies outside the window.
+            "database-older-than-window" => (whole, Lines(100, 3)),
+            // ...and continues differently from the object there: the rule cuts the object at the join.
+            "database-older-and-diverging" => (whole, Lines(100, 2) + Lines(5_000_000, 2)),
             _ => (null, Lines(0, 3)),
         };
         var store = new RangeStore();
@@ -124,6 +130,35 @@ public class TranscriptTailTests
 
         var expected = await TranscriptReader.ReadTranscriptAsync(_ => Task.FromResult(stored), _ => Task.FromResult<string?>(tail));
         Assert.Equal(expected, sent);
+        Assert.Equal(0, store.TextReads);
+    }
+
+    // The conversation shown is the newest window of the same joined text, never older turns
+    // after newer ones (a database copy older than the window was appended after it once).
+    [Theory]
+    [InlineData("current")]
+    [InlineData("frozen-overlapping")]
+    [InlineData("frozen-apart")]
+    [InlineData("database-older-than-window")]
+    [InlineData("database-older-and-diverging")]
+    public async Task The_conversation_shows_the_newest_part_of_the_same_join(string shape)
+    {
+        var turns = TranscriptTail.MaxBytes / Line(0).Length * 2;
+        var whole = Lines(0, turns);
+        var tail = shape switch
+        {
+            "current" => Lines(turns - 20, 20),
+            "frozen-overlapping" => Lines(turns - 5, 30),
+            "frozen-apart" => Lines(turns + 100, 3),
+            "database-older-than-window" => Lines(100, 3),
+            _ => Lines(100, 2) + Lines(5_000_000, 2),
+        };
+        var store = new RangeStore { [Key] = whole };
+        var entries = (await Service(store, new Sessions { Tail = tail }).GetConversationAsync("alice", "s"))!;
+
+        var joined = (await TranscriptReader.ReadTranscriptAsync(_ => Task.FromResult<string?>(whole), _ => Task.FromResult<string?>(tail)))!;
+        var expected = NativeTranscript.Parse(joined).TakeLast(entries.Count - 1).Select(e => e.Text);
+        Assert.Equal(expected, entries.Skip(1).Select(e => e.Text));
         Assert.Equal(0, store.TextReads);
     }
 
