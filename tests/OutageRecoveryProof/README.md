@@ -17,7 +17,8 @@ Two backend replicas run against one database. Then:
    the node. Backends and the database go down too. k3s starts again 200 s later.
 3. Checks:
    - Both sessions are `Running` again in a new pod, and the API never showed them `Failed`.
-   - A new owner turn reaches the model together with the turn from before the outage.
+   - A new owner turn, typed into the terminal as the Workspace does, reaches the model together
+     with the turn from before the outage.
    - The self-failing session stays `Failed`, without a pod or an interruption row.
    - Each restored session has exactly one recorded attempt, and one restart log line across both
      replicas.

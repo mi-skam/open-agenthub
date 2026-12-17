@@ -46,7 +46,12 @@ async function openTerminal(id) {
     } catch (error) { socket.terminate(); term.dispose(); throw error; }
     socket.send(JSON.stringify({ type: 'resize', cols: 120, rows: 36 }));
     const screen = () => { const lines = []; for (let y = 0; y < term.buffer.active.length; y++) lines.push(term.buffer.active.getLine(y)?.translateToString(true) ?? ''); return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(); };
-    return { screen, close() { socket.close(); term.dispose(); } };
+    const type = async text => {
+      socket.send(JSON.stringify({ type: 'input', data: text }));
+      await sleep(200);
+      socket.send(JSON.stringify({ type: 'input', data: '\r' }));
+    };
+    return { screen, type, close() { socket.close(); term.dispose(); } };
   }, 'connect terminal ' + id, 240);
 }
 const session = id => api('sessions/' + id);
@@ -165,10 +170,16 @@ try {
   }
 
   // The conversation continues: a new owner turn reaches the model together with the turn from
-  // before the outage, which only a resumed native conversation can contain.
+  // before the outage, which only a resumed native conversation can contain. The owner types it
+  // into the terminal, as the Workspace does. A plain inbox message is not the owner's path: a
+  // CLI without the fleet mod (Codex) holds it until a turn ends, and a resumed CLI reports no
+  // turn until someone types, so it would wait (run 49985575423).
   for (const item of survivors) {
     item.terminal = await openTerminal(item.id);
-    await until(async () => { await api('sessions/' + item.id + '/messages', 'POST', { body: item.after }); return true; }, item.name + ': send after recovery', 120);
+    await until(() => /Ask Codex|❯|>\s*$|›/m.test(item.terminal.screen()), item.name + ': prompt shown after recovery', 120)
+      .catch(() => log(item.name, 'no prompt recognised on screen; typing anyway'));
+    await sleep(2000);
+    await item.terminal.type(item.after);
     try {
       await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
     } catch (error) {
