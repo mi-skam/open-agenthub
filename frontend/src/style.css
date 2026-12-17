@@ -98,3 +98,14 @@ label { display: block; font-size: 12px; color: var(--muted-2); margin: 0 0 6px;
    hints and placeholders that way, so it is a lot of text. Dim text in the default colour gets a
    readable muted tone instead; dim text in an ANSI colour keeps xterm's rendering. */
 .xterm .xterm-rows span.xterm-dim:not([class*="xterm-fg-"]) { color: var(--term-dim) !important; }
+
+/* Both Workspace composers include controls supplied by nested components.
+   Keep the hit area independent of icon glyphs and the current input device. */
+.message-composer { --composer-target: 30px; }
+.message-composer :is(button, select[data-session-account]) {
+  min-width: var(--composer-target);
+  min-height: var(--composer-target);
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .message-composer { --composer-target: 44px; }
+}
