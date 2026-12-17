@@ -302,9 +302,9 @@ onBeforeUnmount(() => {
 .nav-item:hover { color: var(--text); background: none; }
 .nav-item.on { background: var(--panel-2); color: var(--strong); font-weight: 600; }
 .sessions-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 8px; cursor: pointer; }
-.sessions-head span:first-child { font-size: 10px; letter-spacing: 0.12em; color: #6B665E; font-weight: 700; }
+.sessions-head span:first-child { font-size: 10px; letter-spacing: 0.12em; color: var(--section-label); font-weight: 700; }
 .sessions-head:hover span:first-child, .sessions-head.on span:first-child { color: var(--text); }
-.wait-badge { font-family: var(--mono); font-size: 11px; background: #33302a; color: var(--warn); padding: 1px 7px; border-radius: 9px; }
+.wait-badge { font-family: var(--mono); font-size: 11px; background: var(--badge); color: var(--warn); padding: 1px 7px; border-radius: 9px; }
 .side-sessions { flex: 1; min-height: 0; overflow-y: auto; }
 .side-foot { padding: 10px 12px 2px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .side-foot a { color: var(--faint); text-decoration: none; }
@@ -317,12 +317,12 @@ onBeforeUnmount(() => {
 .spacer { flex: 1; }
 .icon-btn { width: 34px; height: 34px; border-radius: 10px; border: none; background: none; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; padding: 0; }
 .icon-btn:hover, .icon-btn.on { background: var(--panel-2); color: var(--text); }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: #3d3a33; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #d6d1c8; cursor: pointer; border: 2px solid var(--border); flex-shrink: 0; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--avatar); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--btn-text); cursor: pointer; border: 2px solid var(--border); flex-shrink: 0; }
 .avatar:hover { border-color: var(--accent); }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--border); }
-.banner.ok { color: var(--ok); background: rgba(95,214,139,0.08); }
-.banner.warn { color: var(--warn); background: rgba(245,197,90,0.08); }
-.banner.error { color: var(--danger); background: rgba(245,122,106,0.08); }
+.banner.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.banner.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.banner.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .content { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .page { display: flex; flex: 1; min-width: 0; }
 

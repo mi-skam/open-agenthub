@@ -114,14 +114,14 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .headline { font-size: 30px; font-weight: 700; margin: 0; }
 .subline { font-size: 14px; color: var(--muted-2); margin-top: 5px; }
 .grid { display: flex; gap: 14px; flex-wrap: wrap; }
-.needs-you { flex: 1.2; min-width: 340px; background: #1f1b12; border: 1px solid #4a3e1e; border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; }
+.needs-you { flex: 1.2; min-width: 340px; background: var(--warn-surface); border: 1px solid var(--warn-line); border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; }
 .needs-you.idle { background: var(--panel); border-color: var(--border-2); align-items: flex-start; }
 .ny-head { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--warn); font-size: 13px; }
 .ny-head.calm { color: var(--running); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .dot.calm { background: var(--running); }
 .idle-text { color: var(--muted); font-size: 13px; margin: 0; }
-.ny-card { background: #161511; border: 1px solid var(--border-2); border-radius: 12px; padding: 12px 14px; }
+.ny-card { background: var(--input); border: 1px solid var(--border-2); border-radius: 12px; padding: 12px 14px; }
 .ny-title { font-weight: 600; }
 .ny-sub { font-size: 13px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
 .ny-sub code { font-family: var(--mono); font-size: 12px; }
@@ -141,7 +141,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .more:hover { color: var(--accent); background: none; }
 .spend-row { margin-bottom: 8px; }
 .spend-line { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-.spend-title { color: #d6d1c8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.spend-title { color: var(--btn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spend-cost { font-family: var(--mono); color: var(--muted); flex-shrink: 0; margin-left: 10px; }
 .spend-bar { height: 4px; background: var(--border); border-radius: 2px; }
 .spend-fill { height: 4px; background: var(--accent); border-radius: 2px; }

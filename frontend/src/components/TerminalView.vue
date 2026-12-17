@@ -928,7 +928,7 @@ function interruptWorkspaceAgent() {
   </div>
 </template>
 <style scoped>
-.term-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0e0d0b; container-type: inline-size; container-name: session-view; }
+.term-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); container-type: inline-size; container-name: session-view; }
 /* One row at every width (#551): the controls that do not fit go into the "⋯" menu, not onto a
    second line, so the conversation below keeps a fixed top edge. The container query (at the
    end of the sheet) sizes the controls by the view's own width, which the sidebar changes
@@ -972,21 +972,21 @@ function interruptWorkspaceAgent() {
 .tabs button:hover { color: var(--text); background: none; }
 .tabs button.on { background: var(--border-2); color: var(--strong); }
 .bar-btn { font-size: 12px; padding: 5px 12px; border-radius: 9px; white-space: nowrap; }
-.acct-note { color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; }
+.acct-note { color: var(--accent-2); background: var(--info-surface); border-bottom: 1px solid var(--info-line); }
 .readonly { font-size: 12px; }
 .status { color: var(--muted-3); font: 11px var(--mono); }
-.share-pop { position: absolute; top: 100%; right: 16px; margin-top: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px rgba(0,0,0,0.5); z-index: 50; }
+.share-pop { position: absolute; top: 100%; right: 16px; margin-top: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); z-index: 50; }
 .share-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 0; font-family: var(--display); font-weight: 700; color: var(--strong); }
-.asking { display: flex; align-items: center; gap: 8px; padding: 10px 20px; font-weight: 700; color: var(--warn); font-size: 12px; background: #1f1b12; border-bottom: 1px solid #4a3e1e; }
+.asking { display: flex; align-items: center; gap: 8px; padding: 10px 20px; font-weight: 700; color: var(--warn); font-size: 12px; background: var(--warn-surface); border-bottom: 1px solid var(--warn-line); }
 .ask-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
-.perm { display: flex; align-items: center; gap: 10px; padding: 10px 20px; font-size: 12px; color: var(--warn); background: #1f1b12; border-bottom: 1px solid #4a3e1e; flex-wrap: wrap; }
+.perm { display: flex; align-items: center; gap: 10px; padding: 10px 20px; font-size: 12px; color: var(--warn); background: var(--warn-surface); border-bottom: 1px solid var(--warn-line); flex-wrap: wrap; }
 .perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .perm-summary { color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .perm-actions { display: flex; gap: 8px; }
-.perm-actions .danger { color: #e5484d; }
+.perm-actions .danger { color: var(--danger-strong); }
 /* Pending approvals next to the composer (#579): one row each, the summary cut to a line until
    opened, the warning colour and a left rule so the row reads as "your move" at a glance. */
-.approvals { flex: none; display: flex; flex-direction: column; max-height: 40%; overflow-y: auto; border-top: 1px solid #4a3e1e; }
+.approvals { flex: none; display: flex; flex-direction: column; max-height: 40%; overflow-y: auto; border-top: 1px solid var(--warn-line); }
 .perm.approval { padding: 6px 16px; gap: 8px; flex-wrap: nowrap; border-left: 3px solid var(--warn); }
 .perm.approval .perm-text { flex-direction: row; align-items: baseline; gap: 8px; }
 .perm.approval strong { flex: none; white-space: nowrap; }
@@ -1000,9 +1000,9 @@ function interruptWorkspaceAgent() {
 .allow-all-confirm .perm-summary.root { color: var(--warn); }
 .confirm-actions { display: flex; gap: 8px; }
 .confirm-actions .danger { color: var(--warn); border-color: var(--warn); }
-.agent-msg { color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; }
+.agent-msg { color: var(--accent-2); background: var(--info-surface); border-bottom: 1px solid var(--info-line); }
 .msg-dot { background: var(--accent-2); }
-.agent-msg.priority { color: var(--accent); background: #0f1d2e; border-left: 3px solid var(--accent); border-bottom-color: var(--accent); }
+.agent-msg.priority { color: var(--accent); background: var(--info-surface-2); border-left: 3px solid var(--accent); border-bottom-color: var(--accent); }
 .agent-msg.priority .msg-dot { background: var(--accent); }
 .msg-delivery { font-weight: 400; color: var(--muted-3); }
 .send-card { color: var(--text); background: var(--panel); border-bottom: 1px solid var(--border-2); align-items: flex-start; }
@@ -1020,7 +1020,7 @@ function interruptWorkspaceAgent() {
 .messages-head .ghost { margin-left: auto; }
 .messages-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; padding: 12px 20px 14px; }
 .msg-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px 10px 14px; background: var(--panel); border: 1px solid var(--border-2); border-left: 3px solid var(--accent-2); border-radius: 12px; font-size: 12px; }
-.msg-tile.priority { border-left-color: var(--accent); background: #0f1d2e; }
+.msg-tile.priority { border-left-color: var(--accent); background: var(--info-surface-2); }
 .msg-tile.interrupt { border-left-color: var(--warn); }
 .msg-tile-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .msg-kind { font: 700 10px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-2); white-space: nowrap; }

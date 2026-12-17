@@ -230,49 +230,49 @@ async function download(file) {
 </template>
 
 <style scoped>
-.files-pane { display: grid; grid-template-columns: minmax(150px, 31%) minmax(0, 1fr); height: 100%; min-height: 0; color: #dce5f1; background: #0c1118; }
+.files-pane { display: grid; grid-template-columns: minmax(150px, 31%) minmax(0, 1fr); height: 100%; min-height: 0; color: var(--pane-text); background: var(--pane-bg); }
 .files-pane.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .file-input { display: none; }
-.upload-btn { margin-left: auto; padding: 3px 10px; border: 1px solid #29303a; border-radius: 7px; background: none; color: #dce5f1; font-size: 11px; }
+.upload-btn { margin-left: auto; padding: 3px 10px; border: 1px solid var(--pane-line); border-radius: 7px; background: none; color: var(--pane-text); font-size: 11px; }
 .upload-btn:hover { border-color: var(--accent); color: var(--accent); }
-.uploads { padding: 8px 10px; border-bottom: 1px solid #29303a; }
-.clear-done { margin-top: 6px; padding: 2px 8px; border: none; background: none; color: #8b94a3; font-size: 11px; }
+.uploads { padding: 8px 10px; border-bottom: 1px solid var(--pane-line); }
+.clear-done { margin-top: 6px; padding: 2px 8px; border: none; background: none; color: var(--pane-muted); font-size: 11px; }
 .clear-done:hover { color: var(--accent); }
-.file-rail { min-width: 0; overflow-y: auto; border-right: 1px solid #29303a; background: #121821; }
-.file-rail > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 10px; border-bottom: 1px solid #29303a; background: #171c24; font: 10px var(--mono); text-transform: uppercase; }
-.file-rail > header span { color: #738094; }
-.file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid #202936; color: #aeb8c8; }
-.file-row:hover { background: #18212d; }
+.file-rail { min-width: 0; overflow-y: auto; border-right: 1px solid var(--pane-line); background: var(--pane-rail); }
+.file-rail > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 10px; border-bottom: 1px solid var(--pane-line); background: var(--pane-bar); font: 10px var(--mono); text-transform: uppercase; }
+.file-rail > header span { color: var(--pane-dim); }
+.file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--pane-row-line); color: var(--pane-text-2); }
+.file-row:hover { background: var(--pane-hover); }
 .file-select { min-width: 0; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 9px; border: 0; border-radius: 0; color: inherit; background: transparent; text-align: left; }
-.file-download { margin-right: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: #8e9bad; background: transparent; font-size: 12px; }
+.file-download { margin-right: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: var(--pane-muted); background: transparent; font-size: 12px; }
 .file-download:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .file-download:disabled { opacity: .45; }
 .row-actions { display: flex; align-items: center; }
-.file-delete { margin-right: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: #8e9bad; background: transparent; font-size: 12px; }
+.file-delete { margin-right: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: var(--pane-muted); background: transparent; font-size: 12px; }
 .file-delete:hover:not(:disabled), .file-delete[aria-expanded="true"] { border-color: var(--danger); color: var(--danger); }
 .file-delete:disabled { opacity: .45; }
-.delete-confirm { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; margin: 0 8px 8px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 7px; background: #1a1418; font-size: 11px; line-height: 1.45; }
-.delete-confirm p { margin: 0; color: #aeb8c8; }
-.delete-confirm strong { color: white; overflow-wrap: anywhere; }
+.delete-confirm { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; margin: 0 8px 8px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 7px; background: var(--danger-surface); font-size: 11px; line-height: 1.45; }
+.delete-confirm p { margin: 0; color: var(--pane-text-2); }
+.delete-confirm strong { color: var(--pane-strong); overflow-wrap: anywhere; }
 .delete-error { color: var(--danger) !important; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .confirm-actions button { padding: 3px 10px; border-radius: 6px; font-size: 11px; }
-.confirm-actions .ghost { border: 1px solid #29303a; color: #dce5f1; background: none; }
-.confirm-actions .danger { border: 1px solid var(--danger); color: white; background: var(--danger); }
+.confirm-actions .ghost { border: 1px solid var(--pane-line); color: var(--pane-text); background: none; }
+.confirm-actions .danger { border: 1px solid var(--danger); color: var(--on-danger); background: var(--danger); }
 .confirm-actions .danger:disabled { opacity: .6; }
-.file-row.active { color: white; background: #1c2938; box-shadow: inset 2px 0 var(--accent); }
-.file-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #354255; border-radius: 6px; color: var(--accent); font: 700 8px var(--mono); }
+.file-row.active { color: var(--pane-strong); background: var(--pane-selected); box-shadow: inset 2px 0 var(--accent); }
+.file-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--pane-line-2); border-radius: 6px; color: var(--accent); font: 700 8px var(--mono); }
 .file-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .file-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-.file-name small { color: #738094; font: 9px var(--mono); }
-.empty { padding: 18px 12px; color: #738094; font-size: 11px; line-height: 1.5; }
+.file-name small { color: var(--pane-dim); font: 9px var(--mono); }
+.empty { padding: 18px 12px; color: var(--pane-dim); font-size: 11px; line-height: 1.5; }
 .file-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: 34px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
-.file-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; border-bottom: 1px solid #29303a; background: #171c24; color: #aeb8c8; font: 10px var(--mono); }
+.file-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--pane-line); background: var(--pane-bar); color: var(--pane-text-2); font: 10px var(--mono); }
 .toolbar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .download-error { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .toolbar-actions { flex: none; display: flex; align-items: center; gap: 5px; }
-.file-toolbar button { padding: 3px 7px; border: 0; color: #8e9bad; background: transparent; font-size: 10px; }
-.file-toolbar button:hover { color: white; background: #252e3a; }
+.file-toolbar button { padding: 3px 7px; border: 0; color: var(--pane-muted); background: transparent; font-size: 10px; }
+.file-toolbar button:hover { color: var(--pane-strong); background: var(--pane-active); }
 @media (max-width: 520px) { .files-pane { grid-template-columns: 110px minmax(0, 1fr); } .file-icon { display: none; } .file-select { grid-template-columns: 1fr; } }
 /* The same compact rail when the companion column, not the window, is narrow: at a 25 % split the
    150 px rail otherwise leaves the preview about 100 px. */

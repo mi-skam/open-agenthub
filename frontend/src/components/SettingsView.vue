@@ -163,7 +163,7 @@ async function deleteAccount() {
 .settings-page { flex: 1; display: flex; min-width: 0; min-height: 0; background: var(--bg); }
 .subnav { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 24px 12px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .head { font-family: var(--display); font-size: 20px; font-weight: 700; padding: 0 10px 14px; color: var(--strong); }
-.section { padding: 4px 10px 6px; font-size: 10px; letter-spacing: 0.12em; color: #6B665E; font-weight: 700; }
+.section { padding: 4px 10px 6px; font-size: 10px; letter-spacing: 0.12em; color: var(--section-label); font-weight: 700; }
 .section.admin { padding-top: 16px; }
 .tab { padding: 7px 10px; border-radius: 9px; font-size: 13px; border: none; background: none; color: var(--muted); font-weight: 400; text-align: left; }
 .tab:hover { color: var(--text); background: none; }
@@ -175,7 +175,7 @@ async function deleteAccount() {
 .prow { display: flex; align-items: center; gap: 14px; }
 .prow.border { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
 .grow { flex: 1; }
-.avatar { width: 44px; height: 44px; border-radius: 50%; background: #3d3a33; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #d6d1c8; flex-shrink: 0; }
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--avatar); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: var(--btn-text); flex-shrink: 0; }
 .pname { font-weight: 700; color: var(--strong); }
 .pmeta { font-size: 13px; color: var(--muted-2); margin-top: 2px; }
 .plabel { font-size: 12px; color: var(--muted-2); margin-bottom: 4px; }

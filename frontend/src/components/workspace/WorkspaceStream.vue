@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
 .composer .attach { width: 42px; height: 42px; padding: 0; color: var(--muted); border-color: var(--border-2); font-size: 20px; }
 .composer .attach:hover { color: var(--accent); }
 .file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
-.composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 9px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 14px; margin: 8px 0 12px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
+.composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 9px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 14px; margin: 8px 0 12px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer:focus-within { border-color: var(--accent); }
 .composer-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .composer textarea { min-width: 0; min-height: 72px; max-height: 180px; resize: vertical; font: 14px/1.6 var(--ui); flex: 1 1 100%; order: -1; border: 0; padding: 0; background: transparent; box-shadow: none; }

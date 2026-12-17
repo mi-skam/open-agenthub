@@ -132,7 +132,7 @@ onUnmounted(() => { ++generation; clearTimeout(timer) })
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: rgba(10,9,8,.7); }
+.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: var(--overlay); }
 .modal { width: 560px; max-width: 100%; padding: 22px; border: 1px solid var(--border-2); border-radius: var(--radius-lg); background: var(--panel); }
 h3 { margin: 0 0 6px; font-size: 18px; }
 .note, .sub { margin: 0 0 10px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
@@ -141,7 +141,7 @@ section.bordered { border-top: 1px solid var(--border); margin-top: 14px; paddin
 .add-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 10px; }
 .fit { width: auto; }
 .person { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 13px; }
-.avatar { width: 26px; height: 26px; border-radius: 50%; background: #3d3a33; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: #d6d1c8; font-weight: 700; flex-shrink: 0; }
+.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--avatar); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--btn-text); font-weight: 700; flex-shrink: 0; }
 .pname { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .pname small { color: var(--faint); font-weight: 400; }
 .err { color: var(--danger); font: 12px var(--mono); }

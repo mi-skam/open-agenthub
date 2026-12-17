@@ -115,7 +115,7 @@ h4 { margin: 0; font-family: var(--display); color: var(--strong); }
 pre { width: 100%; margin: 0; padding: 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; font: 12px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--border-2); border-radius: 8px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hint { margin: 0; font-size: 12px; color: var(--muted-3); }
-.warn { color: var(--warn, #d9a441); }
+.warn { color: var(--warn, var(--warn-text)); }
 .check { display: flex; gap: 6px; align-items: center; }
-[role="alert"] { margin: 0; color: var(--danger, #e5534b); }
+[role="alert"] { margin: 0; color: var(--danger, var(--danger-strong)); }
 </style>

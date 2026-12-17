@@ -251,18 +251,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.browser-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: #111721; }
-.browser-strip { height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; color: #aeb8c8; background: #171c24; border-bottom: 1px solid #29303a; font: 10px var(--mono); letter-spacing: .035em; }
-.browser-mark { display: inline-flex; align-items: center; gap: 7px; color: #eef5ff; font-weight: 700; text-transform: uppercase; }
-.browser-mark i { width: 7px; height: 7px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 3px rgba(90,169,245,.12); }
+.browser-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--pane-bar-2); }
+.browser-strip { height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; color: var(--pane-text-2); background: var(--pane-bar); border-bottom: 1px solid var(--pane-line); font: 10px var(--mono); letter-spacing: .035em; }
+.browser-mark { display: inline-flex; align-items: center; gap: 7px; color: var(--pane-strong); font-weight: 700; text-transform: uppercase; }
+.browser-mark i { width: 7px; height: 7px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
 .browser-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-state.is-notice { color: var(--warn); }
-.browser-canvas { flex: 1; min-height: 0; overflow: hidden; background: #0b0f15; }
+.browser-canvas { flex: 1; min-height: 0; overflow: hidden; background: var(--pane-canvas); }
 .browser-canvas :deep(canvas) { outline: none; }
-.browser-overlay { position: absolute; inset: 34px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: #dce5f1; background: radial-gradient(circle at 50% 42%, rgba(90,169,245,.09), transparent 34%), #10151c; }
+.browser-overlay { position: absolute; inset: 34px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--pane-text); background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 34%), var(--pane-canvas); }
 .browser-overlay strong { font: 600 13px var(--ui); }
-.browser-overlay small { max-width: 330px; color: #7f8a9a; font: 11px/1.55 var(--ui); }
-.orbit { width: 23px; height: 23px; border: 1px solid #3b4655; border-top-color: var(--accent); border-radius: 50%; animation: orbit .9s linear infinite; }
+.browser-overlay small { max-width: 330px; color: var(--pane-muted); font: 11px/1.55 var(--ui); }
+.orbit { width: 23px; height: 23px; border: 1px solid var(--pane-line-2); border-top-color: var(--accent); border-radius: 50%; animation: orbit .9s linear infinite; }
 .is-failed .orbit { border-radius: 6px; border-color: var(--danger); animation: none; transform: rotate(45deg); }
 @keyframes orbit { to { transform: rotate(360deg); } }
 </style>

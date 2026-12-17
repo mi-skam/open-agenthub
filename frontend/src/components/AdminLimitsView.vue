@@ -294,11 +294,11 @@ input.grow { max-width: none; }
 .sm { font-size: 12px; padding: 6px 13px; border-radius: 9px; }
 .danger-text { color: var(--danger); }
 .pill { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 8px; border-radius: 8px; }
-.pill.user { color: var(--accent); background: rgba(90, 169, 245, 0.12); }
-.pill.group { color: var(--sched); background: rgba(201, 184, 249, 0.12); }
+.pill.user { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pill.group { color: var(--sched); background: color-mix(in srgb, var(--sched) 12%, transparent); }
 .members { font-size: 12px; color: var(--muted-3); }
-.pill.agenthub { color: var(--accent); background: rgba(90, 169, 245, 0.12); }
-.pill.idp { color: var(--muted-2); background: rgba(160, 160, 160, 0.12); }
+.pill.agenthub { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pill.idp { color: var(--muted-2); background: color-mix(in srgb, var(--muted) 12%, transparent); }
 .members-panel { margin: 0 0 4px 12px; padding: 10px 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .small { font-size: 11px; }
 .intro { margin: 0; font-size: 12px; }

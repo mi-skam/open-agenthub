@@ -93,7 +93,7 @@ const roleText = (r) => r || 'cleared'
 .card-head h4 { margin: 0; font-size: 15px; }
 .badge { font-size: 11px; font-family: var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
 .badge.ok { color: var(--ok); border-color: var(--ok); }
-.badge.warn { color: #d9a13c; border-color: #d9a13c; }
+.badge.warn { color: var(--warn-text); border-color: var(--warn-text); }
 .note { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0 0 10px; }
 .rows { display: flex; flex-direction: column; gap: 8px; }
 .rrow { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }

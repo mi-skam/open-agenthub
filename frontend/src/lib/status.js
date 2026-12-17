@@ -56,18 +56,18 @@ export function questionTooltip(session) {
 
 /** Badge foreground/background per display status. */
 export const STATUS_STYLES = {
-  Running:   { color: 'var(--running)', bg: 'rgba(95,214,139,0.1)' },
-  Starting:  { color: 'var(--accent)', bg: 'rgba(90,169,245,0.1)' },
-  Waiting:   { color: 'var(--warn)', bg: 'rgba(245,197,90,0.12)' },
-  [QUESTION_OPEN]: { color: 'var(--warn)', bg: 'rgba(245,197,90,0.12)' },
-  Scheduled: { color: 'var(--sched)', bg: 'rgba(167,139,250,0.1)' },
-  Paused:    { color: 'var(--paused)', bg: 'rgba(163,158,150,0.1)' },
-  Done:      { color: 'var(--accent)', bg: 'rgba(90,169,245,0.1)' },
-  Failed:    { color: 'var(--danger)', bg: 'rgba(245,122,106,0.1)' }
+  Running:   { color: 'var(--running)', bg: 'color-mix(in srgb, var(--ok) 10%, transparent)' },
+  Starting:  { color: 'var(--accent)', bg: 'color-mix(in srgb, var(--accent) 10%, transparent)' },
+  Waiting:   { color: 'var(--warn)', bg: 'color-mix(in srgb, var(--warn) 12%, transparent)' },
+  [QUESTION_OPEN]: { color: 'var(--warn)', bg: 'color-mix(in srgb, var(--warn) 12%, transparent)' },
+  Scheduled: { color: 'var(--sched)', bg: 'color-mix(in srgb, var(--sched) 10%, transparent)' },
+  Paused:    { color: 'var(--paused)', bg: 'color-mix(in srgb, var(--muted) 10%, transparent)' },
+  Done:      { color: 'var(--accent)', bg: 'color-mix(in srgb, var(--accent) 10%, transparent)' },
+  Failed:    { color: 'var(--danger)', bg: 'color-mix(in srgb, var(--danger) 10%, transparent)' }
 }
 
 export function statusStyle(session) {
-  return STATUS_STYLES[sessionStatus(session)] || { color: 'var(--muted)', bg: 'rgba(163,158,150,0.1)' }
+  return STATUS_STYLES[sessionStatus(session)] || { color: 'var(--muted)', bg: 'color-mix(in srgb, var(--muted) 10%, transparent)' }
 }
 
 /** Ended or scheduled sessions replace input with their saved-state notice. */

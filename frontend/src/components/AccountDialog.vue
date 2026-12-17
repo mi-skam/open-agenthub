@@ -73,7 +73,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; background: rgba(5,7,10,.7); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50; }
+.overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50; }
 .modal { width: 480px; max-width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
 .modal h3 { margin: 0 0 6px; }
 .note { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0 0 16px; }
