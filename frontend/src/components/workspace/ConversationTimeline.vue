@@ -170,6 +170,6 @@ watch([() => props.items, () => props.pending, () => props.decided, query], asyn
 .starting-mark { display: block; width: 28px; height: 28px; box-sizing: border-box; margin: 24px auto 16px; border: 3px solid var(--border-2); border-top-color: var(--accent); border-radius: 50%; animation: starting-turn 1s linear infinite; }
 @keyframes starting-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .starting-mark { animation: none; border-color: var(--accent); } }
-.jump-latest { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); border-radius: 20px; padding: 7px 14px; font-size: 12px; box-shadow: 0 4px 16px #0003; }
+.jump-latest { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); border-radius: 20px; padding: 7px 14px; font-size: 12px; box-shadow: 0 4px 16px var(--shadow-md); }
 @media(max-width: 640px) { .timeline { padding-inline: 16px; } .conversation-toolbar { padding-inline: 12px; } }
 </style>

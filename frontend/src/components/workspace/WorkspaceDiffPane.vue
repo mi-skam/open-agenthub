@@ -56,11 +56,11 @@ function lineClass(line) {
   </section>
 </template>
 <style scoped>
-.diff-pane { height: 100%; overflow: auto; color: var(--text, #d6dde7); background: var(--bg, #111721); font-size: 12px; }
-.diff-toolbar { position: sticky; top: 0; padding: 10px; background: var(--panel, #171c24); display: flex; flex-wrap: wrap; gap: 8px; }
-select { max-width: 100%; color: inherit; background: var(--panel, #171c24); }
+.diff-pane { height: 100%; overflow: auto; color: var(--text); background: var(--bg); font-size: 12px; }
+.diff-toolbar { position: sticky; top: 0; padding: 10px; background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px; }
+select { max-width: 100%; color: inherit; background: var(--panel); }
 p, h3 { margin: 10px; overflow-wrap: anywhere; } small { font-weight: normal; color: var(--muted-3); }
-summary { padding: 8px; cursor: pointer; overflow-wrap: anywhere; border-top: 1px solid var(--border, #29303a); }
-pre { overflow-x: auto; margin: 0; padding: 8px; font: 11px/1.5 var(--mono, monospace); tab-size: 4; }
-.addition { color: #9be9ad; background: #173725; } .deletion { color: #ffb1b1; background: #412328; } .hunk { color: #98c9ff; } .metadata { color: #b8c2cf; }
+summary { padding: 8px; cursor: pointer; overflow-wrap: anywhere; border-top: 1px solid var(--border); }
+pre { overflow-x: auto; margin: 0; padding: 8px; font: 11px/1.5 var(--mono); tab-size: 4; }
+.addition { color: var(--diff-add-fg); background: var(--diff-add-bg); } .deletion { color: var(--diff-del-fg); background: var(--diff-del-bg); } .hunk { color: var(--diff-hunk); } .metadata { color: var(--diff-meta); }
 </style>

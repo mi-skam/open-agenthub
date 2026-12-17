@@ -1,9 +1,16 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import { initAuth } from './api.js'
+import { applyTheme, watchSystemTheme } from './lib/theme.js'
 import '@xterm/xterm/css/xterm.css'
 import './fonts.js'
+import './theme.css'
 import './style.css'
+
+// Again here, besides public/theme-boot.js: a page whose boot script did not run (blocked, or an
+// old cached index.html) still ends up in the chosen theme, only a moment later.
+applyTheme()
+watchSystemTheme()
 
 // Initialize OIDC first (runtime config + possible callback), then mount the app.
 initAuth().then(async () => {

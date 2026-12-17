@@ -181,33 +181,33 @@ onBeforeUnmount(() => { generation += 1; releaseUrl() })
 </template>
 
 <style scoped>
-.preview { height: 100%; min-width: 0; min-height: 0; display: flex; overflow: auto; background: #0c1118; container-type: inline-size; }
+.preview { height: 100%; min-width: 0; min-height: 0; display: flex; overflow: auto; background: var(--pane-bg); container-type: inline-size; }
 .preview > img { max-width: 100%; max-height: 100%; margin: auto; padding: 24px; object-fit: contain; }
-.preview > video { max-width: 100%; max-height: 100%; margin: auto; padding: 24px; background: #000; }
-.preview > iframe { width: 100%; height: 100%; border: 0; background: white; }
-.preview-state { margin: auto; display: flex; max-width: 420px; flex-direction: column; align-items: center; gap: 8px; padding: 28px; color: #8692a2; text-align: center; font-size: 12px; }
-.preview-state strong { color: #dce5f1; font-size: 13px; }
-.preview-state a { margin-top: 6px; padding: 8px 12px; border: 1px solid #354255; border-radius: 8px; color: var(--accent); text-decoration: none; }
+.preview > video { max-width: 100%; max-height: 100%; margin: auto; padding: 24px; background: var(--media-bg); }
+.preview > iframe { width: 100%; height: 100%; border: 0; background: var(--doc-bg); }
+.preview-state { margin: auto; display: flex; max-width: 420px; flex-direction: column; align-items: center; gap: 8px; padding: 28px; color: var(--pane-muted); text-align: center; font-size: 12px; }
+.preview-state strong { color: var(--pane-text); font-size: 13px; }
+.preview-state a { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--pane-line-2); border-radius: 8px; color: var(--accent); text-decoration: none; }
 .preview-state.error { color: var(--danger); }
 /* min-width: 0 lets the document narrow below a table's min-content, so the table's own
    .md-table wrapper scrolls instead of the whole preview. */
-.document { min-width: 0; width: 100%; max-width: 860px; margin: 0 auto; padding: 30px 36px 60px; color: #d6deea; }
+.document { min-width: 0; width: 100%; max-width: 860px; margin: 0 auto; padding: 30px 36px 60px; color: var(--pane-text); }
 /* 36 px a side is most of a preview in a narrow companion column. */
 @container (max-width: 420px) { .document { padding: 18px 14px 40px; } }
 .document pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12.5px/1.65 var(--mono); }
 .md :deep(p), .md :deep(ul), .md :deep(ol) { margin: 0 0 10px; }
-.md :deep(h3), .md :deep(h4), .md :deep(h5) { margin: 20px 0 10px; color: #f2f6fb; }
+.md :deep(h3), .md :deep(h4), .md :deep(h5) { margin: 20px 0 10px; color: var(--pane-strong); }
 .md :deep(code) { font-family: var(--mono); }
-.md :deep(pre) { padding: 12px; overflow: auto; border: 1px solid #293544; border-radius: 8px; background: #111923; }
+.md :deep(pre) { padding: 12px; overflow: auto; border: 1px solid var(--pane-line); border-radius: 8px; background: var(--pane-code); }
 .md :deep(.md-table) { overflow-x: auto; margin: 0 0 10px; }
 .md :deep(table) { border-collapse: collapse; font-size: 13px; }
-.md :deep(th), .md :deep(td) { border: 1px solid #293544; padding: 6px 12px; text-align: left; vertical-align: top; }
-.md :deep(th) { background: #111923; color: #f2f6fb; font-weight: 600; }
-.md :deep(blockquote) { margin: 0 0 10px; padding: 2px 14px; border-left: 3px solid #354255; color: #8692a2; }
-.md :deep(hr) { border: none; border-top: 1px solid #293544; margin: 16px 0; }
+.md :deep(th), .md :deep(td) { border: 1px solid var(--pane-line); padding: 6px 12px; text-align: left; vertical-align: top; }
+.md :deep(th) { background: var(--pane-code); color: var(--pane-strong); font-weight: 600; }
+.md :deep(blockquote) { margin: 0 0 10px; padding: 2px 14px; border-left: 3px solid var(--pane-line-2); color: var(--pane-muted); }
+.md :deep(hr) { border: none; border-top: 1px solid var(--pane-line); margin: 16px 0; }
 .md :deep(li.task) { list-style: none; margin-left: -18px; }
 .md :deep(li.task input) { margin-right: 6px; vertical-align: -1px; accent-color: var(--accent); }
-.md :deep(.md-mermaid-svg) { border: 1px solid #293544; border-radius: 8px; background: #111923; padding: 14px; margin: 0 0 10px; overflow-x: auto; display: flex; justify-content: center; }
+.md :deep(.md-mermaid-svg) { border: 1px solid var(--pane-line); border-radius: 8px; background: var(--pane-code); padding: 14px; margin: 0 0 10px; overflow-x: auto; display: flex; justify-content: center; }
 .md :deep(.md-mermaid-svg svg) { max-width: 100%; height: auto; }
 .truncated { margin-top: 18px; color: var(--warn); font-size: 11px; }
 </style>

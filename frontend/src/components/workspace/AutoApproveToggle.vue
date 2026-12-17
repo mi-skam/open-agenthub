@@ -61,9 +61,9 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
 <style scoped>
 .auto-approve { position: relative; display: inline-flex; flex: none; }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid var(--border-2); border-radius: 8px; background: none; color: var(--muted-3); font-size: 11px; white-space: nowrap; }
-.on .badge { border-color: var(--warn); background: #2a2210; color: var(--warn); font-weight: 700; }
+.on .badge { border-color: var(--warn); background: var(--warn-fill); color: var(--warn); font-weight: 700; }
 .mark { font-size: 11px; line-height: 1; }
-.confirm { position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 0; width: min(340px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--warn); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px #0006; font-size: 12px; color: var(--text); }
+.confirm { position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 0; width: min(340px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--warn); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px var(--shadow-lg); font-size: 12px; color: var(--text); }
 .confirm.down { bottom: auto; top: calc(100% + 6px); left: auto; right: 0; }
 .confirm p { margin: 6px 0 10px; line-height: 1.5; color: var(--muted); }
 .confirm p.root { color: var(--warn); }

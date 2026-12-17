@@ -2,6 +2,7 @@
 import { config } from '../auth.js'
 import { ref } from 'vue'
 import { preferredUi, savePreferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
+import { saveThemePreference, themePreference, THEME_OPTIONS } from '../lib/theme.js'
 
 const selected = ref(preferredUi())
 const saved = ref(false)
@@ -12,11 +13,28 @@ function save() {
   try { savePreferredUi(selected.value); saved.value = true }
   catch { error.value = 'Could not save the preference. Allow browser storage and try again.' }
 }
+
+// The theme applies the moment it is picked, without a Save step: the page itself is the preview.
+const theme = ref(themePreference())
+const themeError = ref('')
+function chooseTheme() {
+  themeError.value = ''
+  try { saveThemePreference(theme.value) }
+  catch { themeError.value = 'The theme is shown now but could not be saved. Allow browser storage to keep it.' }
+}
 </script>
 <template>
   <div class="interface-settings">
     <h3>Interface</h3>
-    <p>Choose the default view for your sessions and the New session dialog. Saved in this browser.</p>
+    <p>Choose the theme and the default view for your sessions and the New session dialog. Saved in this browser.</p>
+    <fieldset class="appearance">
+      <legend>Theme</legend>
+      <label v-for="option in THEME_OPTIONS" :key="option.key">
+        <input v-model="theme" type="radio" name="theme" :value="option.key" @change="chooseTheme">
+        <span><strong>{{ option.label }}</strong><small v-if="option.hint">{{ option.hint }}</small></span>
+      </label>
+      <p v-if="themeError" role="alert">{{ themeError }}</p>
+    </fieldset>
     <form @submit.prevent="save">
       <fieldset>
         <legend>Preferred interface</legend>

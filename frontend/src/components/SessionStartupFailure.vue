@@ -31,8 +31,8 @@ onBeforeUnmount(() => clearTimeout(timer))
   </section>
 </template>
 <style scoped>
-.startup-failure { flex: none; margin: 12px 16px 0; border: 1px solid rgba(245,122,106,0.35); border-radius: var(--radius); background: rgba(245,122,106,0.06); }
-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 12px; border-bottom: 1px solid rgba(245,122,106,0.2); }
+.startup-failure { flex: none; margin: 12px 16px 0; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 6%, transparent); }
+header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--danger) 20%, transparent); }
 strong { color: var(--danger); font-size: 13px; }
 header button { margin-left: auto; font-size: 12px; }
 .copy-error { flex-basis: 100%; color: var(--danger); font-size: 11px; }

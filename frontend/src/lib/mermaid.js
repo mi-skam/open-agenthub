@@ -3,22 +3,32 @@
 // so chats without diagrams never pay for it. Invalid or still-streaming diagram
 // sources simply stay visible as code blocks — rendering is strictly best-effort.
 
+import { activeTheme } from './theme.js'
+
 let mermaidPromise = null
+let mermaidTheme = null
 let renderCounter = 0
 
 function loadMermaid() {
-  mermaidPromise ??= import('mermaid').then(({ default: mermaid }) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      // Strict security: mermaid sanitizes text and blocks script/click handlers —
-      // diagram sources are untrusted agent output.
-      securityLevel: 'strict',
-      theme: 'dark',
-      fontFamily: 'inherit'
-    })
-    return mermaid
-  })
+  mermaidPromise ??= import('mermaid').then(({ default: mermaid }) => mermaid)
   return mermaidPromise
+}
+
+// A diagram is drawn once into static SVG with literal colours, so the mermaid theme has to match
+// the page's when it renders (#609). Diagrams already on screen keep theirs until the view
+// re-renders them.
+function initializeFor(mermaid, pageTheme) {
+  const theme = pageTheme === 'light' ? 'default' : 'dark'
+  if (theme === mermaidTheme) return
+  mermaid.initialize({
+    startOnLoad: false,
+    // Strict security: mermaid sanitizes text and blocks script/click handlers —
+    // diagram sources are untrusted agent output.
+    securityLevel: 'strict',
+    theme,
+    fontFamily: 'inherit'
+  })
+  mermaidTheme = theme
 }
 
 /**
@@ -32,6 +42,7 @@ export async function renderMermaidBlocks(root) {
   if (!blocks?.length) return
   let mermaid
   try { mermaid = await loadMermaid() } catch { return } // offline/build issue: keep code visible
+  initializeFor(mermaid, activeTheme.value)
   for (const block of blocks) {
     if (!block.isConnected) continue
     const source = block.textContent ?? ''

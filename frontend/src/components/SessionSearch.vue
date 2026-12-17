@@ -79,7 +79,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .search input:focus { outline: none; }
 .search:focus-within { border-color: var(--accent); }
 .kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-3); border-radius: 5px; padding: 0 5px; }
-.results { position: absolute; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 5px; list-style: none; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius); box-shadow: 0 12px 36px rgba(0,0,0,0.5); z-index: 60; max-height: min(420px, 60vh); overflow-y: auto; overflow-x: hidden; }
+.results { position: absolute; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 5px; list-style: none; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius); box-shadow: 0 12px 36px var(--shadow-lg); z-index: 60; max-height: min(420px, 60vh); overflow-y: auto; overflow-x: hidden; }
 .results.empty { padding: 12px 14px; color: var(--muted-3); font-size: 13px; }
 /* A result is two stacked lines, not one row: side by side, the unshrinkable meta (status, agent,
    repository) took the whole width, the title shrank to nothing and the list scrolled sideways.

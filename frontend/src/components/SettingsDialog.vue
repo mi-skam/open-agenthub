@@ -490,7 +490,7 @@ const mcpSnippet = computed(() =>
 
 <style scoped>
 .overlay {
-  position: fixed; inset: 0; background: rgba(5,7,10,.7);
+  position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50;
 }
 .modal { width: 620px; max-width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
@@ -500,7 +500,7 @@ const mcpSnippet = computed(() =>
 .docs-link:hover { color: var(--accent); }
 .create { display: flex; gap: 10px; margin-bottom: 12px; }
 .create input { flex: 1; }
-.fresh { background: rgba(0,0,0,.25); border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fresh { background: var(--well); border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .fresh-label { margin: 0; flex-basis: 100%; font-size: 12px; color: var(--accent); }
 .fresh-value { font-family: var(--mono); font-size: 12px; word-break: break-all; flex: 1; min-width: 200px; }
 .list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -520,7 +520,7 @@ const mcpSnippet = computed(() =>
 .del:hover { border-color: var(--danger); }
 .help { margin-bottom: 12px; }
 .help summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.help pre { background: rgba(0,0,0,.3); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; font-family: var(--mono); font-size: 11px; }
+.help pre { background: var(--well); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; font-family: var(--mono); font-size: 11px; }
 .help .muted { margin: 10px 0 4px; }
 .muted { color: var(--muted); font-size: 12px; }
 .ok-text { color: var(--ok); font-size: 12px; }
@@ -531,7 +531,7 @@ const mcpSnippet = computed(() =>
 .slack .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .slack .check input { width: auto; }
 .slack-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.slack code { font-family: var(--mono); font-size: 13px; background: rgba(0,0,0,.25); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; margin-right: 10px; }
+.slack code { font-family: var(--mono); font-size: 13px; background: var(--well); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; margin-right: 10px; }
 .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 .err { color: var(--danger); font-family: var(--mono); font-size: 12px; }
 </style>
