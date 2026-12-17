@@ -9,6 +9,7 @@ import { resolveAgentTarget } from './resolve.mjs';
 import { sanitizeSession } from './sanitize.mjs';
 import { waitForSession } from './wait.mjs';
 import { listSecrets, requestSecret } from './secret-request.mjs';
+import { cancelDecision, requestDecision, waitDecision } from './decision.mjs';
 
 const text = value => ({
   content: [{ type: 'text', text: JSON.stringify(value) }]
@@ -22,7 +23,10 @@ const server = new McpServer({ name: 'agenthub_sessions', version: '1.0.0' }, {
   instructions: 'AgentHub platform tools for this session. Secrets: when you need a credential '
     + '(API key, token, password, key file), call secret_request; never ask the user to paste it '
     + 'into the conversation. secrets_list shows which secrets you already have and where to read '
-    + 'them. Agents: agents_list, agent_send and agent_inbox reach other agents; session_create '
+    + 'them. Decisions: when you need a person to choose — approve a plan, pick between options, '
+    + 'confirm something risky or irreversible — call decision_request instead of asking in your '
+    + 'output, where nobody may be watching; it reaches the owner in the web app and their chat apps '
+    + 'and returns the answer. Agents: agents_list, agent_send and agent_inbox reach other agents; session_create '
     + 'starts a child session for work that can run in parallel. container_run, when offered, starts '
     + 'a service container such as a database next to this session.'
 });
@@ -126,6 +130,45 @@ register('secret_request', {
     waitMinutes: z.number().min(0).max(30).optional()
   })
 }, async (input) => text(await requestSecret(client, input)));
+
+register('decision_request', {
+  description: 'Ask the person supervising this session to decide something, and wait for the answer. '
+    + 'Use it whenever you need a human choice — approve a plan, pick an option, confirm a risky or '
+    + 'irreversible step — rather than asking in your output, which nobody may be watching. The question '
+    + 'appears in the owner\'s "Needs you" inbox in the web app and in their chat apps; the owner or a '
+    + 'collaborator of this session answers. Give a one-line question, up to 10 short options (or none '
+    + 'for a free-text answer; allowText true accepts text besides the options), and context: what you '
+    + 'found, the trade-offs, what you recommend. urgency low|normal|high; deadlineMinutes closes the '
+    + 'request as "expired" if nobody answered by then. Waits up to waitMinutes (default 10, at most 30). '
+    + 'Returns status "answered" with answer (the option text or typed text), option (its index) and '
+    + 'answeredBy; "pending" when nobody answered in time — the request stays open, so call '
+    + 'decision_wait later; "expired" or "cancelled" otherwise. Asking the same question again returns '
+    + 'the open request.',
+  inputSchema: z.object({
+    question: z.string().min(1).max(500),
+    options: z.array(z.string().min(1).max(100)).max(10).optional(),
+    allowText: z.boolean().optional(),
+    context: z.string().max(4000).optional(),
+    urgency: z.enum(['low', 'normal', 'high']).optional(),
+    deadlineMinutes: z.number().int().min(1).max(10_080).optional(),
+    waitMinutes: z.number().min(0).max(30).optional()
+  })
+}, async (input) => text(await requestDecision(client, input)));
+
+register('decision_wait', {
+  description: 'Keep waiting for the answer to a decision_request that returned "pending". Waits up to '
+    + 'waitMinutes (default 10, at most 30; 0 just checks) and returns the same shape as decision_request.',
+  inputSchema: z.object({
+    id: z.string().min(1).max(64),
+    waitMinutes: z.number().min(0).max(30).optional()
+  })
+}, async (input) => text(await waitDecision(client, input)));
+
+register('decision_cancel', {
+  description: 'Withdraw a decision request you no longer need answered, so it leaves the owner\'s inbox. '
+    + 'Returns the final state, which is "answered" if somebody answered first.',
+  inputSchema: z.object({ id: z.string().min(1).max(64) })
+}, async (input) => text(await cancelDecision(client, input)));
 
 register('account_status', {
   description: 'Which provider account this session (no sessionId) or a descendant runs on, whether that '

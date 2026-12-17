@@ -50,6 +50,7 @@ public static class SchemaScript
         "PostgresModelCatalogStore",
         "PostgresProjectStore",
         "PostgresProviderSwitchStore",
+        "PostgresDecisionRequestStore",
         "PostgresSecretRequestStore",
         "PostgresSessionExecutionStore",
         "PostgresSessionFileRegistry",

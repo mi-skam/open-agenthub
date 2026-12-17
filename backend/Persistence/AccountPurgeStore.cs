@@ -61,6 +61,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         await DeleteAsync(conn, "chat_pins", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "permission_requests", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "secret_requests", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
+        await DeleteAsync(conn, "decision_requests", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_usage", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_messages",
             "owner = @o OR from_owner = @o OR to_session_id = ANY(@ids) OR from_session_id = ANY(@ids)", owner, sessions, ct);

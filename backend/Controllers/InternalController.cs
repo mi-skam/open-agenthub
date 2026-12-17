@@ -49,6 +49,7 @@ public sealed class InternalController : ControllerBase
     private readonly ISessionAccessService? _access;
     private readonly ISessionSharingService? _sharing;
     private readonly ISessionModelCatalogs? _modelCatalogs;
+    private readonly DecisionRequestService? _decisions;
 
     public InternalController(ISessionStore store, IEnumerable<INotifier> notifiers, ISessionService svc,
         PermissionStore permissions, IEnumerable<IPermissionNotifier> permNotifiers,
@@ -59,8 +60,10 @@ public sealed class InternalController : ControllerBase
         ISessionMessageDelivery? delivery = null, IAccountFailover? accountFailover = null,
         IClaudeLoginSync? loginSync = null, ISecretRequestStore? secretRequests = null,
         ISessionContextClear? contextClear = null, ISessionAccessService? access = null, ISessionSharingService? sharing = null,
-        ISessionModelCatalogs? modelCatalogs = null, ISessionExecutionStore? executions = null, IProviderSwitchStore? providerSwitches = null)
+        ISessionModelCatalogs? modelCatalogs = null, ISessionExecutionStore? executions = null, IProviderSwitchStore? providerSwitches = null,
+        DecisionRequestService? decisions = null)
     {
+        _decisions = decisions;
         _providerSwitches = providerSwitches;
         _executions = executions;
         _modelCatalogs = modelCatalogs;
@@ -777,6 +780,52 @@ public sealed class InternalController : ControllerBase
         var line = new string(purpose.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
         return line.Length > MaxPurposeLength ? line[..MaxPurposeLength] : line;
     }
+
+    // ---------------------------------------------------------------- Decision requests (docs/decision-requests.md)
+
+    /// <summary>
+    /// The agent asks a person to decide (<c>decision_request</c>). The session shows as waiting
+    /// for its owner, the request appears in the web app's inbox and the relays, and the tool polls
+    /// <see cref="GetDecision"/> for the answer. Asking the same question again returns the open
+    /// request instead of a second one.
+    /// </summary>
+    [HttpPost("decisions")]
+    public async Task<IActionResult> CreateDecision(string id, [FromBody] DecisionRequestBody body, CancellationToken ct)
+    {
+        if (_decisions is null) return NotFound();
+        var rec = await AuthAsync(id, ct);
+        if (rec is null) return Unauthorized();
+        try { return Ok(AgentDecision(await _decisions.CreateAsync(rec, body, ct))); }
+        catch (DecisionRefusedException refused) { return StatusCode(refused.Status, new { error = refused.Code }); }
+    }
+
+    /// <summary>Polled by <c>decision_request</c> and <c>decision_wait</c>.</summary>
+    [HttpGet("decisions/{reqId}")]
+    public async Task<IActionResult> GetDecision(string id, string reqId, CancellationToken ct)
+    {
+        if (_decisions is null) return NotFound();
+        var rec = await AuthAsync(id, ct);
+        if (rec is null) return Unauthorized();
+        return await _decisions.GetForSessionAsync(rec, reqId, ct) is { } r ? Ok(AgentDecision(r)) : NotFound();
+    }
+
+    /// <summary>The agent withdraws its request; the final state may be "answered" when an answer won the race.</summary>
+    [HttpPost("decisions/{reqId}/cancel")]
+    public async Task<IActionResult> CancelDecision(string id, string reqId, CancellationToken ct)
+    {
+        if (_decisions is null) return NotFound();
+        var rec = await AuthAsync(id, ct);
+        if (rec is null) return Unauthorized();
+        return await _decisions.CancelAsync(rec, reqId, ct) is { } r ? Ok(AgentDecision(r)) : NotFound();
+    }
+
+    // What the agent learns: the answer and who gave it, so it can say "decided by …" in its own
+    // report. Not the context or the options it sent itself.
+    private static object AgentDecision(DecisionRequest r) => new
+    {
+        id = r.Id, status = r.Status, answer = r.Answer, option = r.AnswerOption,
+        answeredBy = r.AnsweredBy, answeredVia = r.AnsweredVia, resolvedAt = r.ResolvedAt, deadlineAt = r.DeadlineAt
+    };
 
     /// <summary>Lists direct children of this session (same owner, ParentSessionId == id).</summary>
     [HttpGet("children")]
