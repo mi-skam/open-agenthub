@@ -135,3 +135,42 @@ describe('openSessionEvents', () => {
     stream.close()
   })
 })
+
+describe('openSessionEvents after the tab was away (#604)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    FakeSocket.opened = []
+    globalThis.WebSocket = FakeSocket
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('replaces a socket that looks open once the network is back', async () => {
+    const states = []
+    const stream = openSessionEvents(async () => 'wss://host/events', () => {}, c => states.push(c))
+    await vi.runOnlyPendingTimersAsync()
+    const first = FakeSocket.opened[0]
+    first.readyState = 1
+    first.accept()
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(250)
+    expect(first.closed).toBe(true)
+    expect(FakeSocket.opened).toHaveLength(2)
+    expect(states).toEqual([true, false])
+    stream.close()
+  })
+
+  it('retries at once instead of waiting out a long backoff', async () => {
+    const stream = openSessionEvents(async () => 'wss://host/events', () => {})
+    await vi.runOnlyPendingTimersAsync()
+    for (let i = 0; i < 4; i++) {
+      FakeSocket.opened.at(-1).drop()
+      await vi.runOnlyPendingTimersAsync()
+    }
+    FakeSocket.opened.at(-1).drop()
+    const count = FakeSocket.opened.length
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(250)
+    expect(FakeSocket.opened).toHaveLength(count + 1)
+    stream.close()
+  })
+})

@@ -6,6 +6,7 @@ import {
 } from '../api.js'
 import { openBrowserPopout } from '../lib/browser-popout.js'
 import { attachBrowserClipboard } from '../lib/browser-clipboard.js'
+import { watchResume } from '../lib/reconnect.js'
 
 const props = defineProps({
   session: { type: Object, required: true },
@@ -54,6 +55,7 @@ let lastSubmittedViewport
 let inFlightViewport
 let clipboard
 let noticeTimer
+let stopResumeWatch
 
 const phase = computed(() => props.session?.browser?.phase || 'Stopped')
 const statusLabel = computed(() => {
@@ -186,6 +188,19 @@ async function connect() {
     scheduleReconnect(currentGeneration)
   }
 }
+// The tab is back, or the network is (lib/reconnect.js). Waiting out a backoff of up to ten
+// seconds — throttled further while the tab was hidden — left the picture on "Reconnecting…"
+// long after the network was there again; and a VNC stream that looks connected after the
+// network went away shows a frozen picture, so a stale one is replaced.
+function onResume({ stale }) {
+  if (disposed || poppedOut.value || phase.value !== 'Running') return
+  if (connectionState.value === 'connected' && !stale) return
+  // An attempt in flight is kept unless the event says it started on a network that is gone.
+  if (!stale && rfb && !reconnectTimer) return
+  closeRfb()
+  reconnectAttempt = 0
+  void connect()
+}
 function syncConnection() {
   clearViewportTimer()
   latestViewport = undefined
@@ -207,6 +222,7 @@ onMounted(() => {
     notify: showClipboardNotice
   })
   syncConnection()
+  stopResumeWatch = watchResume(onResume)
 })
 watch([
   () => props.session.id,
@@ -220,6 +236,7 @@ watch(() => props.canWrite, canWrite => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  stopResumeWatch?.()
   popout?.close()
   clearViewportTimer()
   resizeObserver?.disconnect()

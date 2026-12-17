@@ -16,6 +16,10 @@ import AdminView from './components/AdminView.vue'
 import SharedSessionView from './components/SharedSessionView.vue'
 import SessionSearch from './components/SessionSearch.vue'
 import ApiKeyLogin from './components/ApiKeyLogin.vue'
+import ToastHost from './components/ToastHost.vue'
+import { clearToast, notify } from './lib/toasts.js'
+import { readableError } from './lib/errors.js'
+import { watchResume } from './lib/reconnect.js'
 import { REPO_URL, versionLabel } from './lib/docs.js'
 import { SETTINGS_DEFAULT_TAB, settingsPath, settingsTabFromPath, sharedTokenFromPath } from './lib/routes.js'
 import { initials } from './lib/text.js'
@@ -30,7 +34,6 @@ const activeId = ref(null)
 const initialUi = ref(null)
 const page = ref(null)
 const editId = ref(null)
-const error = ref('')
 const sessionsLoaded = ref(false)
 const isAdmin = ref(false)
 // Set to the signed-in username while no admin is designated (docs/admin-bootstrap.md).
@@ -41,7 +44,6 @@ const settingsTab = ref(SETTINGS_DEFAULT_TAB)
 const query = ref('')
 const mobileNavigationOpen = ref(false)
 const searchBox = ref(null)
-const banner = ref(null) // { kind: 'ok' | 'warn' | 'error', text }
 const sharedToken = sharedTokenFromPath(location.pathname)
 const activeSession = computed(() => sessions.value.find(session => session.id === activeId.value) || null)
 const editSession = computed(() => sessions.value.find(session => session.id === editId.value) || null)
@@ -57,6 +59,9 @@ async function refreshNeedsYou() {
   try { needsYouData.value = await api.needsYou() } catch { /* keep the last answer */ }
 }
 let refreshTimer
+let stopResumeWatch
+// The toast key of a failing session-list poll: one toast per outage, gone once a poll succeeds.
+const REFRESH_TOAST = 'session-list'
 
 const savedSidebar = loadSidebarLayout()
 const sidebarWidth = ref(savedSidebar.width)
@@ -113,8 +118,11 @@ async function refresh() {
     sessionsLoaded.value = true
     projects.value = projectList
     if (loadedBefore) for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
+    clearToast(REFRESH_TOAST)
   } catch (e) {
-    error.value = String(e.message || e)
+    // This poll runs every five seconds. Its error used to be printed raw under the session list
+    // and stayed there after the next poll had succeeded (#603).
+    notify({ key: REFRESH_TOAST, text: `Sessions could not be refreshed: ${readableError(e)}` })
   }
 }
 
@@ -173,12 +181,13 @@ async function handleLicenseReturn() {
   if (token) {
     try {
       await api.activateLicense(token)
-      banner.value = { kind: 'ok', text: 'Enterprise license activated ✓ — all seats are licensed now.' }
+      notify({ kind: 'ok', text: 'Enterprise license activated ✓ — all seats are licensed now.' })
     } catch (e) {
-      banner.value = { kind: 'error', text: `The license could not be activated: ${String(e.message || e)}` }
+      // Sticky: the person has to act on it (retry, or contact the shop), so it must not time out.
+      notify({ kind: 'error', sticky: true, text: `The license could not be activated: ${readableError(e)}` })
     }
   } else if (params.get('checkout') === 'pending') {
-    banner.value = { kind: 'warn', text: 'Payment is still processing — you will receive the license key by email; activate it under Settings → License.' }
+    notify({ kind: 'warn', sticky: true, text: 'Payment is still processing — you will receive the license key by email; activate it under Settings → License.' })
   }
   openSettings('users')
   return true
@@ -201,6 +210,8 @@ onMounted(async () => {
   window.addEventListener('keydown', onKey)
   await refresh()
   refreshTimer = setInterval(refresh, 5000)
+  // A hidden tab's interval is throttled to once a minute; coming back shows the current list at once.
+  stopResumeWatch = watchResume(() => { void refresh() })
   try {
     const access = await api.adminAccess()
     isAdmin.value = access.isAdmin
@@ -214,6 +225,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('popstate', restoreLocation)
   window.removeEventListener('keydown', onKey)
   if (refreshTimer) clearInterval(refreshTimer)
+  stopResumeWatch?.()
 })
 </script>
 <template>
@@ -235,7 +247,6 @@ onBeforeUnmount(() => {
         <span v-if="waitingCount" class="wait-badge">{{ waitingCount }}</span>
       </div>
       <ProjectSidebar class="side-sessions" :projects="projects" :sessions="sessions" :active="activeId" :query="query" @new="openPage('new')" @select="selectSession" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @share="openShare" @projects-changed="refresh" />
-      <p v-if="error" class="err">{{ error }}</p>
       <div class="side-foot" data-app-version>Open AgentHub {{ versionLabel(config.version) }} · <a :href="config.repoUrl || REPO_URL" target="_blank" rel="noopener" data-repo-link>GitHub ↗</a></div>
       <div class="side-resize" role="separator" tabindex="0" data-sidebar-resize aria-label="Sidebar width" aria-orientation="vertical" aria-controls="app-sidebar"
         :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" :aria-valuenow="sidebarWidth" title="Drag to resize · double-click to reset"
@@ -264,10 +275,7 @@ onBeforeUnmount(() => {
           It is visible to the identity-provider user with the same username. Check it before that username can sign in,
           or hand it over to its owner under Admin → Users &amp; seats.</span>
       </div>
-      <div v-if="banner" class="banner" :class="banner.kind">
-        <span>{{ banner.text }}</span>
-        <button class="ghost" @click="banner = null">✕</button>
-      </div>
+      <ToastHost />
       <section class="content">
         <SettingsView v-if="page === 'settings'" :initial-tab="settingsTab" :is-admin="isAdmin" @navigate="settingsTab = $event" @close="closePage" />
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
@@ -318,7 +326,6 @@ onBeforeUnmount(() => {
 .side-foot { padding: 10px 12px 2px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .side-foot a { color: var(--faint); text-decoration: none; }
 .side-foot a:hover { color: var(--text); }
-.err { color: var(--danger); padding: 6px 12px; font: 12px var(--mono); }
 
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .mobile-sessions { display: none; }
