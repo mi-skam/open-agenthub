@@ -273,7 +273,8 @@ test('a resumed session appends what a newest-part copy has beyond its archive',
 });
 
 test('a resumed session keeps its archive when a newest-part copy is older or another history', async () => {
-  for (const stored of [turns(6, 10), turns(4, 8), '{"n":6}\n{"other":1}\n', '{"n":11}\n{"n":12}\n']) {
+  // The last: a newer window followed by an older database copy, which repeats restored turns.
+  for (const stored of [turns(6, 10), turns(4, 8), '{"n":6}\n{"other":1}\n', '{"n":11}\n{"n":12}\n', turns(6, 12) + turns(3, 4)]) {
     const harness = resumeHarness(turns(1, 10), stored);
     await tick(); await tick();
     assert.equal(harness.writes.filter(w => w.file.startsWith(FILE)).length, 0, JSON.stringify(stored));

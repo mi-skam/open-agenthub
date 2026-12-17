@@ -969,6 +969,20 @@ function createCommonServer(options = {}) {
     return null;
   }
 
+  // The CLIs only append, and each line carries its own id or timestamp, so the turns a copy adds
+  // never repeat a restored line. One that does put an older database copy behind a newer object
+  // window; appending it would write old turns after new ones into the file the CLI continues.
+  function repeatsRestored(local, missing) {
+    const added = new Set(missing.split('\n').filter(Boolean));
+    for (let start = 0; start < local.length;) {
+      let end = local.indexOf('\n', start);
+      if (end < 0) end = local.length;
+      if (added.has(local.slice(start, end))) return true;
+      start = end + 1;
+    }
+    return false;
+  }
+
   function catchUpTranscript(done) {
     if (transcriptCaughtUp) return done();
     let settled = false;
@@ -1003,6 +1017,7 @@ function createCommonServer(options = {}) {
         const missing = continuation(local, stored);
         if (missing === null) return settle(local.includes(stored) ? 'archive is current' : 'hub copy is a different history, kept the archive');
         if (missing.length === 0) return settle('archive is current');
+        if (repeatsRestored(local, missing)) return settle('hub copy repeats restored turns, kept the archive');
         const extended = Buffer.concat([restored, Buffer.from(missing, 'utf8')]);
         fs.writeFileSync(file + '.agenthub-tmp', extended);
         fs.renameSync(file + '.agenthub-tmp', file);
