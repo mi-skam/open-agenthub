@@ -78,8 +78,9 @@ try {
   // before its process exits, which is exactly what the recovery must respect.
   const failing = plan[2];
   failing.terminal.close();
-  kubectl('-n', ns, 'exec', 'session-' + failing.id, '-c', 'agent', '--', 'node', '-e',
-    `const fs=require('fs');for(const pid of fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p))){if(+pid===1||+pid===process.pid)continue;let cmd='';try{cmd=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');}catch{continue;}if(/claude/.test(cmd)&&!/server\\.js|entrypoint/.test(cmd)){process.kill(+pid,'SIGKILL');console.log('killed',pid,cmd.replace(/\\0/g,' ').slice(0,80));}}`);
+  // Processes of another user (a sandbox helper) answer EACCES; the CLI itself runs as the pod's user.
+  log(kubectl('-n', ns, 'exec', 'session-' + failing.id, '-c', 'agent', '--', 'node', '-e',
+    `const fs=require('fs');let killed=0;for(const pid of fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p))){if(+pid===1||+pid===process.pid)continue;let cmd='';try{cmd=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');}catch{continue;}if(/claude/.test(cmd)&&!/server\\.js|entrypoint/.test(cmd)){try{process.kill(+pid,'SIGKILL');killed++;console.log('killed',pid,cmd.replace(/\\0/g,' ').slice(0,80));}catch(e){console.log('skipped',pid,e.code);}}}if(!killed)process.exit(3);`).trim());
   await until(async () => (await session(failing.id)).phase === 'Failed', 'self-failing session reports Failed', 120);
   log('self-failing: agent killed by SIGKILL, session reports Failed');
 
