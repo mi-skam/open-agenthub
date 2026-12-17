@@ -12,7 +12,7 @@ import ChatAttachments from '../ChatAttachments.vue'
 // (an older runtime, a shared link), the composer offers no completion and still sends.
 // attach: resolves uploaded file ids to the paths the session agent materialized them at, which
 // send then pastes ahead of the text (#148); absent (a shared link), files cannot be attached.
-const props = defineProps({ dictation: Boolean, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, status: String, agent: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
+const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, status: String, agent: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
 // sent: a message reached the agent's terminal; the view follows it until the agent takes it (#153).
 const emit = defineEmits(['sent'])
 const text = ref(drafts.get(props.sessionId) || '')
@@ -327,7 +327,8 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
           @change="addFiles($event.target.files); $event.target.value = ''">
         <button v-if="attach" type="button" class="attach" data-composer-attach aria-label="Attach files" title="Attach files — or paste an image"
           :disabled="!canAttach" @click="fileInput?.click()">＋</button>
-        <VoiceInput v-if="dictation && accepting && !pending" :key="sessionId"
+        <VoiceInput v-if="['hub', 'browser'].includes(dictation) && accepting && !pending"
+          :key="sessionId + ':' + dictation" :mode="dictation"
           @busy="dictating = $event" @transcript="appendSpeech" />
         <!-- The session's own controls (#579): model picker and auto approve, at the place a chat app
              keeps them, so the bar above the conversation no longer needs a second line for them. -->

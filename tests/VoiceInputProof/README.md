@@ -26,3 +26,7 @@ The browser generates a known WAV and checks keyboard and touch input, the
 notice, unauthorized access, draft editing, no premature send or queue and
 one explicit send. Set SHOTS to an existing directory outside the checkout
 to capture the edited drafts. Stop both servers after the run.
+
+The browser-mode check blocks external DNS, declines the first notice, then
+starts and cancels native recognition offline. Unit tests supply final speech
+events to cover successful recognition without sending audio to a vendor.

@@ -19,7 +19,7 @@ const server = await createServer({
           import '/src/style.css'
           window.sent = []
           createApp({ render: () => h(Composer, {
-            sessionId: 'proof', enabled: true, dictation: true,
+            sessionId: 'proof', enabled: true, dictation: location.search === '?browser' ? 'browser' : 'hub',
             send: async value => window.sent.push(value)
           }) }).mount('#app')
           </script>`))

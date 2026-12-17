@@ -825,7 +825,7 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     scope = oidc["Scope"] ?? "openid profile email",
     // Lets the UI show the "Connect GitHub/GitLab" account section only when configured.
     gitEnabled = git.AnyConfigured,
-    dictationEnabled = AgentHub.Api.Controllers.Dictation.From(app.Configuration) is not null,
+    dictationMode = AgentHub.Api.Controllers.Dictation.Mode(app.Configuration),
     // Use the configured issuer so copied client URLs agree with token audiences behind ingress.
     mcpEnabled = mcpOptions.IsConfigured,
     mcpUrl = mcpOptions.IsConfigured ? mcpOptions.McpResource : "",

@@ -18,6 +18,21 @@ public class DictationTests
         Assert.Null(Dictation.From(config));
     }
 
+    [Theory]
+    [InlineData("", "false", "off")]
+    [InlineData("", "true", "browser")]
+    [InlineData("invalid", "true", "off")]
+    [InlineData("https://example.com/audio/transcriptions", "true", "hub")]
+    public void BrowserRequiresExplicitOptInAndNoEndpoint(string endpoint, string enabled, string expected)
+    {
+        var config = new ConfigurationManager
+        {
+            ["Dictation:Endpoint"] = endpoint, ["Dictation:Model"] = "local",
+            ["Dictation:BrowserSpeechRecognition"] = enabled
+        };
+        Assert.Equal(expected, Dictation.Mode(config));
+    }
+
     [Fact]
     public void RequiresAnExplicitModelAndAllowsPrivateServiceWithoutKey()
     {

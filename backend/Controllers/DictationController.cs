@@ -7,6 +7,13 @@ namespace AgentHub.Api.Controllers;
 
 public sealed record Dictation(Uri Endpoint, string Model, string? Key)
 {
+    // A typo in the private URL must never divert audio to a browser vendor.
+    public static string Mode(IConfiguration config) =>
+        !string.IsNullOrWhiteSpace(config["Dictation:Endpoint"])
+            ? From(config) is null ? "off" : "hub"
+            : bool.TryParse(config["Dictation:BrowserSpeechRecognition"], out var enabled) && enabled
+                ? "browser" : "off";
+
     public static Dictation? From(IConfiguration config) =>
         Uri.TryCreate(config["Dictation:Endpoint"], UriKind.Absolute, out var url)
         && url.Scheme is "http" or "https" && url.UserInfo == "" && url.Fragment == ""

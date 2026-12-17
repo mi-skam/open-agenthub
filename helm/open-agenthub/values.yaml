@@ -57,8 +57,10 @@ ingress:
 trustedCa:
   pem: ""
 
-# Leave endpoint empty to disable microphone input. Use a private transcription service.
+# A configured endpoint takes precedence. Browser speech recognition may send audio
+# to the browser vendor and is never used as a fallback on service errors.
 dictation:
+  browserSpeechRecognition: false
   endpoint: ""
   model: "whisper-1"
   existingSecret: "" # optional bearer token in key apiKey

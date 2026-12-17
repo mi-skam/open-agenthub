@@ -25,7 +25,7 @@ let apiKeyUser = null
 // /api/config answers; the backend's version replaces it, since image.tag moves every
 // component together and the backend is the one that actually runs the deployment.
 export const config = reactive({
-  dictationEnabled: false,
+  dictationMode: 'off',
   mcpEnabled: false, mcpUrl: '', mcpAuthMode: '',
   gitEnabled: false, slackEnabled: false, telegramEnabled: false, signalEnabled: false,
   version: import.meta.env.VITE_APP_VERSION || DEV_VERSION,
@@ -39,7 +39,7 @@ export async function initAuth() {
   config.mcpEnabled = !!cfg.mcpEnabled
   config.mcpUrl = typeof cfg.mcpUrl === 'string' ? cfg.mcpUrl : ''
   config.mcpAuthMode = cfg.authMode || (cfg.authority ? 'oidc' : 'insecureDev')
-  config.dictationEnabled = cfg.dictationEnabled === true
+  config.dictationMode = ['hub', 'browser'].includes(cfg.dictationMode) ? cfg.dictationMode : 'off'
   config.gitEnabled = !!cfg.gitEnabled
   config.slackEnabled = !!cfg.slackEnabled
   config.telegramEnabled = !!cfg.telegramEnabled

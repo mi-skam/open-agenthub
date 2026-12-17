@@ -1,14 +1,18 @@
 # Voice input stays under operator control
 
-Use the browser for capture only. With no transcription endpoint configured the
-composer offers no recorder and the hub accepts no audio. An operator can point
+By default the composer offers no recorder and the hub accepts no audio.
+With a configured endpoint use the browser for capture only. An operator can point
 the hub at a private service. Before requesting microphone access, show the user
 where the recording goes. A service outside the deployment is an explicit
 operator choice. Its retention policy applies.
 
-Browser speech recognition would need less infrastructure but can forward audio
-to the browser vendor. Even with a notice, a fallback would defeat an operator's
-choice to process audio locally. Direct calls from the page would also require
+Without a hub endpoint, an operator can explicitly allow browser speech
+recognition. This avoids requiring a transcription server but can forward audio
+to the browser vendor. Require a separate notice before first use in a tab.
+Never retry failed or invalid hub configuration through browser recognition.
+That would defeat an operator’s choice to process audio locally.
+
+Direct calls from the page to a private service would require
 exposing service credentials and making an internal endpoint browser-accessible.
 Instead the authenticated hub builds a new multipart request to a fixed URL,
 without redirects, browser credentials or session identifiers.

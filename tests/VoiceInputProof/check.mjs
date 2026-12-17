@@ -24,6 +24,7 @@ data.writeUInt32LE(samples * 2, 40)
 for (let i = 0; i < samples; i++) data.writeInt16LE(12000 * Math.sin(i * 2 * Math.PI * 440 / 48000), 44 + i * 2)
 writeFileSync(wav, data)
 const browser = await chromium.launch({ args: [
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-proxy-server',
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   `--use-file-for-fake-audio-capture=${wav}`
 ] })
@@ -66,6 +67,30 @@ try {
     assert.deepEqual(await page.evaluate(() => window.sent), ['Bitte Entwurf prüfen!'])
     await page.close()
   }
+  // Exercise the native API without contacting a vendor. The service may stall or
+  // reject the request offline. Neither outcome may send text or call the hub relay.
+  const page = await browser.newPage()
+  let uploads = 0
+  page.on('request', request => { if (request.url().includes('/api/dictation')) uploads++ })
+  await page.goto('http://127.0.0.1:5173/voice-proof?browser')
+  const mic = page.locator('.voice-input')
+  if (await mic.isEnabled()) {
+    let notices = 0
+    page.on('dialog', async dialog => {
+      assert.match(dialog.message(), /browser's speech service/)
+      if (++notices === 1) await dialog.dismiss()
+      else await dialog.accept()
+    })
+    await mic.click()
+    assert.equal(await mic.getAttribute('title'), 'Dictate message')
+    await mic.click()
+    assert.equal(notices, 2)
+    await mic.press('Escape')
+    await page.getByRole('button', { name: 'Dictate message' }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.sent), [])
+    assert.equal(uploads, 0)
+    console.log('Native speech notice, decline and offline cancellation passed')
+  } else console.log('Native recognition unsupported')
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true })
