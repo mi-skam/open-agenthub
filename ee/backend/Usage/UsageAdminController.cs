@@ -145,9 +145,9 @@ public sealed class UsageAdminController : ControllerBase
     public sealed record CreateGroupReq(string? Name);
 
     /// <summary>
-    /// Creates a group in the admin area. A name the identity provider also reports is the same
-    /// group: members from both sources count, which lets an admin add someone the provider does
-    /// not know about to an existing IdP group. See docs/enterprise-groups.md.
+    /// Creates a group in the admin area. It is a group of its own even when the identity
+    /// provider has one of the same name: its key is "agenthub:" + name, and every share, role
+    /// and limit names exactly one of the two. See docs/enterprise-groups.md.
     /// </summary>
     [HttpPost("groups")]
     public async Task<IActionResult> CreateGroup([FromBody] CreateGroupReq req, CancellationToken ct)
@@ -157,18 +157,21 @@ public sealed class UsageAdminController : ControllerBase
         if (name.Length == 0) return BadRequest(new { error = "Group name is required." });
         if (name.Length > 200 || name.Any(char.IsControl))
             return BadRequest(new { error = "A group name has at most 200 characters and no control characters." });
-        if (!await _groups.CreateManagedGroupAsync(name, Owner, ct))
+        if (GroupClaims.IsManaged(name)) name = GroupClaims.DisplayName(name);
+        if (name.Length == 0) return BadRequest(new { error = "Group name is required." });
+        if (!await _groups.CreateManagedGroupAsync(GroupClaims.ManagedKey(name), Owner, ct))
             return Conflict(new { error = $"A group named {name} was already created here." });
-        _log.LogInformation("Admin {Actor} created group {Group}", Owner, name);
+        _log.LogInformation("Admin {Actor} created group {Group}", Owner, GroupClaims.ManagedKey(name));
         return Ok(await _groups.ListGroupsAsync(ct));
     }
 
-    /// <summary>Deletes a group created here, with its members added here; IdP members stay.</summary>
+    /// <summary>Deletes a group created here (by key), its members and everything granted to it.</summary>
     [HttpDelete("groups/{group}")]
     public async Task<IActionResult> DeleteGroup(string group, CancellationToken ct)
     {
         if (await GateAsync(ct) is { } fail) return fail;
         var name = GroupName(group);
+        if (!GroupClaims.IsManaged(name)) return NotFound(new { error = "Only groups created here can be deleted." });
         await using (await _roles.LockAsync(ct))
         {
             var members = await _groups.ListManagedMembersAsync(name, ct);
@@ -181,15 +184,18 @@ public sealed class UsageAdminController : ControllerBase
                 foreach (var member in members) await _groups.AddManagedMemberAsync(name, member.Owner, Owner, ct);
                 return Conflict(new { error = "This would leave no admin. Make someone else an admin first." });
             }
+            var role = await _groups.GetGroupRoleAsync(name, ct);
+            await _groups.RevokeGrantsAsync(name, ct);
+            if (role is not null) await _roles.AuditAsync(Owner, "group", name, role, null, ct);
         }
         _log.LogInformation("Admin {Actor} deleted group {Group}", Owner, name);
         return NoContent();
     }
 
-    public sealed record GroupMembers(string Name, bool Managed, IReadOnlyList<ManagedGroupMember> Members,
-        IReadOnlyList<string> IdpMembers);
+    public sealed record GroupMembers(string Name, string DisplayName, bool Managed,
+        IReadOnlyList<ManagedGroupMember> Members, IReadOnlyList<string> IdpMembers);
 
-    /// <summary>Members of a group: those added here (editable) and those the IdP reported (read-only).</summary>
+    /// <summary>Members of a group: added here (editable) for an AgentHub group, reported by the IdP (read-only) otherwise.</summary>
     [HttpGet("groups/{group}/members")]
     public async Task<IActionResult> ListMembers(string group, CancellationToken ct)
     {
@@ -235,6 +241,6 @@ public sealed class UsageAdminController : ControllerBase
     }
 
     private async Task<GroupMembers> MembersAsync(string name, CancellationToken ct)
-        => new(name, await _groups.ManagedGroupExistsAsync(name, ct),
+        => new(name, GroupClaims.DisplayName(name), await _groups.ManagedGroupExistsAsync(name, ct),
             await _groups.ListManagedMembersAsync(name, ct), await _groups.ListIdpMembersAsync(name, ct));
 }

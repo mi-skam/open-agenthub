@@ -7,7 +7,6 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -155,7 +154,7 @@ public sealed class GroupSource : IGroupSource
 
     private async Task<GroupLookup> FromUserinfoAsync(HttpContext ctx, CancellationToken ct)
     {
-        var accessToken = await ctx.GetTokenAsync(JwtBearerDefaults.AuthenticationScheme, "access_token");
+        var accessToken = BearerToken(ctx);
         if (string.IsNullOrEmpty(accessToken)) return GroupLookup.Unavailable("no access token to call userinfo with");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -198,6 +197,15 @@ public sealed class GroupSource : IGroupSource
         catch (JsonException) { return GroupLookup.Unavailable("userinfo answered invalid JSON"); }
         catch (InvalidOperationException e) { return GroupLookup.Unavailable("discovery failed: " + e.GetType().Name); }
         catch (IOException) { return GroupLookup.Unavailable("userinfo connection failed"); }
+    }
+
+    // The token this request was authenticated with: the Authorization header, or the query
+    // parameter a browser WebSocket has to use (the JwtBearer handler accepts it on /ws only).
+    private static string? BearerToken(HttpContext ctx)
+    {
+        var header = ctx.Request.Headers.Authorization.ToString();
+        if (header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return header[7..].Trim();
+        return ctx.Request.Path.StartsWithSegments("/ws") ? ctx.Request.Query["access_token"].ToString() : null;
     }
 
     private static bool SameSubject(ClaimsPrincipal user, string? sub)

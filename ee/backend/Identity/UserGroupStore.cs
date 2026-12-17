@@ -10,10 +10,19 @@ using Npgsql;
 namespace AgentHub.Api.Ee.Identity;
 
 /// <summary>
-/// A group as shown in the admin area: name, assigned role, member count (from either source),
-/// whether it was created in the admin area, and whether the identity provider reported it.
+/// A group as shown in the admin area. <see cref="Name"/> is the key every share, role mapping
+/// and limit refers to ("agenthub:finance" for a group created here, the plain IdP name
+/// otherwise); <see cref="DisplayName"/> is what a person reads, and <see cref="Source"/> tells
+/// the two "finance" groups apart.
 /// </summary>
-public sealed record GroupInfo(string Name, string? Role, int MemberCount, bool Managed = false, bool FromIdp = false);
+public sealed record GroupInfo(string Name, string? Role, int MemberCount)
+{
+    public const string AgentHubSource = "agenthub";
+    public const string IdpSource = "idp";
+
+    public string DisplayName => GroupClaims.DisplayName(Name);
+    public string Source => GroupClaims.IsManaged(Name) ? AgentHubSource : IdpSource;
+}
 
 /// <summary>A member of a group created in the admin area.</summary>
 public sealed record ManagedGroupMember(string Owner, string? Email, string? DisplayName);
@@ -23,9 +32,11 @@ public sealed record ManagedGroupMember(string Owner, string? Email, string? Dis
 /// the groups an admin created in the admin area (<c>managed_groups</c>,
 /// <c>managed_group_members</c>), and the group→role mapping ("admin" | "user").
 /// IdP memberships are replaced on each sync so the IdP stays the source of truth for them;
-/// managed memberships and role mappings change only in the admin area. Every reader of
-/// memberships goes through the <c>group_memberships</c> view, the union of both sources, so a
-/// managed group works wherever an IdP group does. See docs/enterprise-groups.md.
+/// managed memberships and role mappings change only in the admin area. A managed group's key
+/// carries <see cref="GroupClaims.ManagedPrefix"/>, which IdP groups can never have, so the two
+/// sources never share a group. Every reader of memberships goes through the
+/// <c>group_memberships</c> view, the union of both, so a managed group works wherever an IdP
+/// group does. See docs/enterprise-groups.md.
 /// </summary>
 public sealed class UserGroupStore
 {
@@ -67,8 +78,8 @@ public sealed class UserGroupStore
                 PRIMARY KEY (group_name, owner)
             );
             CREATE INDEX IF NOT EXISTS idx_managed_group_members_owner ON managed_group_members(owner);
-            -- UNION, not UNION ALL: a user in the IdP group and in the managed group of the same
-            -- name is one member, or member counts and IN-lists would see them twice.
+            -- Keys of the two sources never overlap (managed ones carry the "agenthub:" prefix,
+            -- which IdP groups are stripped of), so this is a plain union of two disjoint sets.
             CREATE OR REPLACE VIEW group_memberships AS
                 SELECT owner, group_name FROM user_groups
                 UNION
@@ -136,9 +147,7 @@ public sealed class UserGroupStore
     public async Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default)
     {
         const string sql = """
-            SELECT g.group_name, gr.role, COALESCE(m.members, 0),
-                   EXISTS (SELECT 1 FROM managed_groups mg WHERE mg.group_name = g.group_name),
-                   EXISTS (SELECT 1 FROM user_groups ug WHERE ug.group_name = g.group_name)
+            SELECT g.group_name, gr.role, COALESCE(m.members, 0)
             FROM (SELECT group_name FROM user_groups
                   UNION SELECT group_name FROM managed_groups
                   UNION SELECT group_name FROM group_roles) g
@@ -151,14 +160,14 @@ public sealed class UserGroupStore
         var list = new List<GroupInfo>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
-            list.Add(new GroupInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetInt32(2),
-                r.GetBoolean(3), r.GetBoolean(4)));
+            list.Add(new GroupInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetInt32(2)));
         return list;
     }
 
     // ---------------------------------------------------------------- Managed groups
 
-    /// <summary>Creates a group in the admin area; false when it exists already.</summary>
+    /// <summary>Creates a group in the admin area under its key (<see cref="GroupClaims.ManagedKey"/>);
+    /// false when it exists already.</summary>
     public async Task<bool> CreateManagedGroupAsync(string group, string createdBy, CancellationToken ct = default)
     {
         await using var cmd = _db.CreateCommand(
@@ -168,16 +177,36 @@ public sealed class UserGroupStore
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 
-    /// <summary>
-    /// Deletes a managed group and its managed memberships. The role mapping is left alone: it
-    /// is keyed by name and still applies when the identity provider reports a group of the same
-    /// name, so removing it is a separate, visible decision in the admin area.
-    /// </summary>
+    /// <summary>Deletes a managed group and its memberships; see <see cref="RevokeGrantsAsync"/>.</summary>
     public async Task<bool> DeleteManagedGroupAsync(string group, CancellationToken ct = default)
     {
         await using var cmd = _db.CreateCommand("DELETE FROM managed_groups WHERE group_name = @g");
         cmd.Parameters.AddWithValue("g", group);
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    /// <summary>
+    /// Removes everything granted to a deleted managed group: its role mapping, usage limit,
+    /// project and library shares. Without this a group created later under the same name would
+    /// get the same key and silently inherit them, which is the inheritance separate identities
+    /// exist to prevent. A table that is not there yet (its store never initialised) is skipped.
+    /// </summary>
+    public async Task RevokeGrantsAsync(string group, CancellationToken ct = default)
+    {
+        string[] statements =
+        [
+            "DELETE FROM group_roles WHERE group_name = @g",
+            "DELETE FROM usage_limits WHERE scope = 'group' AND target = @g",
+            "DELETE FROM project_shares WHERE subject_type = 'group' AND subject = @g",
+            "DELETE FROM library_shares WHERE subject_type = 'group' AND subject = @g",
+        ];
+        foreach (var sql in statements)
+        {
+            await using var cmd = _db.CreateCommand(sql);
+            cmd.Parameters.AddWithValue("g", group);
+            try { await cmd.ExecuteNonQueryAsync(ct); }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UndefinedTable) { }
+        }
     }
 
     public async Task<bool> ManagedGroupExistsAsync(string group, CancellationToken ct = default)
