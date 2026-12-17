@@ -2548,7 +2548,10 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     public async Task<string?> GetTranscriptAsync(string owner, string id, CancellationToken ct = default)
         => AgentTerminal.CleanTranscript(await GetScrollbackAsync(owner, id, ct));
 
-    public async Task<string?> GetTranscriptFileAsync(string owner, string id, CancellationToken ct = default)
+    // The transcript's two copies for the current execution: the object (the provider's whole
+    // file, as the pod uploaded it) and the database tail.
+    private async Task<(string Key, Func<CancellationToken, Task<string?>> ReadTail)?> TranscriptSourcesAsync(
+        string owner, string id, CancellationToken ct)
     {
         if (await _store.GetAsync(owner, id, ct) is null) return null;
         ExecutionHistory? history = null;
@@ -2558,26 +2561,75 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             _log.LogWarning(error, "Could not read execution history; using the existing transcript.");
         }
         if (history is { Current.Generation: > 0 })
-            return await TranscriptReader.ReadTranscriptAsync(
-                token => _artifacts.GetTextAsync(history.Current.TranscriptKey, token),
-                _ => Task.FromResult<string?>(history.CurrentTranscript), ct);
-        var key = IArtifactStore.TranscriptKey(Sanitize(owner), id);
-        return await TranscriptReader.ReadTranscriptAsync(
-            token => _artifacts.GetTextAsync(key, token),
-            token => _store.GetTranscriptAsync(id, token),
-            ct);
+            return (history.Current.TranscriptKey, _ => Task.FromResult<string?>(history.CurrentTranscript));
+        return (IArtifactStore.TranscriptKey(Sanitize(owner), id), token => _store.GetTranscriptAsync(id, token));
     }
+
+    /// <summary>
+    /// The newest <see cref="TranscriptTail.MaxBytes"/> of the transcript joined with the newer
+    /// database tail, which is all a reader is shown (#620). The object itself is never read whole.
+    /// </summary>
+    private async Task<TranscriptTail?> ReadTranscriptWindowAsync(string owner, string id, CancellationToken ct)
+    {
+        if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
+        TranscriptTail? window = null;
+        var text = await TranscriptReader.ReadTranscriptAsync(
+            async token => (window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.MaxBytes, token))?.Text,
+            sources.ReadTail, ct);
+        return text is null ? null : new TranscriptTail(text, window?.StartByte ?? 0);
+    }
+
+    /// <summary>
+    /// The transcript file for a resuming pod (#146), streamed: the pod compares it with its
+    /// restored file and appends what is newer, so it needs the whole file, but the backend must
+    /// not hold it — a long session's file took the backend to OutOfMemory as one string (#620).
+    /// Decides from the newest window and the database tail which bytes to send, then streams the
+    /// object (or its prefix up to where the newer tail joins) followed by that tail; the same
+    /// result <see cref="TranscriptReader.ReadTranscriptAsync"/> gives on whole strings, except
+    /// that a join is looked for in the window only. A tail that overlaps the object farther back
+    /// than that is appended after it, the rule's own fallback for a missing overlap.
+    /// </summary>
+    public async Task<Stream?> OpenTranscriptFileAsync(string owner, string id, CancellationToken ct = default)
+    {
+        if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
+        var tail = await sources.ReadTail(ct);
+        var window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.MaxBytes, ct);
+        if (window is null || (window.Text.Length == 0 && !window.Cut))
+            return tail is null ? null : new MemoryStream(Encoding.UTF8.GetBytes(tail), writable: false);
+        if (string.IsNullOrEmpty(tail) || window.Text.Contains(tail, StringComparison.Ordinal))
+            return await OpenWholeAsync(sources.Key, ct);
+        var tailBytes = Encoding.UTF8.GetBytes(tail);
+        var newline = tail.IndexOf('\n');
+        var join = window.Text.IndexOf(newline < 0 ? tail : tail[..(newline + 1)], StringComparison.Ordinal);
+        if (join >= 0)
+        {
+            var prefix = window.StartByte + Encoding.UTF8.GetByteCount(window.Text.AsSpan(0, join));
+            var head = prefix == 0 ? Stream.Null : await _artifacts.OpenReadRangeAsync(sources.Key, 0, prefix, ct) ?? Stream.Null;
+            return new ConcatenatedStream([head, new MemoryStream(tailBytes, writable: false)]);
+        }
+        byte[] separator = window.Text.EndsWith('\n') ? [] : "\n"u8.ToArray();
+        return new ConcatenatedStream([await OpenWholeAsync(sources.Key, ct), new MemoryStream(separator, writable: false),
+            new MemoryStream(tailBytes, writable: false)]);
+    }
+
+    private async Task<Stream> OpenWholeAsync(string key, CancellationToken ct)
+        => await _artifacts.OpenReadAsync(key, ct)
+           ?? new MemoryStream(Encoding.UTF8.GetBytes(await _artifacts.GetTextAsync(key, ct) ?? ""), writable: false);
 
     public async Task<IReadOnlyList<TranscriptEntry>?> GetConversationAsync(string owner, string id, CancellationToken ct = default)
     {
         if (await _store.GetAsync(owner, id, ct) is not { } rec) return null;
-        var jsonl = await GetTranscriptFileAsync(owner, id, ct);
+        var window = await ReadTranscriptWindowAsync(owner, id, ct);
+        var jsonl = window?.Text;
         // A chat session's scrollback *is* stream-json — the same line shape the native file
         // has — so a chat session from before native transcripts were uploaded still gets a
         // readable conversation instead of raw JSON on the remote API and the MCP tools.
         if (string.IsNullOrEmpty(jsonl) && string.Equals(rec.UiMode, "chat", StringComparison.OrdinalIgnoreCase))
             jsonl = await GetScrollbackAsync(owner, id, ct);
-        var entries = await ComposeExecutionHistoryAsync(owner, id, NativeTranscript.Parse(jsonl), ct);
+        IReadOnlyList<TranscriptEntry> parsed = NativeTranscript.Parse(jsonl);
+        if (window is { Cut: true } && parsed.Count > 0)
+            parsed = [TranscriptTail.Marker(TranscriptTail.FirstLine(window.Text)), .. parsed];
+        var entries = await ComposeExecutionHistoryAsync(owner, id, parsed, ct);
         return entries.Count == 0 ? null : entries;
     }
 

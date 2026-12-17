@@ -64,10 +64,12 @@ public static partial class NativeTranscript
     {
         var entries = previous.ToList();
         if (string.IsNullOrEmpty(jsonl)) return entries;
-        foreach (var raw in jsonl.Split('\n'))
+        // Line by line rather than Split: Split holds a second copy of the whole text, which
+        // doubled what a long transcript cost the backend's heap (#620).
+        foreach (var range in jsonl.AsSpan().Split('\n'))
         {
-            var line = raw.TrimEnd('\r');
-            if (line.Length == 0 || line[0] != '{') continue;
+            var line = jsonl.AsMemory(range).TrimEnd('\r');
+            if (line.Length == 0 || line.Span[0] != '{') continue;
             try
             {
                 using var document = JsonDocument.Parse(line);

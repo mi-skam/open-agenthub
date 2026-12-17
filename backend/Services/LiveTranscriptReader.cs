@@ -71,6 +71,11 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
         public string? Token;
         public string? TranscriptId;
         public long NextByte;
+        // Whether the cursor was placed at the transcript's tail yet (#620), and whether the
+        // first chunk then starts inside a line that has to be dropped.
+        public bool Positioned;
+        public bool DropPartialLine;
+        public bool Cut;
         public TranscriptEntry[] Entries = [];
         public DateTime UnsupportedUntil;
         public DateTime LastUsed;
@@ -80,6 +85,9 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
             PodIp = podIp;
             TranscriptId = null;
             NextByte = 0;
+            Positioned = false;
+            DropPartialLine = false;
+            Cut = false;
             Entries = [];
             UnsupportedUntil = default;
         }
@@ -109,7 +117,8 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
                 if (string.IsNullOrEmpty(follow.Token)) return null;
             }
 
-            for (var round = 0; round < MaxRoundsPerRead; round++)
+            var rounds = MaxRoundsPerRead;
+            for (var round = 0; round < rounds; round++)
             {
                 // Each round is confirmed on its own (IAgentPodRequests): caching the answer
                 // would reopen the window in which the address passes to another pod.
@@ -136,9 +145,36 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
                     follow.Reset(session.PodIp);
                     continue;
                 }
-                if (chunk.Text.Length > 0)
+                if (!follow.Positioned)
                 {
-                    follow.Entries = [.. NativeTranscript.Append(follow.Entries, chunk.Text)];
+                    follow.Positioned = true;
+                    // Only the newest TranscriptTail.MaxBytes are followed. Reading a long
+                    // session's file from byte zero took several polls of 32 MiB each, during
+                    // which the Workspace showed an old part of the conversation as the newest,
+                    // and every entry of it stayed in memory (#620). The first chunk carries the
+                    // size, so a long file costs that one chunk unparsed and a short one nothing.
+                    if (follow.NextByte == 0 && chunk.Size > TranscriptTail.MaxBytes)
+                    {
+                        // One byte early: a window that starts right after a newline keeps its first line.
+                        follow.NextByte = chunk.Size - TranscriptTail.MaxBytes - 1;
+                        follow.DropPartialLine = follow.Cut = true;
+                        rounds++;
+                        continue;
+                    }
+                }
+                var text = chunk.Text;
+                if (follow.DropPartialLine && text.Length > 0)
+                {
+                    var newline = text.IndexOf('\n');
+                    // A chunk without a newline is the rest of one line; the next one starts whole.
+                    text = newline < 0 ? "" : text[(newline + 1)..];
+                    follow.DropPartialLine = newline < 0 && chunk.Next < chunk.Size;
+                }
+                if (text.Length > 0)
+                {
+                    var previous = follow.Entries.Length == 0 && follow.Cut
+                        ? [TranscriptTail.Marker(TranscriptTail.FirstLine(text))] : follow.Entries;
+                    follow.Entries = [.. NativeTranscript.Append(previous, text)];
                     if (follow.Entries.Length > 0)
                         follow.Entries[0] = follow.Entries[0] with { SourceId = follow.TranscriptId };
                 }

@@ -88,10 +88,11 @@ public class ScrollbackRoundTripTests
         const string jsonl = "{\"type\":\"user\",\"message\":{\"content\":\"turn-2\"}}\n";
         var controller = Controller(new RecordingStore(), new ScrollbackService(null, jsonl));
 
-        var content = Assert.IsType<ContentResult>(await controller.GetTranscript(SessionId, CancellationToken.None));
+        var file = Assert.IsType<FileStreamResult>(await controller.GetTranscript(SessionId, CancellationToken.None));
 
-        Assert.Equal(jsonl, content.Content);
-        Assert.Equal("application/x-ndjson", content.ContentType);
+        using var reader = new StreamReader(file.FileStream);
+        Assert.Equal(jsonl, await reader.ReadToEndAsync());
+        Assert.Equal("application/x-ndjson", file.ContentType);
     }
 
     [Fact]
