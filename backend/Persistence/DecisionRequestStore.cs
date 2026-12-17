@@ -269,10 +269,8 @@ public sealed class InMemoryDecisionRequestStore : IDecisionRequestStore
     public async Task<IReadOnlyList<DecisionRequest>> ExpireDueAsync(DateTime now, CancellationToken ct = default)
     {
         var due = _items.Values.Where(r => r.Status == DecisionRequest.Pending && r.DeadlineAt <= now).Select(r => r.Id).ToList();
-        var closed = new List<DecisionRequest>();
-        foreach (var id in due)
-            if (await ResolveAsync(id, new DecisionResolution(DecisionRequest.Expired), ct) is { } r) closed.Add(r);
-        return closed;
+        var closed = await Task.WhenAll(due.Select(id => ResolveAsync(id, new DecisionResolution(DecisionRequest.Expired), ct)));
+        return closed.OfType<DecisionRequest>().ToList();
     }
 
     public Task DeleteBySessionAsync(string sessionId, CancellationToken ct = default)
