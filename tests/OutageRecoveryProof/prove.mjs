@@ -1,6 +1,7 @@
 // #621 outage proof, driven by prove.sh on a disposable k3s worker. See README.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire('/tmp/provider-switch-tools/package.json');
 const WebSocket = require('ws'), { Terminal } = require('@xterm/headless');
@@ -53,6 +54,32 @@ const podOf = id => { try { return json('-n', ns, 'get', 'pod', 'session-' + id)
 const modelRequests = async () => (await (await fetch(modelUrl + '/proof/requests', { signal: AbortSignal.timeout(10000) })).json());
 const sql = query => kubectl('-n', control, 'exec', 'postgres-0', '--', 'psql', '-U', 'agenthub', '-d', 'agenthub', '-At', '-c', query).trim();
 
+// Kills the agent CLI of one session pod, and nothing else. A signal sent from a process exec'd into
+// the pod is refused with EACCES, not EPERM, although both run as uid 1000 (run 49971554633): a
+// security module, not file ownership, rejects it, so the log below prints each process's label.
+// The runner is the node, so the proof kills from there. The container's PID 1 is the session
+// agent (server.js) and the CLI is its PTY child; only that one host pid is signalled. Matching by
+// name across the node would also hit the runner's own processes.
+function killAgentCli(podName) {
+  const status = json('-n', ns, 'get', 'pod', podName).status.containerStatuses.find(c => c.name === 'agent');
+  const containerId = status.containerID.replace(/^containerd:\/\//, '');
+  const root = JSON.parse(execFileSync('sudo', ['k3s', 'crictl', 'inspect', '-o', 'json', containerId], { encoding: 'utf8' })).info.pid;
+  const field = (pid, name) => fs.readFileSync('/proc/' + pid + '/status', 'utf8').match(new RegExp('^' + name + ':\\s*(.*)$', 'm'))?.[1];
+  const argv = pid => fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0');
+  const children = fs.readdirSync('/proc').filter(pid => /^\d+$/.test(pid)).filter(pid => {
+    try { return field(pid, 'PPid') === String(root); } catch { return false; }
+  });
+  for (const pid of children) {
+    let label = '-'; try { label = fs.readFileSync('/proc/' + pid + '/attr/current', 'utf8').trim(); } catch {}
+    log(podName, 'child of PID 1:', 'host pid', pid, 'pod pid', field(pid, 'NSpid')?.split(/\s+/).at(-1), 'uid', field(pid, 'Uid')?.split(/\s+/)[0], 'label', label, argv(pid).slice(0, 3).join(' '));
+  }
+  // The npm package may run as `node /usr/local/bin/claude`, so the name is argv[0] or argv[1].
+  const cli = children.filter(pid => argv(pid).slice(0, 2).some(arg => arg.split('/').at(-1) === 'claude'));
+  assert.equal(cli.length, 1, podName + ': expected one claude child of the session agent, found ' + cli.join(', '));
+  execFileSync('sudo', ['kill', '-KILL', cli[0]], { stdio: 'inherit' });
+  log(podName, 'SIGKILL sent to the agent CLI, host pid', cli[0]);
+}
+
 const created = [];
 try {
   await until(async () => { await api('credentials'); return true; }, 'backend ready');
@@ -78,9 +105,7 @@ try {
   // before its process exits, which is exactly what the recovery must respect.
   const failing = plan[2];
   failing.terminal.close();
-  // Processes of another user (a sandbox helper) answer EACCES; the CLI itself runs as the pod's user.
-  log(kubectl('-n', ns, 'exec', 'session-' + failing.id, '-c', 'agent', '--', 'node', '-e',
-    `const fs=require('fs');let killed=0;for(const pid of fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p))){if(+pid===1||+pid===process.pid)continue;let cmd='';try{cmd=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');}catch{continue;}if(/claude/.test(cmd)&&!/server\\.js|entrypoint/.test(cmd)){try{process.kill(+pid,'SIGKILL');killed++;console.log('killed',pid,cmd.replace(/\\0/g,' ').slice(0,80));}catch(e){console.log('skipped',pid,e.code);}}}if(!killed)process.exit(3);`).trim());
+  killAgentCli('session-' + failing.id);
   await until(async () => (await session(failing.id)).phase === 'Failed', 'self-failing session reports Failed', 120);
   log('self-failing: agent killed by SIGKILL, session reports Failed');
 

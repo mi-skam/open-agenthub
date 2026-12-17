@@ -9,8 +9,10 @@ Postgres, object storage, Kubernetes API and kubelet are real.
 Two backend replicas run against one database. Then:
 
 1. A Claude session and a Codex session each answer a first turn. A third Claude session has its CLI
-   killed with SIGKILL, and its session agent reports `Failed` (#535). A scheduled session runs
-   every minute.
+   killed with SIGKILL, and its session agent reports `Failed` (#535). The kill runs on the node,
+   not inside the pod: a signal from a process exec'd into the pod is refused with EACCES. The
+   script finds the agent container's PID 1 (the session agent) through `crictl inspect` and
+   signals only its `claude` child, by exact host pid. A scheduled session runs every minute.
 2. After a periodic state archive, `k3s-killall.sh` kills k3s, containerd and every container on
    the node. Backends and the database go down too. k3s starts again 200 s later.
 3. Checks:
