@@ -58,7 +58,8 @@ describe('open question dialog', () => {
   it('lists an open question under NEEDS YOU with its question', async () => {
     const wrapper = mount(HomeView, { props: { sessions: [asking, idle] } })
     await flushPromises()
-    expect(wrapper.find('.ny-title').text()).toBe('Asks')
-    expect(wrapper.find('.ny-sub').text()).toBe('Question open: Which database should the migration target?')
+    const item = wrapper.get('[data-inbox-item="question:' + asking.id + '"]')
+    expect(item.get('[data-inbox-open]').text()).toBe('Asks')
+    expect(item.get('.question').text()).toBe('The agent asks you to choose: Which database should the migration target?')
   })
 })

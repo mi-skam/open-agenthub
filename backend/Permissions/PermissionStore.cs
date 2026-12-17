@@ -192,6 +192,25 @@ public sealed class PermissionStore
         return list;
     }
 
+    /// <summary>
+    /// Every still-undecided request of the owner's sessions, oldest first, with when it was
+    /// asked. The "Needs you" inbox lists them across sessions (#613); the per-session poll above
+    /// only reached the session the owner happened to have open.
+    /// </summary>
+    public async Task<IReadOnlyList<(PermissionRequest Request, DateTime CreatedAt)>> ListPendingForOwnerAsync(string owner,
+        CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand("""
+            SELECT id, session_id, owner, tool, summary, decision, channel, message_ts, platform, created_at
+            FROM permission_requests WHERE owner=@o AND decision IS NULL ORDER BY created_at LIMIT 200
+            """);
+        cmd.Parameters.AddWithValue("o", owner);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<(PermissionRequest, DateTime)>();
+        while (await r.ReadAsync(ct)) list.Add((Map(r), r.GetDateTime(9)));
+        return list;
+    }
+
     /// <summary>Tool name of the newest still-undecided request of a session, or null.</summary>
     public async Task<string?> GetPendingBySessionAsync(string sessionId, CancellationToken ct = default)
     {
