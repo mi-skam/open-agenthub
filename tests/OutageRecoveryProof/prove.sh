@@ -89,7 +89,7 @@ kubectl -n agenthub rollout status deployment/agenthub-backend --timeout=240s
 # proof set is removed for the same reason: later steps must run the chart's own backend.
 release_replicas() {
   local entries
-  entries=$(kubectl -n agenthub get deployment/agenthub-backend -o json \
+  entries=$(kubectl -n agenthub get deployment/agenthub-backend -o json --show-managed-fields \
     | jq -r '[.metadata.managedFields | to_entries[] | select(.value.subresource == "scale") | .key] | reverse | .[]')
   for entry in $entries; do
     kubectl -n agenthub patch deployment/agenthub-backend --type=json \
@@ -102,7 +102,7 @@ cleanup() {
   kubectl -n agenthub set env deployment/agenthub-backend AgentHub__ClaudeAgentImage- AgentHub__CodexAgentImage- \
     AgentHub__AgentImagePullPolicy- AgentHub__InterruptionRecovery__BaseDelaySeconds- \
     AgentHub__InterruptionRecovery__MaxDelaySeconds- || true
-  kubectl -n agenthub get deployment/agenthub-backend -o json \
+  kubectl -n agenthub get deployment/agenthub-backend -o json --show-managed-fields \
     | jq -c '[.metadata.managedFields[] | {manager, operation, subresource}]' || true
   kubectl -n agenthub rollout status deployment/agenthub-backend --timeout=300s || true
   kubectl -n agenthub delete deployment/provider-switch-model service/provider-switch-model --ignore-not-found --wait=false || true
