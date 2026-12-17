@@ -121,4 +121,15 @@ if ((Get-ConfigValue $stalledOff 'AgentHub__StalledTurnNoticeMinutes') -ne '0' -
     throw 'stalled-turn limits set to 0 must render as 0.'
 }
 
+# #620: the history window and the trim of existing copies reach the backend; false is kept.
+if ((Get-ConfigValue $default 'AgentHub__HistoryMaxMiB') -ne '8' -or
+    (Get-ConfigValue $default 'AgentHub__HistoryTrimExisting') -ne 'true') {
+    throw 'default history window must render as 8 MiB with trimming on.'
+}
+$historyKept = Render-Chart @('--set', 'agent.historyMaxMiB=32', '--set', 'agent.historyTrimExisting=false')
+if ((Get-ConfigValue $historyKept 'AgentHub__HistoryMaxMiB') -ne '32' -or
+    (Get-ConfigValue $historyKept 'AgentHub__HistoryTrimExisting') -ne 'false') {
+    throw 'a configured history window and historyTrimExisting=false must render as set.'
+}
+
 Write-Output 'Helm runtime image rendering assertions passed (default, dev, fallback, override).'

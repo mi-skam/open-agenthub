@@ -476,6 +476,18 @@ public class AgentPodSpecFactoryTests
         Assert.Equal("0", offEnv.Single(item => item.Name == "AGENTHUB_STALLED_TURN_INTERRUPT_MINUTES").Value);
     }
 
+    // #620: the pod uploads only the newest part of its transcript; the window comes from the hub.
+    [Fact]
+    public void Build_PassesTheHistoryWindow()
+    {
+        var env = Assert.Single(Build(AgentKind.Claude, AgentAuthMode.ApiKey).Containers).Env;
+        Assert.Equal((8 * 1024 * 1024).ToString(), env.Single(item => item.Name == "AGENTHUB_HISTORY_MAX_BYTES").Value);
+        var request = new CreateSessionRequest { Agent = AgentKind.Claude, AuthMode = AgentAuthMode.ApiKey, Mode = SessionMode.Interactive };
+        var custom = AgentPodSpecFactory.Build(Record(AgentKind.Claude, AgentAuthMode.ApiKey, SessionMode.Interactive), request,
+            Context() with { Runtime = new AgentPodRuntimeSettings { HistoryMaxBytes = TranscriptTail.Bytes(32) } });
+        Assert.Equal((32 * 1024 * 1024).ToString(), Assert.Single(custom.Containers).Env.Single(item => item.Name == "AGENTHUB_HISTORY_MAX_BYTES").Value);
+    }
+
     [Fact]
     public void Build_ClaudeAutoPreservesLegacyPodShape()
     {

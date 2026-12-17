@@ -165,6 +165,11 @@ agent:
   # archive is never cut, so resume is unaffected. Raising it later does not bring trimmed
   # history back. Each read costs the backend memory in proportion to it (docs/transcripts.md).
   historyMaxMiB: 8
+  # Trim stored copies from before this limit (or above a lowered one): shortly after the
+  # backend starts, then daily, one replica at a time, skipping sessions whose pod is still there.
+  # Each trimmed session is logged. false keeps stored copies as they are; they are still read
+  # only up to historyMaxMiB.
+  historyTrimExisting: true
   # Smallest CPU/memory request a session may ask for. Below it the pod reserves next to nothing
   # on its node and is among the first evicted under memory pressure (docs/session-resources.md).
   minCpu: 50m
