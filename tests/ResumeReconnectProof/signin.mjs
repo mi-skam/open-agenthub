@@ -46,12 +46,14 @@ const readErrors = () => page.evaluate(() => {
 const snapshots = []
 const stopAt = Number(process.env.STOP_S || 0)
 let wrapper
+let toastShot = false
 for (let s = 0; s < WATCH_S; s++) {
   if (stopAt && s === 3) { wrapper = await stopBackend(); console.log(`[${at()}] backend stopped`) }
   if (stopAt && s === 3 + stopAt) { await startBackend(wrapper, `${OUT}/backend-restart.log`); console.log(`[${at()}] backend started again`) }
   const now = await readErrors()
   const key = JSON.stringify(now)
   if (snapshots.at(-1)?.key !== key) { snapshots.push({ t: at(), key, ...now }); console.log(`[${at()}]`, key) }
+  if (!toastShot && now.toasts.length) { toastShot = true; await page.screenshot({ path: `${OUT}/${LABEL}-toast.png` }) }
   if (s === 1) await page.screenshot({ path: `${OUT}/${LABEL}-after.png` })
   if (stopAt && s === 2 + stopAt) await page.screenshot({ path: `${OUT}/${LABEL}-backend-down.png` })
   await sleep(1000)

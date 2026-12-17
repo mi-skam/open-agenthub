@@ -1,6 +1,7 @@
-// #604: the Workspace comes back on its own after a hidden tab, a network drop and a backend
-// restart, without a reload. Real backend (OIDC, real sign-in through the local issuer), real
-// kube-apiserver; this script plays the kubelet and a session agent, and drives Chromium.
+// #604: the session's terminal comes back on its own after a network drop, a backend restart and
+// a hidden tab, without a reload. Real backend (OIDC, real sign-in through the local issuer, see
+// start.sh), real kube-apiserver; this script plays the kubelet and a session agent, and drives
+// Chromium.
 //
 // The stand-in agent behaves like common/server.js where it matters here: every socket that
 // attaches is first sent the whole scrollback, then live output. Its output is one marker line
@@ -8,18 +9,28 @@
 // counter moves) from "looks connected" (it does not), and a replay written on top of the old
 // screen shows up as a second marker line.
 //
-// Scenarios (SCENARIOS=drop,hidden-restart,freeze):
-//   drop            the network goes away for DROP_S: the page sees "offline", every open
-//                   connection goes silent without closing (net-proxy.mjs), then "online".
-//   hidden-restart  the tab is hidden, the backend is stopped and started again while hidden,
-//                   then the tab is shown.
-//   freeze          the page is frozen (Page lifecycle, as Chrome does with background tabs and
-//                   a sleeping laptop), the network drops and returns meanwhile, then it resumes.
+// Scenarios (SCENARIOS=drop,restart,hidden-restart,hidden-silent-drop):
+//   drop                the network goes away for DROP_S: the page sees "offline", every open
+//                       connection goes silent without closing (net-proxy.mjs), then "online".
+//   restart             the backend is stopped and started again (RESTART_S down).
+//   hidden-restart      the same while the tab is hidden; the tab is shown 10 s after the backend
+//                       is back.
+//   hidden-silent-drop  the tab is hidden for HIDDEN_S (default 65) and meanwhile the network drops
+//                       and returns without the page being told (no offline/online event: a
+//                       laptop asleep on the same Wi-Fi). Only the time away says the socket is stale.
 // Each is measured from the moment the page could recover ("restored") to the counter moving
 // again; the budget is BUDGET_S (default 15), observed for up to OBSERVE_S (default 60).
 //
+// Hidden is SIMULATED: document.visibilityState is overridden in the page and a real
+// visibilitychange event is dispatched. No browser available to the proof hides a page for real:
+// headless-shell keeps a background tab "visible" and ignores Page.setWebLifecycleState, and the
+// integrated browser runs with backgrounding disabled (a second tab, a minimised window and
+// setWebLifecycleState all left it "visible" without an event). So what this shows is the
+// page's reaction to the event, not Chrome's background throttling; freeze/resume and the
+// back/forward cache are covered by unit tests only (lib/reconnect.test.js).
+//
 // Env: UI, CONTROL (net-proxy control, default http://127.0.0.1:5199), KUBECONFIG, KUBECTL,
-// CHROME, PW_MODULE, OUT, AGENT_PORT (7699), POD_IP (127.0.0.5), LABEL (for the output files).
+// CHROME, PW_MODULE, OUT, LABEL, AGENT_PORT (7699), POD_IP (127.0.0.5), DROP_S, RESTART_S, HIDDEN_S.
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -37,7 +48,9 @@ const IP = process.env.POD_IP || '127.0.0.5'
 const BUDGET_S = Number(process.env.BUDGET_S || 15)
 const OBSERVE_S = Number(process.env.OBSERVE_S || 60)
 const DROP_S = Number(process.env.DROP_S || 20)
-const SCENARIOS = (process.env.SCENARIOS || 'drop,hidden-restart,freeze').split(',')
+const RESTART_S = Number(process.env.RESTART_S || 15)
+const HIDDEN_S = Number(process.env.HIDDEN_S || 65)
+const SCENARIOS = (process.env.SCENARIOS || 'drop,restart,hidden-restart,hidden-silent-drop').split(',')
 const kubectl = (...args) => execFileSync(process.env.KUBECTL || 'kubectl', ['--kubeconfig', process.env.KUBECONFIG, '-n', 'agenthub-sessions', ...args], { encoding: 'utf8' })
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const results = []
@@ -67,10 +80,27 @@ setInterval(() => {
 }, 1000)
 
 // ---- page helpers ---------------------------------------------------------------------------
+// See the header: the visibility is simulated, the event is a real DOM event.
+function setVisibility(page, state) {
+  return page.evaluate(value => {
+    window.__proofVisibility = value
+    if (!window.__proofVisibilityPatched) {
+      window.__proofVisibilityPatched = true
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__proofVisibility })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__proofVisibility === 'hidden' })
+    }
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+}
+async function openTerminal(page) {
+  const tab = page.getByRole('button', { name: 'Terminal', exact: true }).first()
+  await tab.waitFor({ timeout: 30000 })
+  await tab.click()
+}
 async function screen(page) {
   return page.evaluate(() => {
-    const rows = document.querySelector('.term-wrap .xterm-rows')?.innerText || ''
-    const status = document.querySelector('.term-wrap .status')?.textContent?.trim() || ''
+    const rows = document.querySelector('.term-wrap .terminal-only .xterm-rows')?.innerText || ''
+    const status = document.querySelector('[data-connection-status]')?.dataset.state || ''
     const ticks = [...rows.matchAll(/tick (\d+)/g)].map(m => Number(m[1]))
     return { status, markers: (rows.match(/HISTORY-MARKER/g) || []).length, tick: ticks.length ? Math.max(...ticks) : 0, visibility: document.visibilityState }
   })
@@ -90,7 +120,7 @@ async function measureRecovery(page, name, restoredAt) {
   const seconds = (Date.now() - restoredAt) / 1000
   await page.screenshot({ path: `${OUT}/${LABEL}-${name}.png` })
   check(`${name}: live output reaches the page again without a reload`, recovered && seconds <= BUDGET_S,
-    recovered ? `${seconds.toFixed(1)} s after restore (status "${last.status}")` : `still frozen at tick ${last.tick} (agent at ${tick}) ${OBSERVE_S} s after restore, status "${last.status}"`)
+    recovered ? `${seconds.toFixed(1)} s after restore (status "${last.status}")` : `still at tick ${last.tick} (agent at ${tick}) ${OBSERVE_S} s after restore, status "${last.status}"`)
   check(`${name}: the replay redraws the screen instead of repeating the history`, last.markers === 1, `${last.markers} marker line(s) on screen`)
   return { recovered, seconds, ...last }
 }
@@ -131,16 +161,16 @@ async function measureRecovery(page, name, restoredAt) {
   log('session', id, 'running at', IP)
 
   await page.goto(`${UI}/s/${id}`)
-  await page.waitForSelector('[data-open-workspace]', { timeout: 30000 })
-  await page.click('[data-open-workspace]')
+  // The session's Terminal tab: the agent's PTY over the terminal WebSocket.
+  await openTerminal(page)
   for (let i = 0; i < 120 && (await screen(page)).tick === 0; i++) await sleep(250)
   const first = await screen(page)
-  check('the Workspace is live before the scenarios', first.tick > 0 && first.markers === 1, JSON.stringify(first))
-  const loadsBefore = loads
+  check('the terminal is live before the scenarios', first.tick > 0 && first.markers === 1, JSON.stringify(first))
   const scenarioResults = {}
 
   for (const name of SCENARIOS) {
     log(`--- ${name}`)
+    const loadsBefore = loads
     let restoredAt
     if (name === 'drop') {
       await context.setOffline(true)
@@ -150,46 +180,35 @@ async function measureRecovery(page, name, restoredAt) {
       await control('/restore')
       await context.setOffline(false)
       restoredAt = Date.now()
-    } else if (name === 'hidden-restart') {
-      const other = await context.newPage()
-      await other.goto('about:blank')
-      await other.bringToFront()
-      log('tab hidden:', (await screen(page)).visibility)
-      await sleep(5000)
+    } else if (name === 'restart' || name === 'hidden-restart') {
+      const hidden = name === 'hidden-restart'
+      if (hidden) { await setVisibility(page, 'hidden'); await sleep(5000) }
       const wrapper = await stopBackend()
-      log('backend stopped')
-      await sleep(15000)
+      log('backend stopped for', RESTART_S, 's')
+      await sleep(RESTART_S * 1000)
       await startBackend(wrapper, `${OUT}/backend-restart.log`)
-      log('backend up again; tab still hidden')
-      await sleep(10000)
-      await page.bringToFront()
-      await other.close()
+      log('backend up again')
+      if (hidden) { await sleep(10000); await setVisibility(page, 'visible'); log('tab shown') }
       restoredAt = Date.now()
-      log('tab shown:', (await screen(page)).visibility)
-    } else if (name === 'freeze') {
-      const cdp = await context.newCDPSession(page)
-      // Chrome only freezes a hidden page.
-      const other = await context.newPage()
-      await other.bringToFront()
-      await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
-      log('page frozen')
+    } else if (name === 'hidden-silent-drop') {
+      await setVisibility(page, 'hidden')
+      const hiddenAt = Date.now()
       await sleep(3000)
       await control('/drop')
-      await sleep(5000)
+      await sleep(10000)
       await control('/restore')
-      await sleep(5000)
-      await cdp.send('Page.setWebLifecycleState', { state: 'active' })
-      await page.bringToFront()
-      await other.close()
+      log('network back, page not told; tab stays hidden for', HIDDEN_S, 's in total')
+      await sleep(Math.max(0, HIDDEN_S * 1000 - (Date.now() - hiddenAt)))
+      await setVisibility(page, 'visible')
       restoredAt = Date.now()
-      log('page resumed')
     }
-    scenarioResults[name] = await measureRecovery(page, name, restoredAt)
+    const result = await measureRecovery(page, name, restoredAt)
+    result.reloaded = loads !== loadsBefore
+    check(`${name}: recovered without a page load`, result.recovered && !result.reloaded, `page loads: ${loads - loadsBefore}`)
+    scenarioResults[name] = result
     // The next scenario starts from a live page either way.
-    if (!scenarioResults[name].recovered) { await page.reload(); await page.click('[data-open-workspace]').catch(() => {}); await sleep(3000) }
+    if (!result.recovered) { await page.reload(); await openTerminal(page).catch(() => {}); await sleep(3000) }
   }
-  check('no scenario needed a reload to recover', Object.values(scenarioResults).every(r => r.recovered) && loads === loadsBefore,
-    `page loads during the recovered scenarios: ${loads - loadsBefore}`)
 
   log('terminal sockets', JSON.stringify(sockets.map(s => [s.opened / 1000, s.closed && s.closed / 1000])))
   log('agent attaches', attaches)
