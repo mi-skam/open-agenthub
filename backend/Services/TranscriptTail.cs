@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AgentHub.Api.Storage;
+using Microsoft.Extensions.Configuration;
 
 namespace AgentHub.Api.Services;
 
@@ -11,14 +12,26 @@ namespace AgentHub.Api.Services;
 /// <param name="StartByte">Where <see cref="Text"/> starts in the object; zero when nothing was cut.</param>
 public sealed record TranscriptTail(string Text, long StartByte)
 {
+    public const int DefaultMiB = 8;
+    public const int MinMiB = 1;
+    // An upper bound, so that a slip such as 800 cannot bring back the whole-file reads the
+    // window exists to prevent; memory per read grows with the window (docs/transcripts.md).
+    public const int MaxMiB = 64;
+
+    /// <summary>The configured window in bytes, clamped.</summary>
+    public static int Bytes(int mib) => Math.Clamp(mib, MinMiB, MaxMiB) * 1024 * 1024;
+
+    public static int Bytes(IConfiguration configuration)
+        => Bytes(configuration.GetValue("AgentHub:HistoryMaxMiB", DefaultMiB));
+
     /// <summary>
-    /// How much of a transcript the hub reads to show a conversation. The object in storage is
+    /// How much of a transcript the hub reads to show a conversation, by default. The object in storage is
     /// the provider's whole file and has no size limit: the pod uploads it as it is. Reading it
     /// whole into one string per page exhausted the heap of a backend held to the chart's 512 Mi
     /// limit: a 47 MB transcript failed now and then, a 190 MB one on every open. 8 MiB of JSONL
     /// is roughly 1,400 conversation entries; docs/transcripts.md has the measurements.
     /// </summary>
-    public const int MaxBytes = 8 * 1024 * 1024;
+    public const int MaxBytes = DefaultMiB * 1024 * 1024;
 
     public bool Cut => StartByte > 0;
 

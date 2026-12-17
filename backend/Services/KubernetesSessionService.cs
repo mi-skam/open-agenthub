@@ -2566,7 +2566,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     }
 
     /// <summary>
-    /// The newest <see cref="TranscriptTail.MaxBytes"/> of the transcript joined with the newer
+    /// The newest <see cref="AgentHubOptions.HistoryMaxMiB"/> of the transcript joined with the newer
     /// database tail, which is all a reader is shown (#620). The object itself is never read whole.
     /// </summary>
     private async Task<TranscriptTail?> ReadTranscriptWindowAsync(string owner, string id, CancellationToken ct)
@@ -2574,7 +2574,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
         TranscriptTail? window = null;
         var text = await TranscriptReader.ReadTranscriptAsync(
-            async token => (window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.MaxBytes, token))?.Text,
+            async token => (window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), token))?.Text,
             sources.ReadTail, ct);
         return text is null ? null : new TranscriptTail(text, window?.StartByte ?? 0);
     }
@@ -2593,7 +2593,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     {
         if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
         var tail = await sources.ReadTail(ct);
-        var window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.MaxBytes, ct);
+        var window = await TranscriptTail.ReadAsync(_artifacts, sources.Key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct);
         if (window is null || (window.Text.Length == 0 && !window.Cut))
             return tail is null ? null : new MemoryStream(Encoding.UTF8.GetBytes(tail), writable: false);
         if (string.IsNullOrEmpty(tail) || window.Text.Contains(tail, StringComparison.Ordinal))
@@ -2934,7 +2934,8 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
                 TelemetryOtlpEndpoint = _opts.TelemetryOtlpEndpoint,
                 AccountLimitThreshold = Math.Clamp(_opts.AccountLimitThreshold, 1, 100),
                 StalledTurnNoticeMinutes = Math.Clamp(_opts.StalledTurnNoticeMinutes, 0, 1440),
-                StalledTurnInterruptMinutes = Math.Clamp(_opts.StalledTurnInterruptMinutes, 0, 1440)
+                StalledTurnInterruptMinutes = Math.Clamp(_opts.StalledTurnInterruptMinutes, 0, 1440),
+                HistoryMaxBytes = TranscriptTail.Bytes(_opts.HistoryMaxMiB)
             }
         };
     }
@@ -3199,4 +3200,8 @@ public sealed class AgentHubOptions
     /// <summary>Minutes without progress after which the runtime interrupts an Autonomous or
     /// Scheduled run, which nobody watches; 0 turns it off. Never applies to Interactive sessions.</summary>
     public int StalledTurnInterruptMinutes { get; set; } = 60;
+    /// <summary>MiB of a session's transcript kept for its readable history: read from storage,
+    /// followed live and uploaded by the pod (docs/transcripts.md, #620). Clamped to
+    /// <see cref="TranscriptTail.MinMiB"/>..<see cref="TranscriptTail.MaxMiB"/>.</summary>
+    public int HistoryMaxMiB { get; set; } = TranscriptTail.DefaultMiB;
 }

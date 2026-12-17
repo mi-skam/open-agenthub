@@ -1170,6 +1170,52 @@ test('common transport uploads the native transcript next to the scrollback once
   assert.equal(harness.pipeSpawns.filter(c => c.cmd === 'curl').length, 1);
 });
 
+// #620: a long session's file is hundreds of megabytes. Object storage gets its newest part only,
+// cut at a line boundary; the CLI's own file is left whole for the resume.
+test('common transport uploads only the newest history window of a long transcript', async () => {
+  const file = '/home/agent/.claude/projects/-workspace-repo/long.jsonl';
+  const lines = Array.from({ length: 3000 }, (_, i) => JSON.stringify({ n: i, text: 'x'.repeat(1000) }) + '\n');
+  const files = { [file]: lines.join('') };
+  const harness = createHarness({
+    AGENTHUB_CALLBACK_URL: 'https://backend.invalid/internal/session',
+    AGENTHUB_CALLBACK_TOKEN: 'synthetic-callback-token',
+    AGENTHUB_TRANSCRIPT_PUT_URL: 'https://storage.invalid/transcript',
+    AGENTHUB_HISTORY_MAX_BYTES: String(1024 * 1024)
+  }, { findTranscript: () => file }, { files });
+  harness.intervals[0].callback();
+  await tick();
+  const s3 = harness.pipeSpawns.find(c => c.cmd === 'curl');
+  const curl = harness.children[harness.pipeSpawns.indexOf(s3)];
+  const uploaded = curl.stdinWrites.join('');
+  assert.ok(Buffer.byteLength(uploaded) <= 1024 * 1024);
+  assert.ok(Buffer.byteLength(uploaded) > 1024 * 1024 - 1100);
+  assert.ok(files[file].endsWith(uploaded));
+  assert.ok(lines.includes(uploaded.slice(0, uploaded.indexOf('\n') + 1)), 'starts with a whole line');
+  curl.emitExit(0);
+  await tick();
+  const hub = harness.requests.find(r => r.url.endsWith('/transcript'));
+  assert.ok(hub.options.body.length <= MAX_BUFFER);
+  assert.ok(files[file].endsWith(hub.options.body));
+  assert.equal(harness.writes.filter(w => w.file === file).length, 0, 'the CLI file is not rewritten');
+});
+
+test('a history window outside 1-64 MiB falls back to 8 MiB', async () => {
+  const file = '/home/agent/.claude/projects/-workspace-repo/long.jsonl';
+  const files = { [file]: (JSON.stringify({ text: 'y'.repeat(1000) }) + '\n').repeat(3000) };
+  for (const value of ['1', '999999999999', 'many']) {
+    const harness = createHarness({
+      AGENTHUB_CALLBACK_URL: 'https://backend.invalid/internal/session',
+      AGENTHUB_CALLBACK_TOKEN: 'synthetic-callback-token',
+      AGENTHUB_TRANSCRIPT_PUT_URL: 'https://storage.invalid/transcript',
+      AGENTHUB_HISTORY_MAX_BYTES: value
+    }, { findTranscript: () => file }, { files });
+    harness.intervals[0].callback();
+    await tick();
+    const s3 = harness.pipeSpawns.find(c => c.cmd === 'curl');
+    assert.equal(harness.children[harness.pipeSpawns.indexOf(s3)].stdinWrites.join(''), files[file], value);
+  }
+});
+
 test('common transport sends the hub the capped tail of the transcript cut at a line boundary', async () => {
   const file = '/home/agent/.codex/sessions/2026/10/10/rollout-x-' + 'a'.repeat(8) + '.jsonl';
   const line = '{"n":' + '1'.repeat(MAX_BUFFER / 2) + '}\n';

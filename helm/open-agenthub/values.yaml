@@ -159,6 +159,12 @@ agent:
   # 0 turns either off. Takes effect when a session pod starts. Codex only for now.
   stalledTurnNoticeMinutes: 20
   stalledTurnInterruptMinutes: 60
+  # MiB of each session's transcript kept as its readable history (Workspace, shared links,
+  # remote API, MCP tools), 1-64. Pods upload only this newest part, and a background job trims
+  # stored copies above it once, oldest part first. The agent's own conversation in the state
+  # archive is never cut, so resume is unaffected. Raising it later does not bring trimmed
+  # history back. Each read costs the backend memory in proportion to it (docs/transcripts.md).
+  historyMaxMiB: 8
   # Smallest CPU/memory request a session may ask for. Below it the pod reserves next to nothing
   # on its node and is among the first evicted under memory pressure (docs/session-resources.md).
   minCpu: 50m

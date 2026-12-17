@@ -260,6 +260,27 @@ test('a resumed session appends the turns its archive missed before the agent st
   assert.equal(harness.terminals.length, 1);
 });
 
+// #620: past the history window the hub's copy is the file's newest part, which starts at a line
+// inside the restored file rather than at its beginning.
+const turns = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => '{"n":' + (from + i) + '}\n').join('');
+
+test('a resumed session appends what a newest-part copy has beyond its archive', async () => {
+  const harness = resumeHarness(turns(1, 10), turns(6, 14));
+  await tick(); await tick();
+  const written = harness.writes.find(w => w.file === FILE + '.agenthub-tmp');
+  assert.equal(Buffer.from(written.data).toString(), turns(1, 14));
+  assert.equal(harness.terminals.length, 1);
+});
+
+test('a resumed session keeps its archive when a newest-part copy is older or another history', async () => {
+  for (const stored of [turns(6, 10), turns(4, 8), '{"n":6}\n{"other":1}\n', '{"n":11}\n{"n":12}\n']) {
+    const harness = resumeHarness(turns(1, 10), stored);
+    await tick(); await tick();
+    assert.equal(harness.writes.filter(w => w.file.startsWith(FILE)).length, 0, JSON.stringify(stored));
+    assert.equal(harness.terminals.length, 1);
+  }
+});
+
 test('a resumed session keeps its archive when the hub has nothing newer or another history', async () => {
   for (const stored of ['', '{"n":1}\n', '{"other":1}\n{"other":2}\n']) {
     const harness = resumeHarness('{"n":1}\n', stored);
