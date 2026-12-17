@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
 
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .mobile-sessions { display: none; }
-.topbar { height: 56px; flex-shrink: 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 24px; }
+.topbar { position: relative; height: 56px; flex-shrink: 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 24px; }
 .spacer { flex: 1; }
 .icon-btn { width: 34px; height: 34px; border-radius: 10px; border: none; background: none; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; padding: 0; }
 .icon-btn:hover, .icon-btn.on { background: var(--panel-2); color: var(--text); }

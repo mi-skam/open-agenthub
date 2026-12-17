@@ -91,4 +91,11 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .r-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .r-title { font-size: 13px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 .r-meta { font-size: 11px; line-height: 1.4; color: var(--muted-3); font-family: var(--mono); overflow-wrap: anywhere; }
+/* On a phone the top bar leaves the search box a few dozen pixels, and a dropdown that only spans
+   the box wraps every title a letter per line. There it spans the top bar instead, which App.vue
+   makes the positioned ancestor. */
+@media (max-width: 760px) {
+  .search-wrap { position: static; }
+  .results { left: 12px; right: 12px; }
+}
 </style>
