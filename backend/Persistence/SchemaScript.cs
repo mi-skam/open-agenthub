@@ -53,6 +53,7 @@ public static class SchemaScript
         "PostgresSecretRequestStore",
         "PostgresSessionExecutionStore",
         "PostgresSessionFileRegistry",
+        "PostgresSessionInterruptionStore",
         "PostgresSessionMessageStore",
         "PostgresSessionOrderStore",
         "PostgresSessionStore",
