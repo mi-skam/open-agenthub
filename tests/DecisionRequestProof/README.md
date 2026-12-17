@@ -41,7 +41,7 @@ AGENT=codex  RUNTIME=$S/rt CLI_BIN=$S/clis/node_modules/.bin OUT=$S/out MCP_CONF
 
 `browser.mjs` answers from the real web app while the CLI waits (`proof.mjs` with
 `ANSWER_BY=browser ANSWER_AFTER=0`). The host listens on `PROOF_URL` (8081: a session pod already
-has its own server on 8080). Vite runs with `frontend/vite.proof.config.mjs` so `/api` reaches it.
+has its own server on 8080). Vite runs with `vite.proof.config.mjs` from this directory so `/api` reaches it.
 Requests without `X-Proof-User` act as the user last chosen with `POST /__as/{user}`. The script
 seeds a tool approval on the other session, then:
 - a viewer gets the decision without controls and is not shown the approval;
@@ -51,7 +51,7 @@ seeds a tool approval on the other session, then:
 - afterwards the list and the count are empty, and the page has no errors.
 
 ```sh
-cd frontend && npx vite --config vite.proof.config.mjs --host 0.0.0.0 --port 5173 --strictPort &
+cd frontend && npx vite --config ../tests/DecisionRequestProof/vite.proof.config.mjs --host 0.0.0.0 --port 5173 --strictPort &
 CDP=http://<browser pod>:9222 APP=http://<this pod>:5173 HOST=http://127.0.0.1:8081 OUT=$S/out \
   NODE_PATH=<dir>/node_modules node tests/DecisionRequestProof/browser.mjs   # playwright-core there
 ```
