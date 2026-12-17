@@ -30,6 +30,10 @@ on:
         type: choice
         options: [journal, runtime, held]
         default: journal
+      prove_outage_recovery:
+        description: "Kill the whole node with running Claude/Codex sessions; they must come back (#621)"
+        type: boolean
+        default: false
       prove_workspace_pvc:
         description: "Prove persistent session workspace mounts and pause/resume on real kubelet"
         type: boolean
@@ -126,7 +130,7 @@ jobs:
           cache-from: type=gha,scope=artifact-renderer-amd64
 
       - name: Build native Claude for provider replacement proof
-        if: github.event_name == 'workflow_dispatch' && (inputs.prove_provider_switch || inputs.prove_provider_recovery || inputs.prove_provider_emptydir)
+        if: github.event_name == 'workflow_dispatch' && (inputs.prove_provider_switch || inputs.prove_provider_recovery || inputs.prove_provider_emptydir || inputs.prove_outage_recovery)
         uses: docker/build-push-action@v7
         with:
           context: ./agent-runtime
@@ -137,7 +141,7 @@ jobs:
           cache-from: type=gha,scope=agent-runtime-claude-amd64
 
       - name: Build native Codex for provider replacement proof
-        if: github.event_name == 'workflow_dispatch' && (inputs.prove_provider_switch || inputs.prove_provider_recovery || inputs.prove_provider_emptydir)
+        if: github.event_name == 'workflow_dispatch' && (inputs.prove_provider_switch || inputs.prove_provider_recovery || inputs.prove_provider_emptydir || inputs.prove_outage_recovery)
         uses: docker/build-push-action@v7
         with:
           context: ./agent-runtime
@@ -212,6 +216,11 @@ jobs:
           PROOF_REPOSITORY: ${{ inputs.prove_provider_emptydir && '1' || '0' }}
           PROOF_RECOVERY_SCOPE: ${{ inputs.provider_recovery_scope || 'journal' }}
         run: bash tests/ProviderSwitchProof/prove.sh
+
+      - name: Prove sessions come back after a node outage
+        if: github.event_name == 'workflow_dispatch' && inputs.prove_outage_recovery
+        timeout-minutes: 40
+        run: bash tests/OutageRecoveryProof/prove.sh
 
       - name: Upgrade in place keeps the release healthy
         env:

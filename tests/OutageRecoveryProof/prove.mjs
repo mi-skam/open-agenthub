@@ -1,0 +1,175 @@
+// #621 outage proof, driven by prove.sh on a disposable k3s worker. See README.md.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+const require = createRequire('/tmp/provider-switch-tools/package.json');
+const WebSocket = require('ws'), { Terminal } = require('@xterm/headless');
+const ns = 'agenthub-sessions', control = 'agenthub';
+const kubectl = (...args) => execFileSync('kubectl', args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
+const json = (...args) => JSON.parse(kubectl(...args, '-o', 'json'));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const backendUrl = process.env.PROOF_BACKEND_URL;
+const modelUrl = process.env.PROOF_MODEL_HOST_URL;
+const key = Buffer.from(json('-n', control, 'get', 'secret', 'agenthub-api-key').data['api-key'], 'base64').toString();
+const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Connection: 'close' };
+const log = (...parts) => console.log(new Date().toISOString(), ...parts);
+
+async function until(fn, description, seconds = 300) {
+  let error;
+  for (const deadline = Date.now() + seconds * 1000; Date.now() < deadline;) {
+    try { const value = await fn(); if (value) return value; } catch (caught) { error = caught; }
+    await sleep(1000);
+  }
+  throw new Error(description + ': ' + (error?.message ?? 'timeout'));
+}
+async function api(route, method = 'GET', body, expected = 200) {
+  const response = await fetch(backendUrl + '/api/' + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const text = await response.text();
+  assert.equal(response.status, expected, method + ' ' + route + ': ' + text);
+  return text ? JSON.parse(text) : null;
+}
+async function openTerminal(id) {
+  return until(async () => {
+    const term = new Terminal({ cols: 120, rows: 36, allowProposedApi: true });
+    const socket = new WebSocket(backendUrl.replace(/^http/, 'ws') + '/ws/sessions/' + id + '/terminal', { headers: { Authorization: 'Bearer ' + key } });
+    socket.on('message', data => term.write(data.toString()));
+    term.onData(data => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'input', data })); });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('no upstream terminal output')), 10000);
+        socket.once('message', () => { clearTimeout(timer); resolve(); });
+        socket.once('close', code => { clearTimeout(timer); reject(new Error('terminal closed ' + code)); });
+        socket.once('error', error => { clearTimeout(timer); reject(error); });
+        socket.once('unexpected-response', (request, response) => { clearTimeout(timer); response.resume(); reject(new Error('terminal HTTP ' + response.statusCode)); });
+      });
+    } catch (error) { socket.terminate(); term.dispose(); throw error; }
+    socket.send(JSON.stringify({ type: 'resize', cols: 120, rows: 36 }));
+    return { close() { socket.close(); term.dispose(); } };
+  }, 'connect terminal ' + id, 240);
+}
+const session = id => api('sessions/' + id);
+const conversationHas = async (id, text) => (await api('sessions/' + id + '/conversation?offset=0&max=500')).entries?.some(entry => entry.text?.includes(text));
+const podOf = id => { try { return json('-n', ns, 'get', 'pod', 'session-' + id); } catch { return null; } };
+const modelRequests = async () => (await (await fetch(modelUrl + '/proof/requests', { signal: AbortSignal.timeout(10000) })).json());
+const sql = query => kubectl('-n', control, 'exec', 'postgres-0', '--', 'psql', '-U', 'agenthub', '-d', 'agenthub', '-At', '-c', query).trim();
+
+const created = [];
+try {
+  await until(async () => { await api('credentials'); return true; }, 'backend ready');
+  await api('credentials', 'PUT', { anthropicApiKey: 'synthetic-claude-proof', openAiApiKey: 'synthetic-codex-proof' }, 204);
+
+  // Two sessions that must come back, one whose agent fails on its own and must not.
+  const plan = [
+    { name: 'claude', agent: 'Claude', first: 'SWITCH-PROOF-101', after: 'SWITCH-PROOF-102' },
+    { name: 'codex', agent: 'Codex', first: 'SWITCH-PROOF-201', after: 'SWITCH-PROOF-202' },
+    { name: 'self-failing', agent: 'Claude', first: 'SWITCH-PROOF-301' }
+  ];
+  for (const item of plan) {
+    const value = await api('sessions', 'POST', { title: 'Outage proof ' + item.name, agent: item.agent, authMode: 'ApiKey', mode: 'Interactive', prompt: item.first, autoApprove: true });
+    item.id = value.id; created.push(value.id);
+    item.terminal = await openTerminal(item.id);
+    await until(() => conversationHas(item.id, 'Answer ' + item.first), item.name + ': first real CLI answer', 420);
+    log(item.name, 'answered', item.first, 'in session', item.id);
+  }
+  const scheduled = await api('sessions', 'POST', { title: 'Outage proof schedule', agent: 'Claude', authMode: 'ApiKey', mode: 'Scheduled', schedule: '* * * * *', prompt: 'SWITCH-PROOF-401' });
+  created.push(scheduled.id);
+
+  // The agent's own failure: kill the CLI with SIGKILL. The session agent reports Failed (#535)
+  // before its process exits, which is exactly what the recovery must respect.
+  const failing = plan[2];
+  failing.terminal.close();
+  kubectl('-n', ns, 'exec', 'session-' + failing.id, '-c', 'agent', '--', 'node', '-e',
+    `const fs=require('fs');for(const pid of fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p))){if(+pid===1||+pid===process.pid)continue;let cmd='';try{cmd=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');}catch{continue;}if(/claude/.test(cmd)&&!/server\\.js|entrypoint/.test(cmd)){process.kill(+pid,'SIGKILL');console.log('killed',pid,cmd.replace(/\\0/g,' ').slice(0,80));}}`);
+  await until(async () => (await session(failing.id)).phase === 'Failed', 'self-failing session reports Failed', 120);
+  log('self-failing: agent killed by SIGKILL, session reports Failed');
+
+  // Give each pod time for a periodic state archive after its answer (first tick 30 s, then every 2 min).
+  await sleep(150000);
+  const survivors = plan.slice(0, 2);
+  for (const item of survivors) item.uid = podOf(item.id).metadata.uid;
+  const jobsBefore = new Set(json('-n', ns, 'get', 'jobs').items.map(job => job.metadata.uid));
+
+  // ------------------------------------------------------------------ the outage
+  for (const item of survivors) item.terminal.close();
+  const outageAt = new Date();
+  log('OUTAGE: killing every k3s process and container on the node');
+  execFileSync('sudo', ['/usr/local/bin/k3s-killall.sh'], { stdio: 'inherit' });
+  // Long enough for the every-minute schedule to miss several runs.
+  await sleep(200000);
+  execFileSync('sudo', ['systemctl', 'start', 'k3s'], { stdio: 'inherit' });
+  const restartAt = new Date();
+  log('k3s started again');
+  await until(() => { try { kubectl('get', 'nodes'); return true; } catch { return false; } }, 'API server back', 300);
+
+  // What the platform left behind, before the hub acts on it.
+  for (const item of survivors) {
+    const pod = podOf(item.id);
+    log(item.name, 'pod after restart:', pod ? `${pod.status.phase} reason=${pod.status.reason ?? '-'} agent=${JSON.stringify(pod.status.containerStatuses?.find(c => c.name === 'agent')?.state ?? {})}` : 'gone');
+  }
+  await until(async () => { await api('credentials'); return true; }, 'backend back', 600);
+  kubectl('-n', control, 'rollout', 'status', 'deployment/agenthub-backend', '--timeout=600s');
+  const replicas = json('-n', control, 'get', 'pods', '-l', 'app=agenthub-backend').items
+    .filter(pod => pod.status.containerStatuses?.every(c => c.ready));
+  log('ready backend replicas:', replicas.map(pod => pod.metadata.name).join(', '));
+
+  const phases = Object.fromEntries(survivors.map(item => [item.name, []]));
+  for (const item of survivors) {
+    await until(async () => {
+      const value = await session(item.id);
+      const seen = value.phase + (value.interruption ? '/' + value.interruption.state : '');
+      if (phases[item.name].at(-1) !== seen) phases[item.name].push(seen);
+      const pod = podOf(item.id);
+      return value.phase === 'Running' && pod && pod.metadata.uid !== item.uid
+        && pod.status.containerStatuses?.find(c => c.name === 'agent')?.ready;
+    }, item.name + ': back to Running in a new pod', 600);
+    log(item.name, 'phases seen after the outage:', phases[item.name].join(' -> '));
+    assert(!phases[item.name].some(phase => phase.startsWith('Failed')), item.name + ' was shown as Failed: ' + phases[item.name]);
+  }
+
+  // The conversation continues: a new owner turn reaches the model together with the turn from
+  // before the outage, which only a resumed native conversation can contain.
+  for (const item of survivors) {
+    item.terminal = await openTerminal(item.id);
+    await until(async () => { await api('sessions/' + item.id + '/messages', 'POST', { body: item.after }); return true; }, item.name + ': send after recovery', 120);
+    await until(() => conversationHas(item.id, 'Answer ' + item.after), item.name + ': answer after recovery', 420);
+    const rows = await modelRequests();
+    const resumed = rows.find(row => row.agent === item.name && row.markers?.includes(item.after) && row.markers.includes(item.first));
+    assert(resumed, item.name + ': model request after recovery lacks the earlier turn ' + JSON.stringify(rows.filter(row => row.agent === item.name)));
+    log(item.name, 'continued its conversation: request after the outage carries', resumed.markers.join(', '));
+    item.terminal.close();
+  }
+
+  // The agent that failed on its own stays failed: no new pod, no interruption.
+  const failed = await session(failing.id);
+  assert.equal(failed.phase, 'Failed');
+  const failedPod = podOf(failing.id);
+  assert(!failedPod || failedPod.status.phase !== 'Running', 'self-failing session was restarted');
+  assert.equal(sql(`select count(*) from session_interruptions where session_id='${failing.id}'`), '0');
+  log('self-failing: still Failed, not restarted');
+
+  // Two replicas, one restart per session: the interruption row counts one attempt, and the
+  // backend logs of both replicas together name one restart.
+  const logs = replicas.map(pod => kubectl('-n', control, 'logs', pod.metadata.name, '-c', 'backend')).join('\n');
+  for (const item of survivors) {
+    const attempts = sql(`select attempts from session_interruptions where session_id='${item.id}'`);
+    const restarts = logs.split('\n').filter(line => line.includes('Restarting session ' + item.id)).length;
+    log(item.name, `interruption attempts=${attempts}, restart log lines across ${replicas.length} replicas=${restarts}`);
+    assert.equal(attempts, '1');
+    assert.equal(restarts, 1);
+  }
+
+  // Scheduled: the CronJob controller starts one missed run after the outage, not one per missed minute.
+  await sleep(90000);
+  const jobsAfter = json('-n', ns, 'get', 'jobs').items
+    .filter(job => !jobsBefore.has(job.metadata.uid) && job.metadata.ownerReferences?.some(owner => owner.name === 'session-' + scheduled.id))
+    .map(job => new Date(job.metadata.creationTimestamp)).filter(time => time >= outageAt).sort((a, b) => a - b);
+  log('scheduled jobs created since the outage:', jobsAfter.map(time => time.toISOString()).join(', '));
+  assert(jobsAfter.length >= 1, 'no run after the outage');
+  for (let index = 1; index < jobsAfter.length; index++)
+    assert(jobsAfter[index] - jobsAfter[index - 1] >= 45000, 'missed runs started in a burst');
+  log(`OUTAGE PROOF PASSED (outage ${Math.round((restartAt - outageAt) / 1000)} s)`);
+} finally {
+  for (const id of created) {
+    try { await api('sessions/' + id, 'DELETE', undefined, 204); } catch (error) { console.error('cleanup', id, error.message); }
+  }
+}
