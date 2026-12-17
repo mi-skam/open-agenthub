@@ -297,6 +297,12 @@ A failed read showed "Could not load the conversation" in the Workspace.
 Nothing in storage is changed. The window bounds what is read and shown, not what is kept, and
 the state archive still carries the whole native file for resume and download.
 
+**What it costs.** Earlier messages of such a session can no longer be loaded in the Workspace,
+the shared view, the remote API or the MCP tools. While a long session runs, the stored window
+moves with every upload, so entry and character offsets into it shift. The scrollback behaves
+the same way past its 1 MB (*One cap*). The Workspace notices because the separator's id
+changes, and it reloads. A remote poller should reload when `conversationId` changes.
+
 **Why 8 MiB.** Eight concurrent opens of the 190 MB session peaked at 427 MB of RSS under the
 384 MiB heap, below the 512 Mi limit with room for the rest of the backend. In the measured
 sessions 8 MiB of JSONL is roughly 1,400 conversation entries, about three "Load earlier"
