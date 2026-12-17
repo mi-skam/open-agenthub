@@ -165,6 +165,19 @@ jobs:
             exit 1
           fi
 
+      - name: Give every container process one AppArmor label for the outage proof
+        if: github.event_name == 'workflow_dispatch' && inputs.prove_outage_recovery
+        # The runner's kernel turns runc's profile change into a stack
+        # (cri-containerd.apparmor.d//&unconfined) for some container processes and not for
+        # others, and the profile denies signals between the two labels. After the outage
+        # Postgres then loses its own SIGURG latch wakeups and needs more than ten minutes of
+        # crash recovery (run 49978558988), so the proof would measure the runner, not the hub.
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0
+          fi
+          sysctl -a 2>/dev/null | grep -E '^kernel\.apparmor' || true
+
       - name: Install
         run: sh /tmp/install.sh
 

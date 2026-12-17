@@ -23,5 +23,12 @@ Two backend replicas run against one database. Then:
      replicas.
    - The every-minute schedule starts no burst of missed runs.
 
+On the hosted runner the kernel stacks `cri-containerd.apparmor.d//&unconfined` onto some container
+processes and not onto others, and the profile denies signals between the two labels. Postgres then
+loses its own latch wakeups and needed more than ten minutes of crash recovery after the outage. The
+workflow therefore sets `kernel.apparmor_restrict_unprivileged_unconfined=0` before k3s is installed,
+for this proof only. The same can happen on any node with that kernel setting; it is not specific to
+the recovery.
+
 The script kills the whole node, so it refuses to run outside a `workflow_dispatch`. Record the run
 link and its numbers in the PR. Do not commit generated logs.
