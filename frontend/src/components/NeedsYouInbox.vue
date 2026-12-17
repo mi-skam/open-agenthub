@@ -150,21 +150,21 @@ onBeforeUnmount(() => clearInterval(clock))
 </template>
 
 <style scoped>
-.inbox { flex: 1.2; min-width: min(340px, 100%); background: #1f1b12; border: 1px solid #4a3e1e; border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; outline: none; }
+.inbox { flex: 1.2; min-width: min(340px, 100%); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border-2)); border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; outline: none; }
 .inbox:focus-visible { box-shadow: 0 0 0 2px var(--warn); }
 .inbox.idle { background: var(--panel); border-color: var(--border-2); align-items: flex-start; }
 .head { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--warn); font-size: 13px; }
 .head.calm { color: var(--running); }
-.count { background: var(--warn); color: #111; border-radius: 999px; padding: 0 7px; font-size: 12px; }
+.count { background: var(--warn); color: var(--bg); border-radius: 999px; padding: 0 7px; font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .dot.calm { background: var(--running); }
 .idle-text { color: var(--muted); font-size: 13px; margin: 0; }
-.card { background: #161511; border: 1px solid var(--border-2); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+.card { background: var(--input); border: 1px solid var(--border-2); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
 .card.selected { border-color: var(--warn); }
 .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted-2); }
 .kind { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--warn); }
 .kind.kind-failure { color: var(--danger); }
-.urgent { color: #111; background: var(--danger); border-radius: 6px; padding: 0 6px; font-weight: 700; }
+.urgent { color: var(--bg); background: var(--danger); border-radius: 6px; padding: 0 6px; font-weight: 700; }
 .link.session { background: none; border: none; padding: 0; color: var(--text); font-weight: 600; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .link.session:hover { text-decoration: underline; }
 .age { margin-left: auto; }

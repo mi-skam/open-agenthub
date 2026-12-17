@@ -164,3 +164,15 @@ describe('DecisionBanner', () => {
     wrapper.unmount()
   })
 })
+
+describe('HomeView', () => {
+  it('hands the polled inbox data to the inbox, not the status helper of the same name', async () => {
+    const { default: HomeView } = await import('./HomeView.vue')
+    mocks.api.usageSummary = vi.fn().mockRejectedValue(new Error('off'))
+    mocks.api.usageSessions = vi.fn().mockRejectedValue(new Error('off'))
+    const wrapper = mount(HomeView, { props: { sessions, needsYou: { decisions: [decision()], approvals: [] } } })
+    await flushPromises()
+    expect(wrapper.find('[data-inbox-item="decision:d1"]').exists()).toBe(true)
+    expect(wrapper.find('.headline').text()).toBe('4 things need you.')
+  })
+})

@@ -31,7 +31,9 @@ listed. #613 turns the block into an inbox of items, each answerable in place.
 - Approvals stay with the owner, as `POST /api/sessions/{id}/permissions/{req}` already is.
   Allowing a tool call widens what the owner's session does with the owner's credentials;
   a decision is the agent's question to a person, not a grant.
-- Items of sessions the person only views are left out entirely: they can unblock nothing there.
+- A viewer sees a session's decision requests read-only, so a team can see what is being decided;
+  the session-derived items (questions, failures, waiting) of a session they only view are left
+  out, because they can unblock nothing there.
 - The web app shows an approval's summary, as the Workspace does; the chat relays keep posting
   only the fixed descriptor (no tool input leaves the hub through a relay).
 

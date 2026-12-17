@@ -63,7 +63,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
       <div class="subline">{{ subline }}</div>
     </div>
     <div class="grid">
-      <NeedsYouInbox :sessions="sessions" :needs-you="needsYou" @select="$emit('select', $event)" @changed="$emit('changed')" @new="$emit('new')" />
+      <NeedsYouInbox :sessions="sessions" :needs-you="props.needsYou" @select="$emit('select', $event)" @changed="$emit('changed')" @new="$emit('new')" />
       <div class="stats-col">
         <div class="stat-row">
           <div class="stat card"><div class="stat-label">Running now</div><div class="stat-value">{{ running.length }}</div></div>

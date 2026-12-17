@@ -65,7 +65,7 @@ watch(() => props.sessionId, refresh)
 .decision { margin: 8px 12px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 10px; background: var(--panel); font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
 .decision.focused { box-shadow: 0 0 0 2px var(--warn); }
 .head { overflow-wrap: anywhere; }
-.urgent { margin-left: 8px; color: #111; background: var(--danger); border-radius: 6px; padding: 0 6px; font-weight: 700; font-size: 11px; }
+.urgent { margin-left: 8px; color: var(--bg); background: var(--danger); border-radius: 6px; padding: 0 6px; font-weight: 700; font-size: 11px; }
 .context { white-space: pre-wrap; color: var(--muted); max-height: 8em; overflow-y: auto; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions button { padding: 5px 12px; font-size: 12px; min-height: 32px; }
