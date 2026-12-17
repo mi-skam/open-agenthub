@@ -23,6 +23,8 @@ public sealed class TranscriptHistoryTrim(IArtifactStore artifacts, ISessionStor
 
     private Task<bool> HasProducerAsync(string id, CancellationToken ct) => SessionProducers.ExistAsync(_cluster.Value, _namespace, id, ct);
 
+    /// <summary>Counts of one pass; <paramref name="Ran"/> is false when storage is absent or
+    /// another replica held the pass.</summary>
     /// <param name="Within">Copies already inside the window, which a repeated pass leaves alone.</param>
     /// <param name="Skipped">Sessions busy (locked, or with a pod or schedule that may still upload);
     /// the next pass tries them again.</param>
@@ -116,7 +118,11 @@ public sealed class TranscriptHistoryTrimService(TranscriptHistoryTrim trim, ICo
         {
             try { await trim.RunAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-            catch (Exception ex) { log.LogWarning(ex, "Transcript history pass failed; retrying at the next interval"); }
+            // A failed pass must not end the service; the next interval tries again.
+            catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException
+                or Npgsql.NpgsqlException or Amazon.Runtime.AmazonServiceException or Amazon.Runtime.AmazonClientException
+                or k8s.Autorest.HttpOperationException or TimeoutException)
+            { log.LogWarning(ex, "Transcript history pass failed; retrying at the next interval"); }
             try { await Task.Delay(Interval, stoppingToken); } catch (OperationCanceledException) { return; }
         }
     }

@@ -271,22 +271,25 @@ function createCommonServer(options = {}) {
   // session's file is hundreds of megabytes, and reading it whole on every 30-second upload held
   // it in memory twice. One byte early tells whether the cut fell on a line boundary.
   function readFileTail(file, max) {
-    const size = fs.statSync(file).size;
-    if (size <= max) return { text: fs.readFileSync(file, 'utf8').toString(), cut: false };
-    const buffer = Buffer.alloc(max + 1);
-    let read = 0;
+    // One descriptor for the size and the read: a file swapped between a stat by name and the
+    // read would be cut at the old size.
     const fd = fs.openSync(file, 'r');
     try {
-      while (read < buffer.length) {
-        const count = fs.readSync(fd, buffer, read, buffer.length - read, size - buffer.length + read);
+      const size = fs.fstatSync(fd).size;
+      const want = Math.min(size, max + 1);
+      const buffer = Buffer.alloc(want);
+      let read = 0;
+      while (read < want) {
+        const count = fs.readSync(fd, buffer, read, want - read, size - want + read);
         if (count <= 0) break;
         read += count;
       }
+      if (size <= max) return { text: buffer.subarray(0, read).toString('utf8'), cut: false };
+      const newline = buffer.subarray(0, read).indexOf(10);
+      return { text: newline < 0 ? '' : buffer.subarray(newline + 1, read).toString('utf8'), cut: true };
     } finally {
       fs.closeSync(fd);
     }
-    const newline = buffer.subarray(0, read).indexOf(10);
-    return { text: newline < 0 ? '' : buffer.subarray(newline + 1, read).toString('utf8'), cut: true };
   }
   // History view plus transcript, bounded to `max`: the earlier conversations of a cleared
   // session come first, so they are what a long current one pushes out.
