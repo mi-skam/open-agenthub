@@ -8,6 +8,7 @@ import {
   sessionEventsUrl,
   sharedSessionEventsUrl
 } from '../api.js'
+import { auth } from '../auth.js'
 import { openSessionEvents } from '../lib/live.js'
 import BrowserPane from './BrowserPane.vue'
 import FilesPane from './FilesPane.vue'
@@ -119,6 +120,17 @@ const activeCompanion = ref(browserVisible.value ? 'browser' : 'files')
 // entry point for the workspace's files and what changed in them. It stays opt-in per viewer —
 // the diff pane mounts, and polls, only while this viewer has Changes picked in an open Files pane.
 const filesView = ref('files')
+// No choice yet lets the first presentation introduce Files. A viewer's close must
+// survive both later presentations and the replay of the current one on remount.
+let filesChoice
+function filesKey() {
+  const viewer = props.sharedToken ? 'link' : 'user:' + auth.user
+  return 'files-pane:' + JSON.stringify([viewer, props.session.id])
+}
+function rememberFiles(choice) {
+  filesChoice = choice
+  try { localStorage.setItem(filesKey(), choice) } catch { /* keep the in-memory choice */ }
+}
 const filesOpen = ref(false)
 const files = ref([])
 const selectedId = ref(null)
@@ -168,16 +180,17 @@ async function refreshPresentation(generation = loadGeneration) {
     if (generation !== loadGeneration || !next || !Number.isFinite(next.revision) || next.revision <= presentationRevision) return
     presentationRevision = next.revision
     presentation.value = next
-    if (next.fileId) {
+    if (next.fileId && filesChoice !== 'closed') {
       if (!files.value.some(file => file.id === next.fileId)) await refreshFiles(generation)
-      if (generation !== loadGeneration) return
+      if (generation !== loadGeneration || filesChoice === 'closed' || presentation.value?.revision !== next.revision) return
       selectedId.value = next.fileId
       filesOpen.value = true
       filesView.value = 'files'
       activeCompanion.value = 'files'
       mobilePane.value = 'files'
     } else if (previouslyPresented && selectedId.value === previouslyPresented) {
-      closeFiles()
+      selectedId.value = null
+      if (filesChoice !== 'open') hideFiles()
     }
   } catch { /* presentation is optional */ }
 }
@@ -214,6 +227,10 @@ function openEventStream(generation) {
     })
 }
 async function initializeFiles() {
+  try { filesChoice = localStorage.getItem(filesKey()) } catch { filesChoice = null }
+  filesOpen.value = filesChoice === 'open'
+  activeCompanion.value = !filesOpen.value && browserDocked.value ? 'browser' : 'files'
+  mobilePane.value = filesOpen.value || browserDocked.value ? activeCompanion.value : 'agent'
   const generation = ++loadGeneration
   clearTimeout(presentationTimer)
   eventStream?.close()
@@ -238,6 +255,10 @@ async function onFileDeleted(id) {
   await Promise.all([refreshFiles(), refreshPresentation()])
 }
 function closeFiles() {
+  rememberFiles('closed')
+  hideFiles()
+}
+function hideFiles() {
   filesOpen.value = false
   selectedId.value = null
   filesView.value = 'files'
@@ -275,10 +296,13 @@ function onCompanionKey(event) {
   closeCompanion(activeCompanion.value)
 }
 async function openFiles() {
-  await refreshFiles()
+  rememberFiles('open')
   filesOpen.value = true
-  if (!selectedId.value && files.value.length) selectedId.value = files.value[0].id
   activeCompanion.value = 'files'; mobilePane.value = 'files'
+  const generation = loadGeneration
+  await refreshFiles(generation)
+  if (generation !== loadGeneration || !filesOpen.value || selectedId.value) return
+  selectedId.value = files.value.find(file => file.id === presentation.value?.fileId)?.id ?? files.value[0]?.id ?? null
 }
 defineExpose({ openFiles, openBrowser })
 
