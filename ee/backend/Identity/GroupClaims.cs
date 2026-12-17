@@ -19,6 +19,21 @@ public static class GroupClaims
 {
     public const string DefaultClaim = "groups";
 
+    /// <summary>
+    /// The key prefix of groups created in the admin area ("agenthub:finance"). IdP groups keep
+    /// their plain name as key, and an IdP group that starts with this prefix is dropped, so an
+    /// IdP group can never take the identity of an AgentHub group: a provider adding "finance"
+    /// later does not inherit what was granted to the AgentHub group "finance", nor the reverse.
+    /// </summary>
+    public const string ManagedPrefix = "agenthub:";
+
+    public static bool IsManaged(string key) => key.StartsWith(ManagedPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public static string ManagedKey(string name) => ManagedPrefix + name;
+
+    /// <summary>The name a person sees, without the key prefix of an AgentHub group.</summary>
+    public static string DisplayName(string key) => IsManaged(key) ? key[ManagedPrefix.Length..] : key;
+
     public static IReadOnlyList<string> Extract(ClaimsPrincipal user, string claimName = DefaultClaim)
         => Extract(user.FindAll(claimName).Select(c => c.Value));
 
@@ -42,7 +57,7 @@ public static class GroupClaims
         }
         return groups
             .Select(Normalize)
-            .Where(g => g.Length > 0)
+            .Where(g => g.Length > 0 && !IsManaged(g))
             .Distinct(StringComparer.Ordinal)
             .ToList();
     }

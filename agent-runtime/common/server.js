@@ -29,6 +29,17 @@ const gitIdentity = require('./git-identity');
 // (ScrollbackLimits.MaxChars in backend/Services); the two have to agree, or a resume seeded
 // from the hub's copy comes back shorter than what this process uploaded.
 const MAX_BUFFER = 1_000_000;
+// The newest part of the transcript that is kept as the session's readable history: what goes to
+// object storage, and what the hub reads (AgentHub:HistoryMaxMiB, TranscriptTail in the
+// backend). The file the CLI resumes from is never cut (#620, docs/transcripts.md).
+const DEFAULT_HISTORY_MAX_BYTES = 8 * 1024 * 1024;
+// The first line of a copy cut to the window, so that the hub can say earlier turns are gone
+// (TranscriptTail.TrimmedLine in the backend; the parsers ignore its type).
+const TRIMMED_LINE = '{"type":"agenthub_history_trimmed"}\n';
+function historyMaxBytes(value) {
+  const bytes = Number(value);
+  return Number.isInteger(bytes) && bytes >= 1024 * 1024 && bytes <= 64 * 1024 * 1024 ? bytes : DEFAULT_HISTORY_MAX_BYTES;
+}
 // How long a model switch waits for the safe point it was found at to be taken (#478).
 const MODEL_SWITCH_START_MS = 5_000;
 // The question an open dialog shows in the sidebar's tooltip (#361): one line, not the whole
@@ -255,6 +266,45 @@ function createCommonServer(options = {}) {
   } catch {}
   const conversationHistoryFile = require('node:path').join(home, driver.stateDir, 'agenthub-history.jsonl');
   try { if (fs.statSync(conversationHistoryFile).size > 0) conversationCleared = true; } catch {}
+  const historyMax = historyMaxBytes(env.AGENTHUB_HISTORY_MAX_BYTES);
+  // The last `max` bytes of a file from its first whole line, read without the rest: a long
+  // session's file is hundreds of megabytes, and reading it whole on every 30-second upload held
+  // it in memory twice. One byte early tells whether the cut fell on a line boundary.
+  function readFileTail(file, max) {
+    // One descriptor for the size and the read: a file swapped between a stat by name and the
+    // read would be cut at the old size.
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const want = Math.min(size, max + 1);
+      const buffer = Buffer.alloc(want);
+      let read = 0;
+      while (read < want) {
+        const count = fs.readSync(fd, buffer, read, want - read, size - want + read);
+        if (count <= 0) break;
+        read += count;
+      }
+      if (size <= max) return { text: buffer.subarray(0, read).toString('utf8'), cut: false };
+      const newline = buffer.subarray(0, read).indexOf(10);
+      return { text: newline < 0 ? '' : buffer.subarray(newline + 1, read).toString('utf8'), cut: true };
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  // History view plus transcript, bounded to `max`: the earlier conversations of a cleared
+  // session come first, so they are what a long current one pushes out.
+  function boundedTranscript(file, boundary, max) {
+    const tail = readFileTail(file, max);
+    return tail.cut ? tail.text : tailLines(boundary + tail.text, max);
+  }
+  // The copy for object storage: within the window, the trimmed line included, when it was cut.
+  function storedTranscript(file, boundary) {
+    const room = historyMax - TRIMMED_LINE.length;
+    const tail = readFileTail(file, room);
+    if (tail.cut) return TRIMMED_LINE + tail.text;
+    const whole = boundary + tail.text;
+    return Buffer.byteLength(whole) <= historyMax ? whole : TRIMMED_LINE + tailLines(whole, room);
+  }
   function conversationHistory() {
     try { return fs.readFileSync(conversationHistoryFile, 'utf8').toString(); } catch { return ''; }
   }
@@ -798,7 +848,8 @@ function createCommonServer(options = {}) {
       if (file !== transcriptFile) return done && done();
       if (!callback) return done && done();
       let text;
-      try { text = signInPrivacy.mask(secretMask.mask(boundary + fs.readFileSync(file, 'utf8'))); } catch { return done && done(); }
+      // Twice the hub's cap before masking, which can lengthen the text, then the cap itself.
+      try { text = signInPrivacy.mask(secretMask.mask(boundedTranscript(file, boundary, 2 * MAX_BUFFER))); } catch { return done && done(); }
       fetchImpl(callback + '/transcript', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/x-ndjson', 'X-Agent-Token': token },
@@ -806,7 +857,10 @@ function createCommonServer(options = {}) {
       }).catch(() => {}).finally(() => done && done());
     };
     if (!transcriptPut) return toHub();
-    if (secretMask.active() || signInPrivacy.observed() || conversationCleared) return uploadMaskedTranscript(file, toHub, boundary);
+    // A file past the history window goes up as its newest part only (#620); so does a file that
+    // needs masking. Only an unmasked file within the window is handed to curl as it is.
+    if (stat.size + Buffer.byteLength(boundary) > historyMax || secretMask.active() || signInPrivacy.observed() || conversationCleared)
+      return uploadMaskedTranscript(file, toHub, boundary);
     // No shell here: the file name is whatever the CLI chose for its session file, and a quote
     // or `$(` in it would otherwise become part of the command.
     execFile('curl', uploadArgs(file, transcriptPut, insecureStorage), toHub);
@@ -843,7 +897,7 @@ function createCommonServer(options = {}) {
     let finished = false;
     const finish = () => { if (!finished) { finished = true; done(); } };
     let masked;
-    try { masked = signInPrivacy.mask(boundary + secretMask.mask(fs.readFileSync(file, 'utf8'))); } catch { return finish(); }
+    try { masked = signInPrivacy.mask(secretMask.mask(storedTranscript(file, boundary))); } catch { return finish(); }
     try {
       const child = spawnProcess('curl', uploadArgs('-', transcriptPut, insecureStorage),
         { stdio: ['pipe', 'ignore', 'ignore'] });
@@ -912,6 +966,37 @@ function createCommonServer(options = {}) {
   // append to the file, so a hub copy that starts with what was restored is the same file further
   // on: what it has beyond that is appended before the agent starts. A copy that does not start
   // with it is a different history, and the restored file is kept as it is.
+  // What the hub's copy has beyond the restored file, or null when it is not the same file. The
+  // copy is the whole file, or past the history window only its newest part (#620), which then
+  // starts at a line inside the restored file: the restored file from that line on has to be
+  // where the copy begins.
+  function continuation(local, stored) {
+    if (stored.startsWith(local)) return stored.slice(local.length);
+    const newline = stored.indexOf('\n');
+    if (newline < 0) return null;
+    const first = stored.slice(0, newline + 1);
+    for (let at = local.indexOf(first); at >= 0; at = local.indexOf(first, at + 1)) {
+      if (at > 0 && local[at - 1] !== '\n') continue;
+      const overlap = local.length - at;
+      if (overlap <= stored.length && local.startsWith(stored.slice(0, overlap), at)) return stored.slice(overlap);
+    }
+    return null;
+  }
+
+  // The CLIs only append, and each line carries its own id or timestamp, so the turns a copy adds
+  // never repeat a restored line. One that does put an older database copy behind a newer object
+  // window; appending it would write old turns after new ones into the file the CLI continues.
+  function repeatsRestored(local, missing) {
+    const added = new Set(missing.split('\n').filter(Boolean));
+    for (let start = 0; start < local.length;) {
+      let end = local.indexOf('\n', start);
+      if (end < 0) end = local.length;
+      if (added.has(local.slice(start, end))) return true;
+      start = end + 1;
+    }
+    return false;
+  }
+
   function catchUpTranscript(done) {
     if (transcriptCaughtUp) return done();
     let settled = false;
@@ -938,13 +1023,17 @@ function createCommonServer(options = {}) {
         // same way; the turns appended from it reach the agent as the hub has them.
         secretMask.refresh();
         const local = secretMask.mask(restored.toString('utf8'));
-        if (typeof stored !== 'string' || stored.length <= local.length) return settle('archive is current');
+        if (typeof stored === 'string' && stored.startsWith(TRIMMED_LINE)) stored = stored.slice(TRIMMED_LINE.length);
+        if (typeof stored !== 'string' || stored.length === 0) return settle('archive is current');
         // The owner's readable history includes previous contexts. Only the last segment
         // belongs in the native file the CLI resumes; restoring history would undo /clear.
         const boundaryAt = stored.lastIndexOf('{"type":"agenthub_conversation"');
         if (boundaryAt >= 0) stored = stored.slice(stored.indexOf('\n', boundaryAt) + 1);
-        if (!stored.startsWith(local)) return settle('hub copy is a different history, kept the archive');
-        const extended = Buffer.concat([restored, Buffer.from(stored.slice(local.length), 'utf8')]);
+        const missing = continuation(local, stored);
+        if (missing === null) return settle(local.includes(stored) ? 'archive is current' : 'hub copy is a different history, kept the archive');
+        if (missing.length === 0) return settle('archive is current');
+        if (repeatsRestored(local, missing)) return settle('hub copy repeats restored turns, kept the archive');
+        const extended = Buffer.concat([restored, Buffer.from(missing, 'utf8')]);
         fs.writeFileSync(file + '.agenthub-tmp', extended);
         fs.renameSync(file + '.agenthub-tmp', file);
         settle('appended ' + (extended.length - restored.length) + ' bytes the archive was missing');

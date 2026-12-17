@@ -89,3 +89,12 @@ $runtimeUpdates = Render @('--set', 'agent.autoUpdateRuntimeImages=true')
 Assert-Contains $runtimeUpdates 'AgentHub__AutoUpdateRuntimeImages: "true"'
 
 Write-Output 'Browser Helm values and least-privilege RBAC assertions passed.'
+
+Assert-Contains $enabled 'Dictation__Endpoint: ""'
+Assert-Contains $enabled 'Dictation__BrowserSpeechRecognition: "false"'
+Assert-NotContains $enabled 'Dictation__ApiKey'
+$voice = Render @('--set-string', 'dictation.endpoint=https://example.com/audio/transcriptions,dictation.model=local,dictation.existingSecret=speech', '--set', 'dictation.browserSpeechRecognition=true')
+Assert-Contains $voice 'Dictation__Endpoint: "https://example.com/audio/transcriptions"'
+Assert-Contains $voice 'Dictation__Model: "local"'
+Assert-Contains $voice 'Dictation__BrowserSpeechRecognition: "true"'
+Assert-Contains $voice 'secretKeyRef: { name: "speech", key: apiKey }'
