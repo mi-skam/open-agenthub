@@ -31,23 +31,25 @@ cores); server cores are often slower per core, so expect somewhat higher latenc
 | tiny | 2 | 0.5 / 0.5 / 0.6 s | 0.48 / 0.08 | 0.2 GiB |
 | base | 1 | 1.9 / 2.0 / 2.7 s | 0.20 / 0.07 | 0.3 GiB |
 | base | 2 | 1.0 / 1.1 / 1.9 s | 0.20 / 0.07 | 0.3 GiB |
+| base, beam 5 | 1 | 2.0 / 2.4 / 3.7 s | 0.17 / 0.06 | 0.3 GiB |
 | small | 1 | 7.3 / 8.6 / 8.4 s | 0.17 / 0.03 | 0.7 GiB |
 | small | 2 | 5.2 / 4.1 / 4.6 s | 0.17 / 0.03 | 0.7 GiB |
+| **small, beam 5 (default)** | 2 | 4.1 / 4.7 / 6.4 s | 0.08 / 0.03 | 0.8 GiB |
 | small, beam 5 | 4 | 2.4 / 3.2 / 3.9 s | 0.08 / 0.03 | 0.8 GiB |
 | large-v3-turbo q5 | 1 | 41–51 s | 0.05 / 0.00 | 0.8 GiB |
 | large-v3-turbo q5 | 4 | 13–15 s | 0.05 / 0.00 | 0.8 GiB |
 
 `tiny` is not usable for German ("Zwei gemiere Mal, last Schüften." for "zeige mir meine
 Lastschriften"). `base` gets about one German word in five wrong. `small` with beam 5 is the
-default: German becomes reliable and a 20 s dictation takes a few seconds on two cores.
+default: German becomes reliable and a 20 s dictation takes about 6 s on two cores.
 large-v3-turbo is the most accurate but on one CPU exceeds the backend's 45 s timeout.
 
 ## Queueing
 
 The server transcribes one recording at a time; the backend lets four through at once and
 answers 429 beyond that. A request waits for the ones ahead of it, inside the backend's 45 s
-timeout. With `small` on two cores, four simultaneous 20 s dictations finish in roughly 20 s; on
-one CPU the fourth would come close to the timeout. Raise the CPU limit first (threads follow
+timeout. With the default on two cores, the fourth of four simultaneous 20 s dictations waits
+about 25 s; on one CPU it would pass the timeout. Raise the CPU limit first (threads follow
 it). More replicas need `persistence.accessMode: ReadWriteMany` or `persistence.enabled: false`
 (each replica then downloads its own copy), because a ReadWriteOnce volume mounts on one node.
 
