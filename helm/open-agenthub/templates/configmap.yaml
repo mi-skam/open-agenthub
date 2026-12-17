@@ -36,6 +36,8 @@ data:
   AgentHub__RuntimeClassName: {{ .Values.agent.runtimeClassName | quote }}
   AgentHub__TrustedCaConfigMap: {{ $ca | quote }}
   AgentHub__StalledTurnNoticeMinutes: {{ .Values.agent.stalledTurnNoticeMinutes | quote }}
+  AgentHub__HistoryMaxMiB: {{ .Values.agent.historyMaxMiB | quote }}
+  AgentHub__HistoryTrimExisting: {{ .Values.agent.historyTrimExisting | quote }}
   AgentHub__StalledTurnInterruptMinutes: {{ .Values.agent.stalledTurnInterruptMinutes | quote }}
   AgentHub__MaxCpu: {{ .Values.agent.maxCpu | quote }}
   AgentHub__MaxMemory: {{ .Values.agent.maxMemory | quote }}

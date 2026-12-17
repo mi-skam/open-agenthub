@@ -50,6 +50,7 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
     private readonly IAgentPodRequests _pods;
     private readonly ISessionStore _sessions;
     private readonly int _agentPort;
+    private readonly int _windowBytes;
     private readonly Func<DateTime> _now;
     private readonly ConcurrentDictionary<string, Follow> _follows = new();
     private DateTime _lastSweep;
@@ -60,6 +61,7 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
         _pods = pods;
         _sessions = sessions;
         _agentPort = configuration.GetValue("AgentHub:AgentPort", 7681);
+        _windowBytes = TranscriptTail.Bytes(configuration);
         _now = now ?? (() => DateTime.UtcNow);
     }
 
@@ -148,15 +150,15 @@ public sealed class LiveTranscriptReader : ILiveTranscriptReader
                 if (!follow.Positioned)
                 {
                     follow.Positioned = true;
-                    // Only the newest TranscriptTail.MaxBytes are followed. Reading a long
+                    // Only the newest window (AgentHub:HistoryMaxMiB) is followed. Reading a long
                     // session's file from byte zero took several polls of 32 MiB each, during
                     // which the Workspace showed an old part of the conversation as the newest,
                     // and every entry of it stayed in memory (#620). The first chunk carries the
                     // size, so a long file costs that one chunk unparsed and a short one nothing.
-                    if (follow.NextByte == 0 && chunk.Size > TranscriptTail.MaxBytes)
+                    if (follow.NextByte == 0 && chunk.Size > _windowBytes)
                     {
                         // One byte early: a window that starts right after a newline keeps its first line.
-                        follow.NextByte = chunk.Size - TranscriptTail.MaxBytes - 1;
+                        follow.NextByte = chunk.Size - _windowBytes - 1;
                         follow.DropPartialLine = follow.Cut = true;
                         rounds++;
                         continue;

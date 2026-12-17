@@ -36,6 +36,8 @@ public sealed record AgentPodRuntimeSettings
     /// <summary>Minutes without progress after which an Autonomous or Scheduled run is
     /// interrupted; 0 = never. Interactive sessions only get the notice.</summary>
     public int StalledTurnInterruptMinutes { get; init; } = 60;
+    /// <summary>Bytes of the transcript the pod uploads to object storage (#620).</summary>
+    public int HistoryMaxBytes { get; init; } = TranscriptTail.DefaultMiB * 1024 * 1024;
 }
 
 /// <summary>Non-secret inputs used to construct an agent pod.</summary>
@@ -248,6 +250,7 @@ public static class AgentPodSpecFactory
             new() { Name = "AGENTHUB_LIMIT_THRESHOLD", Value = context.Runtime.AccountLimitThreshold.ToString() },
             new() { Name = "AGENTHUB_STALLED_TURN_NOTICE_MINUTES", Value = context.Runtime.StalledTurnNoticeMinutes.ToString() },
             new() { Name = "AGENTHUB_STALLED_TURN_INTERRUPT_MINUTES", Value = context.Runtime.StalledTurnInterruptMinutes.ToString() },
+            new() { Name = "AGENTHUB_HISTORY_MAX_BYTES", Value = context.Runtime.HistoryMaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             new() { Name = "AGENTHUB_S3_INSECURE", Value = context.S3Insecure ? "1" : "0" },
             new() { Name = "AGENTHUB_STATE_PUT_URL", Value = context.StatePutUrl },
             new() { Name = "AGENTHUB_STATE_GET_URL", Value = context.StateGetUrl },

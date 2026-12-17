@@ -137,7 +137,9 @@ public static class BrowserPodSpecFactory
             });
             mounts.Add(new V1VolumeMount
             {
-                Name = "chromium-policies", MountPath = TrustedCa.ChromiumPolicyDirectory, ReadOnlyProperty = true
+                // Mounting the directory would hide the browser image's own managed policies.
+                Name = "chromium-policies", SubPath = "agenthub-trusted-ca.json",
+                MountPath = TrustedCa.ChromiumPolicyDirectory + "/agenthub-trusted-ca.json", ReadOnlyProperty = true
             });
         }
         var pod = new V1Pod

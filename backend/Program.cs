@@ -318,6 +318,8 @@ builder.Services.AddSingleton<SessionStorageCleanup>();
 builder.Services.AddSingleton<ClaudeStateCleanup>();
 builder.Services.AddSingleton<ISessionExpiryLock, PostgresSessionExpiryLock>();
 builder.Services.AddHostedService<SessionExpirySweepService>();
+builder.Services.AddSingleton<TranscriptHistoryTrim>();
+builder.Services.AddHostedService<TranscriptHistoryTrimService>();
 builder.Services.AddHostedService<SessionRuntimeImageSweepService>();
 
 // The hub renews every stored Claude login before it expires and hands the new tokens to the
