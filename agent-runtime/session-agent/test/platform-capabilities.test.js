@@ -24,6 +24,7 @@ test('the block names every enabled built-in server and the tools an agent overl
   for (const name of ['agenthub_browser', 'agenthub_sessions', 'agenthub_files', 'agenthub_network'])
     assert.match(block, new RegExp(`^- ${name}:`, 'm'));
   assert.match(block, /secret_request; never ask the user to paste/);
+  assert.match(block, /decide .*decision_request/s);
   assert.match(block, /browser_navigate/);
   assert.match(block, /present_file/);
   assert.match(block, /port_request/);
@@ -106,7 +107,7 @@ test('each in-pod MCP server tells the client when to use it', async t => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const expected = {
-    browser: /web page/, sessions: /secret_request; never ask the user to paste/,
+    browser: /web page/, sessions: /secret_request; never ask the user to paste.*decision_request/s,
     files: /present_file/, network: /port_request/
   };
   // In the images these servers are siblings of node_modules. Recreate that layout because

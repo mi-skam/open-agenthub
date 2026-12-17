@@ -36,11 +36,14 @@ function maxBytes(mimeType) {
 const COPY = Object.freeze({
   unsupported_file_type: 'This file type is not supported.',
   content_type_mismatch: 'File content does not match its type.',
-  file_too_large: 'This file is too large.',
+  file_too_large: 'This file is too large for the server. Crop the image or choose a smaller file.',
+  attachment_bytes_exceeded: 'Attachments exceed the server’s message size limit.',
   message_too_large: 'Attachments exceed the 50 MiB message limit.',
   too_many_files: 'You can attach up to 5 files.',
   duplicate_file: 'This file is already attached.',
   upload_unavailable: 'File upload is not available for this session.',
+  session_file_count_exceeded: 'This session has reached its file limit.',
+  session_file_bytes_exceeded: 'This session has reached its storage limit.',
   session_file_limit: 'This session has reached its file limit.',
   session_storage_limit: 'This session has reached its storage limit.',
   upload_failed: 'Upload failed. Try again.'
@@ -62,7 +65,11 @@ function errorCode(error) {
 }
 
 export function attachmentErrorMessage(error) {
-  return COPY[errorCode(error)] || COPY.upload_failed
+  // An ingress can reject the PUT with an HTML 413 before the API can return a code.
+  // Its limit can be lower than the image limit checked in the composer.
+  const code = errorCode(error)
+  if (error?.status === 413 && code !== 'attachment_bytes_exceeded') return COPY.file_too_large
+  return COPY[code] || COPY.upload_failed
 }
 
 export function validateAttachmentBatch(files, existing = []) {
@@ -78,13 +85,18 @@ export function validateAttachmentBatch(files, existing = []) {
   for (const file of candidates) {
     const expectedMime = MIME_BY_EXTENSION[extension(file.name)]
     const fingerprint = attachmentFingerprint(file)
+    const limit = maxBytes(expectedMime || 'application/octet-stream')
     let code = null
     if (expectedMime && file.type && file.type !== expectedMime) code = 'content_type_mismatch'
     else if (seen.has(fingerprint)) code = 'duplicate_file'
-    else if (file.size > maxBytes(expectedMime || 'application/octet-stream')) code = 'file_too_large'
+    else if (file.size > limit) code = 'file_too_large'
     else if (total + file.size > ATTACHMENT_LIMITS.maxMessageBytes) code = 'message_too_large'
-    if (code) errors.push({ file, code, message: COPY[code] })
-    else {
+    if (code) {
+      const message = code === 'file_too_large'
+        ? `This file exceeds the ${limit / MIB} MiB file limit.`
+        : COPY[code]
+      errors.push({ file, code, message })
+    } else {
       accepted.push(file)
       seen.add(fingerprint)
       total += file.size

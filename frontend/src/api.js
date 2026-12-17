@@ -1,10 +1,13 @@
-import { auth, getToken, login } from './auth.js'
+import { auth, getIdToken, getToken, login } from './auth.js'
 export { initAuth, auth, config } from './auth.js'
 
-// Bearer header from the current access token (empty in "auth disabled" mode).
+// Bearer header from the current access token (empty in "auth disabled" mode), plus the ID
+// token when the backend reads groups from it (see getIdToken).
 async function authHeaders() {
   const t = await getToken()
-  return t ? { Authorization: `Bearer ${t}` } : {}
+  if (!t) return {}
+  const idToken = getIdToken()
+  return idToken ? { Authorization: `Bearer ${t}`, 'X-AgentHub-Id-Token': idToken } : { Authorization: `Bearer ${t}` }
 }
 
 // On 401, sign in again: back to the provider (expired or invalid token), or back to the key
@@ -127,6 +130,14 @@ async function sharedReq(path, method = 'GET', body) {
 
 
 export const api = {
+  async transcribe(audio, signal) {
+    const language = navigator.language.split('-')[0].toLowerCase()
+    const res = await fetch(`/api/dictation?language=${encodeURIComponent(language)}`, {
+      method: 'POST', headers: await authHeaders(), body: audio, signal, redirect: 'error'
+    })
+    if (!res.ok) throw new Error('Transcription failed')
+    return (await res.json()).text
+  },
   listSessions: async () => {
     const [owned, shared] = await Promise.all([
       req('GET', '/sessions'),
@@ -205,6 +216,12 @@ export const api = {
   pushSessionMessage: (id, messageId, data) => req('POST', `/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/push`, data),
   // Pending tool-permission requests + in-app approval (mirrors the messenger buttons).
   listPermissions: (id) => req('GET', `/sessions/${encodeURIComponent(id)}/permissions`),
+  // The "Needs you" inbox (#613): open decision requests of every session the user can see and the
+  // pending tool approvals of their own sessions → {decisions, approvals}.
+  needsYou: () => req('GET', '/needs-you'),
+  // Answers a decision request: {option: <index>} or {text}. 409 = answered elsewhere, 403 = viewer.
+  answerDecision: (id, answer) => req('POST', `/decisions/${encodeURIComponent(id)}/answer`, answer),
+  listSessionDecisions: (id) => req('GET', `/sessions/${encodeURIComponent(id)}/decisions`),
   decidePermission: (id, reqId, decision) => req('POST', `/sessions/${encodeURIComponent(id)}/permissions/${encodeURIComponent(reqId)}`, { decision }),
   deleteSession: (id) => req('DELETE', `/sessions/${id}`),
   storeCredentials: (data) => req('PUT', '/credentials', data),
@@ -267,6 +284,11 @@ export const api = {
   eeDeleteLimit: (scope, target) => req('DELETE', `/ee/admin/limits/${encodeURIComponent(scope)}${target ? `?target=${encodeURIComponent(target)}` : ''}`),
   eeListGroups: () => req('GET', '/ee/admin/groups'),
   eeSetGroupRole: (group, role) => req('PUT', `/ee/admin/groups/${encodeURIComponent(group)}/role`, { role }),
+  eeCreateGroup: name => req('POST', '/ee/admin/groups', { name }),
+  eeDeleteGroup: group => req('DELETE', `/ee/admin/groups/${encodeURIComponent(group)}`),
+  eeGroupMembers: group => req('GET', `/ee/admin/groups/${encodeURIComponent(group)}/members`),
+  eeAddGroupMember: (group, owner) => req('PUT', `/ee/admin/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(owner)}`),
+  eeRemoveGroupMember: (group, owner) => req('DELETE', `/ee/admin/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(owner)}`),
   // Effective allowlist for session selectors (empty store expands to all agents server-side).
   sessionDefaults: () => req('GET', '/session-defaults'),
   setSessionDefaults: autoApprove => req('PUT', '/session-defaults', { autoApprove }),

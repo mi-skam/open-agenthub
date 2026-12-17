@@ -17,8 +17,9 @@ import ConvertSessionCard from './ConvertSessionCard.vue'
 import { canPause, isSessionStopped, questionTooltip, sessionStatus, statusStyle, tabLabel } from '../lib/status.js'
 import { sessionCapabilities } from '../lib/access.js'
 import { canConvert, convertedLabel } from '../lib/conversion.js'
+import { config } from '../auth.js'
 import { api, getSharedConversation } from '../api.js'
-import { repoShortName } from '../lib/text.js'
+import { repoShortName, sessionRepoUrl } from '../lib/text.js'
 import { fullMessageTime, shortMessageTime } from '../lib/message-time.js'
 import { terminalAttachmentPaths } from '../lib/attachments.js'
 import { accountLimitLabel, accountOptionLabel, accountShortLabel, accountsFor, authLabel, availableAlternatives, defaultAccountId, isAccountExhausted } from '../lib/agent.js'
@@ -29,6 +30,7 @@ import { permissionTitle } from '../lib/permissions.js'
 import { formatRemaining, isExpiringSoon } from '../lib/expiry.js'
 import { preferredUi } from '../lib/ui-preference.js'
 import SecretRequestBanner from './SecretRequestBanner.vue'
+import DecisionBanner from './DecisionBanner.vue'
 import SessionAccount from './workspace/SessionAccount.vue'
 import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
@@ -503,7 +505,7 @@ watch(() => props.session?.id, () => {
 watch(isLive, (live, wasLive) => { if (!live && wasLive) refreshTranscript(true) })
 watch(() => props.session?.credentialId, id => { if (id && id === switchedTo.value) switchedTo.value = '' })
 
-const repoLabel = computed(() => repoShortName(props.session?.repoUrl || props.session?.repos?.[0]?.url || ''))
+const repoLabel = computed(() => repoShortName(sessionRepoUrl(props.session)))
 
 async function fetchConversation(offset, max) {
   const args = max === undefined ? [offset] : [offset, max]
@@ -824,6 +826,7 @@ function interruptWorkspaceAgent() {
       </div>
     </div>
     <SecretRequestBanner v-if="capabilities.canManage && !sharedToken" :session-id="session.id" />
+    <DecisionBanner v-if="!sharedToken" :session-id="session.id" />
     <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :can-manage="capabilities.canManage" :shared-token="sharedToken" @updated="emit('runtime-updated')">
       <div class="terminal-stack">
         <div v-if="replacementPending" class="session-input-state" role="status">Provider replacement pending. Input waits for the reviewed handover to be confirmed.</div>
@@ -907,6 +910,7 @@ function interruptWorkspaceAgent() {
             :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
         </div>
         <WorkspaceComposer v-if="composerShown" v-show="modern"
+          :dictation="modern && !sharedToken ? config.dictationMode : 'off'"
           ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose" :status="statuses.agent" :agent="session.agent"
           :suggestion="canCompose && !questionMenu && agentActivity.state !== 'working' ? promptSuggestion : ''" :send="sendWorkspaceMessage" :interrupt="interruptWorkspaceAgent" @sent="onComposerSent" :load-commands="sharedToken ? undefined : loadAgentCommands"
           :attach="sharedToken ? undefined : attachWorkspaceFiles">

@@ -61,6 +61,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         await DeleteAsync(conn, "chat_pins", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "permission_requests", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "secret_requests", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
+        await DeleteAsync(conn, "decision_requests", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_usage", "owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_messages",
             "owner = @o OR from_owner = @o OR to_session_id = ANY(@ids) OR from_session_id = ANY(@ids)", owner, sessions, ct);
@@ -90,6 +91,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         // Enterprise tables (guarded like all others — they may not exist on CE-only DBs).
         await DeleteAsync(conn, "slack_threads", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "user_groups", "owner = @o", owner, sessions, ct);
+        await DeleteAsync(conn, "managed_group_members", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "usage_limits", "scope = 'user' AND target = @o", owner, sessions, ct);
         await DeleteAsync(conn, "session_shares", "recipient_owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_share_links", "session_id = ANY(@ids)", owner, sessions, ct);

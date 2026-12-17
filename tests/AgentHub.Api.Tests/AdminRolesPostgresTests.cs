@@ -241,6 +241,104 @@ public class AdminRolesPostgresTests
         Assert.Null(entry.OldRole);
     }
 
+    [PostgreSqlFact]
+    public async Task AgentHubGroup_IsItsOwnGroup_NextToAnIdpGroupOfTheSameName()
+    {
+        await using var db = await AdminRolesDatabase.CreateAsync();
+        await db.SignInAsync("root", "alice", "carol");
+        await db.Groups.ReplaceGroupsAsync("carol", ["finance"]);
+        var access = db.Access("root", licensed: true);
+        var controller = db.GroupController(access, "root");
+
+        Assert.IsType<OkObjectResult>(await controller.CreateGroup(new("finance"), default));
+        Assert.IsType<ConflictObjectResult>(await controller.CreateGroup(new(" finance "), default));
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateGroup(new("  "), default));
+        Assert.IsType<NotFoundObjectResult>(await controller.AddMember("agenthub:finance", "ghost", default));
+        // Members of an IdP group come from the provider only.
+        Assert.IsType<NotFoundObjectResult>(await controller.AddMember("finance", "alice", default));
+        Assert.IsType<OkObjectResult>(await controller.AddMember("agenthub%3Afinance", "ALICE", default));
+
+        var list = Assert.IsAssignableFrom<IReadOnlyList<GroupInfo>>(
+            Assert.IsType<OkObjectResult>(await controller.ListGroups(default)).Value);
+        Assert.Equal([("agenthub:finance", "finance", "agenthub", 1), ("finance", "finance", "idp", 1)],
+            list.Select(g => (g.Name, g.DisplayName, g.Source, g.MemberCount)));
+
+        // An admin role on the AgentHub group reaches its members, not the IdP group's.
+        Assert.IsType<OkObjectResult>(await controller.SetGroupRole("agenthub:finance", new("admin"), default));
+        Assert.True(await access.IsAdminAsync("alice"));
+        Assert.False(await access.IsAdminAsync("carol"));
+        Assert.Equal(["agenthub:finance"], await db.Groups.GetGroupsAsync("alice"));
+        Assert.Equal(["finance"], await db.Groups.GetGroupsAsync("carol"));
+    }
+
+    [PostgreSqlFact]
+    public async Task DeletingAnAgentHubGroup_RevokesItsGrants_AndNeverTheLastAdmin()
+    {
+        await using var db = await AdminRolesDatabase.CreateAsync();
+        await db.SignInAsync("alice", "bob");
+        var access = db.Access("", licensed: true);
+        var controller = db.GroupController(access, "alice");
+        var key = GroupClaims.ManagedKey("leads");
+        await db.Groups.CreateManagedGroupAsync(key, "setup");
+        await db.Groups.AddManagedMemberAsync(key, "alice", "setup");
+        await db.Groups.SetGroupRoleAsync(key, "admin");
+        await db.Limits.SetAsync("group", key, 5);
+
+        // alice is the only admin, through the AgentHub group: neither removal nor deletion may go.
+        Assert.IsType<ConflictObjectResult>(await controller.RemoveMember(key, "alice", default));
+        Assert.IsType<ConflictObjectResult>(await controller.DeleteGroup(key, default));
+        Assert.Equal(["alice"], (await db.Groups.ListManagedMembersAsync(key)).Select(m => m.Owner));
+        Assert.Equal("admin", await db.Groups.GetGroupRoleAsync(key));
+        // IdP groups cannot be deleted here.
+        Assert.IsType<NotFoundObjectResult>(await controller.DeleteGroup("leads", default));
+
+        await db.Roles.SetRoleAsync("bob", "admin");
+        Assert.IsType<NoContentResult>(await controller.DeleteGroup(key, default));
+        Assert.Null(await db.Groups.GetGroupRoleAsync(key));
+        Assert.DoesNotContain(await db.Limits.ListAsync(), l => l.Target == key);
+        Assert.False(await access.IsAdminAsync("alice"));
+
+        // Created again under the same name, the group inherits nothing.
+        await db.Groups.CreateManagedGroupAsync(key, "bob");
+        await db.Groups.AddManagedMemberAsync(key, "alice", "bob");
+        Assert.False(await access.IsAdminAsync("alice"));
+    }
+
+    [PostgreSqlFact]
+    public async Task IdpGroups_SurviveAShortOutage_AndAreDroppedAfterMaxStale_WhileAgentHubGroupsStay()
+    {
+        await using var db = await AdminRolesDatabase.CreateAsync();
+        var key = GroupClaims.ManagedKey("ops");
+        await db.Groups.CreateManagedGroupAsync(key, "root");
+        await db.Groups.AddManagedMemberAsync(key, "alice", "root");
+        var source = new ScriptedGroupSource(GroupLookup.Of(["devs"]));
+        var sync = new IdpGroupSync(source, db.Groups,
+            new GroupSourceOptions { Refresh = TimeSpan.Zero, RetryAfterFailure = TimeSpan.Zero, MaxStale = TimeSpan.FromMinutes(60) },
+            NullLogger<IdpGroupSync>.Instance);
+        var ctx = new DefaultHttpContext();
+
+        await sync.SyncIfDueAsync("alice", ctx, default);
+        Assert.Equal(["agenthub:ops", "devs"], await db.Groups.GetGroupsAsync("alice"));
+
+        source.Next = GroupLookup.Unavailable("userinfo did not answer within 5 s");
+        await sync.SyncIfDueAsync("alice", ctx, default);
+        Assert.Equal(["agenthub:ops", "devs"], await db.Groups.GetGroupsAsync("alice"));
+
+        await db.ExecuteAsync("UPDATE user_groups SET updated_at = now() - interval '61 minutes'");
+        await sync.SyncIfDueAsync("alice", ctx, default);
+        Assert.Equal(["agenthub:ops"], await db.Groups.GetGroupsAsync("alice"));
+
+        source.Next = GroupLookup.Of(["devs", "leads"]);
+        await sync.SyncIfDueAsync("alice", ctx, default);
+        Assert.Equal(["agenthub:ops", "devs", "leads"], await db.Groups.GetGroupsAsync("alice"));
+    }
+
+    private sealed class ScriptedGroupSource(GroupLookup first) : IGroupSource
+    {
+        public GroupLookup Next { get; set; } = first;
+        public Task<GroupLookup> ReadAsync(HttpContext ctx, CancellationToken ct) => Task.FromResult(Next);
+    }
+
     private static (string, string) Row(AdminRolesController.RolesOverview body, string owner)
     {
         var row = body.Users.Single(u => u.Owner == owner);

@@ -1,0 +1,66 @@
+// The agent's side of a decision request (docs/decision-requests.md). The question goes to the
+// web app's inbox and the chat relays; a person who may decide for this session answers there,
+// and this side only polls for the answer.
+//
+// Unlike secret_request, giving up the wait does not close the request: a person who answers an
+// hour later still meant it, and the agent can pick the answer up with decision_wait. The request
+// ends when it is answered, when its own deadline passes, or when the agent withdraws it.
+
+const POLL_MS = 3_000;
+const DEFAULT_WAIT_MINUTES = 10;
+const MAX_WAIT_MINUTES = 30;
+
+const HINT = 'Nobody has answered yet. The request stays open: call decision_wait with this id to '
+  + 'keep waiting, or carry on with other work and check back later.';
+
+function waitBound(input) {
+  const minutes = Number(input.waitMinutes ?? DEFAULT_WAIT_MINUTES);
+  return Math.min(MAX_WAIT_MINUTES, Math.max(0, Number.isFinite(minutes) ? minutes : DEFAULT_WAIT_MINUTES));
+}
+
+function result(answer) {
+  if (answer?.status === 'pending') return { id: answer.id, status: 'pending', note: HINT };
+  const out = { id: answer?.id, status: answer?.status ?? 'unknown' };
+  if (answer?.status === 'answered') {
+    out.answer = answer.answer;
+    if (Number.isInteger(answer.option)) out.option = answer.option;
+    if (answer.answeredBy) out.answeredBy = answer.answeredBy;
+    if (answer.answeredVia) out.answeredVia = answer.answeredVia;
+  }
+  return out;
+}
+
+async function poll(client, first, input, options) {
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const now = options.now ?? Date.now;
+  const pollMs = options.pollMs ?? POLL_MS;
+  const deadline = now() + waitBound(input) * 60_000;
+  let answer = first;
+  while (answer?.status === 'pending' && now() < deadline) {
+    await sleep(Math.min(pollMs, Math.max(0, deadline - now())));
+    answer = await client.decisionStatus(answer.id);
+  }
+  return result(answer);
+}
+
+/** Opens a request and waits up to `waitMinutes` for the answer. */
+export async function requestDecision(client, input, options = {}) {
+  const created = await client.decisionRequest({
+    question: input.question,
+    options: input.options,
+    allowText: input.allowText,
+    context: input.context,
+    urgency: input.urgency,
+    deadlineMinutes: input.deadlineMinutes
+  });
+  return poll(client, created, input, options);
+}
+
+/** Waits again on a request that was still open when decision_request returned. */
+export async function waitDecision(client, input, options = {}) {
+  return poll(client, await client.decisionStatus(input.id), input, options);
+}
+
+export async function cancelDecision(client, input) {
+  return result(await client.decisionCancel(input.id));
+}

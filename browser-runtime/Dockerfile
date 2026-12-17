@@ -27,6 +27,7 @@ RUN set -eux; \
 WORKDIR /opt/browser
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+COPY agenthub-browser.json /etc/chromium/policies/managed/agenthub-browser.json
 COPY supervisor.mjs entrypoint.sh ./
 RUN chmod 0555 /opt/browser/entrypoint.sh \
     && mkdir -p /data/chromium /data/home \

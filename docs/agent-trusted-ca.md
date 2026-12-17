@@ -73,8 +73,8 @@ the clone image's distribution, not the helper image's.
 Chromium on Linux verifies against its own root store plus the NSS database; it reads neither
 the system bundle nor any of the variables. The browser pod gets an init container in the browser
 image that converts `ca.crt` into Chromium's `CACertificates` policy (the base64 DER of each
-certificate is exactly the body of a PEM block) and writes it into an emptyDir mounted read-only
-at `/etc/chromium/policies/managed`.
+certificate is exactly the body of a PEM block) and writes it into an emptyDir. Only the file is mounted read-only
+at `/etc/chromium/policies/managed/agenthub-trusted-ca.json`.
 
 Rejected:
 

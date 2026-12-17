@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { api } from '../api.js'
 import { errorText } from '../lib/errors.js'
+import { groupLabel } from '../lib/groups.js'
 
 const data = ref(null)
 const audit = ref([])
@@ -34,7 +35,7 @@ function sourceText(u) {
   switch (u.source) {
     case 'values': return 'Ee:Admins in the Helm values — cannot be changed here'
     case 'user': return 'set here'
-    case 'group': return `group ${u.groups.join(', ')}`
+    case 'group': return `group ${u.groups.map(groupLabel).join(', ')}`
     case 'single-user-owner': return 'owner name from API-key mode — admin only through Ee:Admins'
     default: return 'default'
   }

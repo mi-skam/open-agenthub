@@ -97,8 +97,8 @@ describe('HomeView', () => {
     const wrapper = mount(HomeView, { props: { sessions } })
     await flushPromises()
     expect(wrapper.text()).toContain('NEEDS YOU')
-    expect(wrapper.find('.ny-title').text()).toBe('Nightly deps')
-    await wrapper.find('.ny-actions button').trigger('click')
+    expect(wrapper.find('[data-inbox-item] [data-inbox-open]').text()).toBe('Nightly deps')
+    await wrapper.find('[data-inbox-item] .actions button').trigger('click')
     expect(wrapper.emitted('select')[0]).toEqual(['s2'])
   })
 
@@ -154,6 +154,21 @@ describe('SessionSearch', () => {
     await wrapper.get('input').trigger('focus')
     await wrapper.get('[data-search-result="c"]').trigger('mousedown')
     expect(wrapper.emitted('select')[0]).toEqual(['c'])
+  })
+
+  it('shows the title as its own first line and the details on a second line', async () => {
+    const long = { id: 'd', title: 'Sales pipeline review for the quarterly planning round', phase: 'Running',
+      agent: 'claude', authMode: 'subscription', sharedBy: 'alice', createdAt: '2026-12-01T09:30:00Z',
+      repositoryUrls: ['https://git.example.com/a-very-long-group-name/a-very-long-repository-name-for-sales.git'] }
+    const wrapper = mount(SessionSearch, { props: { sessions: [long], modelValue: 'sale' } })
+    await wrapper.get('input').trigger('focus')
+    const parts = wrapper.get('[data-search-result="d"] .r-text').element.children
+    expect(parts[0].dataset.searchTitle).toBe('')
+    expect(parts[0].textContent).toBe(long.title)
+    const meta = parts[1].textContent
+    expect(meta).toContain('shared by alice')
+    expect(meta).toContain('a-very-long-repository-name-for-sales')
+    expect(wrapper.get('[data-search-meta] time').attributes('datetime')).toBe(long.createdAt)
   })
 })
 
