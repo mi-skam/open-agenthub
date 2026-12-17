@@ -3,7 +3,7 @@
 // time until the newest message is on screen, bytes the browser fetched from /api, rendered
 // conversation entries, DOM size and JS heap. With --earlier N it also clicks "Load earlier" N
 // times and times each click. Run:
-//   node browser.mjs <chrome-headless-shell> <workspace|terminal> <session-id>... [--earlier N] [--json out.json]
+//   node browser.mjs <chrome-headless-shell> <workspace|terminal> <session-id>... [--earlier N] [--json out.json] [--shots dir]
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -12,6 +12,7 @@ const args = process.argv.slice(2)
 const flag = name => { const i = args.indexOf(name); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v }
 const earlierClicks = Number(flag('--earlier') || 0)
 const jsonOut = flag('--json')
+const shots = flag('--shots')
 const [chrome, ui, ...ids] = args
 const APP = process.env.APP || 'http://localhost:4173'
 const browser = await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] })
@@ -32,7 +33,7 @@ for (const id of ids) {
   await page.goto(`${APP}/s/${id}`)
   let shown
   if (ui === 'workspace') {
-    await page.waitForFunction(() => document.querySelector('[data-workspace-conversation] .timeline [data-workspace-role], [data-workspace-conversation] .timeline pre, [data-conversation-empty]'), null, { timeout: 120_000 })
+    await page.waitForFunction(() => document.querySelector('[data-workspace-conversation] .timeline [data-workspace-role], [data-workspace-conversation] .timeline pre, [data-conversation-empty], [data-workspace-conversation] [role=alert]'), null, { timeout: 120_000 })
     shown = Date.now() - started
   } else {
     // The ended terminal replays the stored scrollback into xterm; done when rows hold text.
@@ -40,6 +41,10 @@ for (const id of ids) {
     shown = Date.now() - started
   }
   await page.waitForTimeout(1500)
+  if (shots) await page.screenshot({ path: `${shots}/${ui}-${id}.png` })
+  const shownText = await page.evaluate(() => ({ error: document.querySelector('[data-workspace-conversation] [role=alert]')?.textContent?.trim() || null,
+    newest: [...document.querySelectorAll('[data-workspace-role=assistant]')].at(-1)?.textContent?.trim().slice(0, 40) || null,
+    first: document.querySelector('[data-conversation-boundary]')?.textContent?.trim() || null }))
   const metrics = await page.evaluate(() => ({
     entries: document.querySelectorAll('[data-workspace-conversation] .timeline > *').length,
     domNodes: document.getElementsByTagName('*').length,
@@ -61,7 +66,7 @@ for (const id of ids) {
     domNodes: document.getElementsByTagName('*').length,
     heapMB: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576)
   }))
-  const r = { id, ui, shownMs: shown, apiBytes: api.reduce((a, b) => a + b.size, 0), requests: api, ...metrics, earlierClicksMs: clicks, afterEarlier: after }
+  const r = { id, ui, shownMs: shown, ...shownText, apiBytes: api.reduce((a, b) => a + b.size, 0), requests: api, ...metrics, earlierClicksMs: clicks, afterEarlier: after }
   results.push(r)
   console.log(JSON.stringify(r))
   await context.close()

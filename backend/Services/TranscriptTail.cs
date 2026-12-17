@@ -14,10 +14,9 @@ public sealed record TranscriptTail(string Text, long StartByte)
     /// <summary>
     /// How much of a transcript the hub reads to show a conversation. The object in storage is
     /// the provider's whole file and has no size limit: the pod uploads it as it is. Reading it
-    /// whole into one string per page took a backend held to the chart's 512 Mi limit to
-    /// OutOfMemory at 47 MB intermittently and at 190 MB on every open, failing every other
-    /// request on that replica with it. 8 MiB of JSONL is roughly a thousand conversation
-    /// entries; docs/transcripts.md has the measurements behind the number.
+    /// whole into one string per page exhausted the heap of a backend held to the chart's 512 Mi
+    /// limit: a 47 MB transcript failed now and then, a 190 MB one on every open. 8 MiB of JSONL
+    /// is roughly 1,400 conversation entries; docs/transcripts.md has the measurements.
     /// </summary>
     public const int MaxBytes = 8 * 1024 * 1024;
 

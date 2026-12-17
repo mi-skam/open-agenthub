@@ -12,7 +12,7 @@ namespace AgentHub.Api.Tests;
 
 /// <summary>
 /// A long session's transcript is read from its tail, never whole (#620): the object in storage
-/// has no size limit, and reading it into one string took the backend to OutOfMemory.
+/// has no size limit, and reading it into one string exhausted the backend's heap.
 /// </summary>
 public class TranscriptTailTests
 {

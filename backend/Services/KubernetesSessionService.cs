@@ -2582,7 +2582,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     /// <summary>
     /// The transcript file for a resuming pod (#146), streamed: the pod compares it with its
     /// restored file and appends what is newer, so it needs the whole file, but the backend must
-    /// not hold it — a long session's file took the backend to OutOfMemory as one string (#620).
+    /// not hold it: a long session's file as one string exhausted the backend's heap (#620).
     /// Decides from the newest window and the database tail which bytes to send, then streams the
     /// object (or its prefix up to where the newer tail joins) followed by that tail; the same
     /// result <see cref="TranscriptReader.ReadTranscriptAsync"/> gives on whole strings, except
