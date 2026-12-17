@@ -2632,14 +2632,21 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (await PlanTranscriptAsync(owner, id, ct) is not { } plan) return null;
         if (plan.Window is null) return plan.Tail is null ? null : new MemoryStream(plan.Tail, writable: false);
         var key = (await TranscriptSourcesAsync(owner, id, ct))!.Value.Key;
-        var head = plan.Keep switch
+        // A trimmed copy's first line is ours, not the CLI's: the pod must not write it into its file.
+        var origin = await StartsWithTrimmedLineAsync(key, ct) ? TranscriptTail.TrimmedLineBytes : 0;
+        var end = plan.Keep ?? (await _artifacts.HeadAsync(key, ct))?.Size;
+        var head = end switch
         {
-            null => await OpenWholeAsync(key, ct),
-            0 => Stream.Null,
-            { } keep => await _artifacts.OpenReadRangeAsync(key, 0, keep, ct) ?? Stream.Null,
+            null when origin == 0 => await OpenWholeAsync(key, ct),
+            null => Stream.Null,
+            { } stop when stop <= origin => Stream.Null,
+            { } stop => await _artifacts.OpenReadRangeAsync(key, origin, stop - origin, ct) ?? Stream.Null,
         };
         return plan.Tail is null ? head : new ConcatenatedStream(head, plan.Tail);
     }
+
+    private async Task<bool> StartsWithTrimmedLineAsync(string key, CancellationToken ct)
+        => await ObjectHoldsAsync(key, 0, Encoding.UTF8.GetBytes(TranscriptTail.TrimmedLine), ct);
 
     private async Task<bool> ObjectHoldsAsync(string key, long at, byte[] expected, CancellationToken ct)
     {

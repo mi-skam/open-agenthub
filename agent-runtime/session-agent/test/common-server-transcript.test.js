@@ -272,6 +272,13 @@ test('a resumed session appends what a newest-part copy has beyond its archive',
   assert.equal(harness.terminals.length, 1);
 });
 
+test('a newest-part copy that starts with the trimmed line is caught up without that line', async () => {
+  const harness = resumeHarness(turns(1, 10), '{"type":"agenthub_history_trimmed"}\n' + turns(6, 12));
+  await tick(); await tick();
+  const written = harness.writes.find(w => w.file === FILE + '.agenthub-tmp');
+  assert.equal(Buffer.from(written.data).toString(), turns(1, 12));
+});
+
 test('a resumed session keeps its archive when a newest-part copy is older or another history', async () => {
   // The last: a newer window followed by an older database copy, which repeats restored turns.
   for (const stored of [turns(6, 10), turns(4, 8), '{"n":6}\n{"other":1}\n', '{"n":11}\n{"n":12}\n', turns(6, 12) + turns(3, 4)]) {

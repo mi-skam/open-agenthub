@@ -33,7 +33,11 @@ public sealed class TranscriptHistoryTrim(IArtifactStore artifacts, ISessionStor
     {
         if (!artifacts.IsConfigured) return new Result(false, 0, 0, 0, 0, 0, 0, 0);
         await using var pass = await locks.TryAcquireAsync(PassLock, ct);
-        if (pass is null) return new Result(false, 0, 0, 0, 0, 0, 0, 0);
+        if (pass is null)
+        {
+            log.LogInformation("Transcript history pass skipped: another replica is running one");
+            return new Result(false, 0, 0, 0, 0, 0, 0, 0);
+        }
         int count = 0, within = 0, trimmed = 0, skipped = 0, failed = 0;
         long before = 0, after = 0;
         await foreach (var prefix in artifacts.ListSessionPrefixesAsync(ct))
@@ -61,9 +65,11 @@ public sealed class TranscriptHistoryTrim(IArtifactStore artifacts, ISessionStor
                 }
                 foreach (var item in oversized)
                 {
-                    var tail = await TranscriptTail.ReadAsync(artifacts, item.Key, _window, ct);
+                    // The trimmed line counts against the window, so the copy fits it afterwards and
+                    // the next pass leaves it alone.
+                    var tail = await TranscriptTail.ReadAsync(artifacts, item.Key, _window - TranscriptTail.TrimmedLineBytes, ct);
                     if (tail is null) continue;
-                    var bytes = System.Text.Encoding.UTF8.GetBytes(tail.Text);
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(TranscriptTail.TrimmedLine + tail.Text);
                     using var content = new MemoryStream(bytes, writable: false);
                     if (!await artifacts.TryPutStreamAsync(item.Key, content, "application/x-ndjson", bytes.Length, ct))
                         throw new IOException("Object storage is unavailable.");

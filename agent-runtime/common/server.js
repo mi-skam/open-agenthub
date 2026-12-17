@@ -33,6 +33,9 @@ const MAX_BUFFER = 1_000_000;
 // object storage, and what the hub reads (AgentHub:HistoryMaxMiB, TranscriptTail in the
 // backend). The file the CLI resumes from is never cut (#620, docs/transcripts.md).
 const DEFAULT_HISTORY_MAX_BYTES = 8 * 1024 * 1024;
+// The first line of a copy cut to the window, so that the hub can say earlier turns are gone
+// (TranscriptTail.TrimmedLine in the backend; the parsers ignore its type).
+const TRIMMED_LINE = '{"type":"agenthub_history_trimmed"}\n';
 function historyMaxBytes(value) {
   const bytes = Number(value);
   return Number.isInteger(bytes) && bytes >= 1024 * 1024 && bytes <= 64 * 1024 * 1024 ? bytes : DEFAULT_HISTORY_MAX_BYTES;
@@ -290,6 +293,14 @@ function createCommonServer(options = {}) {
   function boundedTranscript(file, boundary, max) {
     const tail = readFileTail(file, max);
     return tail.cut ? tail.text : tailLines(boundary + tail.text, max);
+  }
+  // The copy for object storage: within the window, the trimmed line included, when it was cut.
+  function storedTranscript(file, boundary) {
+    const room = historyMax - TRIMMED_LINE.length;
+    const tail = readFileTail(file, room);
+    if (tail.cut) return TRIMMED_LINE + tail.text;
+    const whole = boundary + tail.text;
+    return Buffer.byteLength(whole) <= historyMax ? whole : TRIMMED_LINE + tailLines(whole, room);
   }
   function conversationHistory() {
     try { return fs.readFileSync(conversationHistoryFile, 'utf8').toString(); } catch { return ''; }
@@ -883,7 +894,7 @@ function createCommonServer(options = {}) {
     let finished = false;
     const finish = () => { if (!finished) { finished = true; done(); } };
     let masked;
-    try { masked = signInPrivacy.mask(secretMask.mask(boundedTranscript(file, boundary, historyMax))); } catch { return finish(); }
+    try { masked = signInPrivacy.mask(secretMask.mask(storedTranscript(file, boundary))); } catch { return finish(); }
     try {
       const child = spawnProcess('curl', uploadArgs('-', transcriptPut, insecureStorage),
         { stdio: ['pipe', 'ignore', 'ignore'] });
@@ -1009,6 +1020,7 @@ function createCommonServer(options = {}) {
         // same way; the turns appended from it reach the agent as the hub has them.
         secretMask.refresh();
         const local = secretMask.mask(restored.toString('utf8'));
+        if (typeof stored === 'string' && stored.startsWith(TRIMMED_LINE)) stored = stored.slice(TRIMMED_LINE.length);
         if (typeof stored !== 'string' || stored.length === 0) return settle('archive is current');
         // The owner's readable history includes previous contexts. Only the last segment
         // belongs in the native file the CLI resumes; restoring history would undo /clear.

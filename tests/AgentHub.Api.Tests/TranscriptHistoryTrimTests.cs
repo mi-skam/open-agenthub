@@ -43,10 +43,11 @@ public class TranscriptHistoryTrimTests
         Assert.True(result.Ran);
         Assert.Equal(2, result.Trimmed);
         var kept = store.Text(Key("idle"));
-        Assert.Equal(TranscriptTail.FromText(whole, Window).Text, kept);
+        var expected = TranscriptTail.TrimmedLine + TranscriptTail.FromText(whole, Window - TranscriptTail.TrimmedLineBytes).Text;
+        Assert.Equal(expected, kept);
         Assert.True(Encoding.UTF8.GetByteCount(kept) <= Window);
         Assert.EndsWith(Lines(9_999, 1), kept);
-        Assert.Equal(TranscriptTail.FromText(whole, Window).Text, store.Text(Key("gen", "executions/2/transcript.jsonl")));
+        Assert.Equal(expected, store.Text(Key("gen", "executions/2/transcript.jsonl")));
         Assert.Equal(whole, store.Text(Key("idle", "claude-state.tgz")));
         Assert.Equal(whole, store.Text(Key("idle", "scrollback.log")));
         Assert.Equal(["application/x-ndjson", "application/x-ndjson"], store.Puts.Select(p => p.ContentType));

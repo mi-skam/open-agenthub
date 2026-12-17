@@ -36,6 +36,22 @@ public sealed record TranscriptTail(string Text, long StartByte)
     public bool Cut => StartByte > 0;
 
     /// <summary>
+    /// The first line of a stored copy that was cut to the window, by the pod or by
+    /// <see cref="TranscriptHistoryTrim"/>. Without it a trimmed copy reads like a whole one, and
+    /// the Workspace would end "Load earlier" at a turn from the middle of the conversation
+    /// without saying that what came before is gone. The parsers ignore its type; the resume
+    /// endpoint and the pod's catch-up drop it, because it is not part of the CLI's file. The
+    /// pod writes the same bytes (TRIMMED_LINE in agent-runtime/common/server.js).
+    /// </summary>
+    public const string TrimmedLine = "{\"type\":\"agenthub_history_trimmed\"}\n";
+    public static readonly int TrimmedLineBytes = Encoding.UTF8.GetByteCount(TrimmedLine);
+
+    // A copy read from its start: one that begins with the trimmed line is cut.
+    private static TranscriptTail FromStart(string text)
+        => text.StartsWith(TrimmedLine, StringComparison.Ordinal)
+            ? new TranscriptTail(text[TrimmedLine.Length..], TrimmedLineBytes) : new TranscriptTail(text, 0);
+
+    /// <summary>
     /// The last <paramref name="maxBytes"/> of an object (or of its first <paramref name="end"/>
     /// bytes), starting at its first whole line, or null when there is no object. One HEAD and one ranged GET; a store that cannot report a
     /// size (test fakes, no storage) is read whole and cut the same way.
@@ -53,7 +69,7 @@ public sealed record TranscriptTail(string Text, long StartByte)
                 await using var part = await store.OpenReadRangeAsync(key, 0, small, ct);
                 if (part is null) return null;
                 using var reader = new StreamReader(part, Encoding.UTF8);
-                return new TranscriptTail(await reader.ReadToEndAsync(ct), 0);
+                return FromStart(await reader.ReadToEndAsync(ct));
             }
             var text = await store.GetTextAsync(key, ct);
             if (text is null) return null;
@@ -111,7 +127,7 @@ public sealed record TranscriptTail(string Text, long StartByte)
     /// <summary>The same cut applied to text already in memory (the Postgres copy, a test fake).</summary>
     public static TranscriptTail FromText(string text, int maxBytes)
     {
-        if (Encoding.UTF8.GetByteCount(text) <= maxBytes) return new TranscriptTail(text, 0);
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes) return FromStart(text);
         var bytes = Encoding.UTF8.GetBytes(text);
         var from = bytes.Length - maxBytes - 1;
         var newline = Array.IndexOf(bytes, (byte)'\n', from);

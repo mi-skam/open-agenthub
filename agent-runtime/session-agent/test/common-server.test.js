@@ -1186,8 +1186,12 @@ test('common transport uploads only the newest history window of a long transcri
   await tick();
   const s3 = harness.pipeSpawns.find(c => c.cmd === 'curl');
   const curl = harness.children[harness.pipeSpawns.indexOf(s3)];
-  const uploaded = curl.stdinWrites.join('');
-  assert.ok(Buffer.byteLength(uploaded) <= 1024 * 1024);
+  const written = curl.stdinWrites.join('');
+  // A cut copy says so in its first line, inside the window; the hub shows that earlier turns are gone.
+  const marker = '{"type":"agenthub_history_trimmed"}\n';
+  assert.ok(written.startsWith(marker));
+  const uploaded = written.slice(marker.length);
+  assert.ok(Buffer.byteLength(written) <= 1024 * 1024);
   assert.ok(Buffer.byteLength(uploaded) > 1024 * 1024 - 1100);
   assert.ok(files[file].endsWith(uploaded));
   assert.ok(lines.includes(uploaded.slice(0, uploaded.indexOf('\n') + 1)), 'starts with a whole line');
