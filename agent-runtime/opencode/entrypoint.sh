@@ -92,6 +92,7 @@ node "$RUNTIME/opencode/session-prompt.mjs" "$AGENTHUB_OPENCODE_INSTRUCTIONS"
 # plugin is deliberately not here - it is registered in the managed config at /etc/opencode, which
 # the agent cannot write, so it cannot be dropped by editing this file.
 export AGENTHUB_OPENCODE_CONFIG="$OPENCODE_USER_CONFIG_DIR/opencode.json"
+node "$RUNTIME/opencode/config-dependencies.js"
 node "$RUNTIME/opencode/user-config.js" "$AGENTHUB_OPENCODE_CONFIG"
 if [ ! -f /etc/opencode/opencode.json ]; then
   # Without the managed config there is no policy plugin, and every tool call would run unasked.

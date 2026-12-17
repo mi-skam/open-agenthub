@@ -279,3 +279,19 @@ refusal. Interactive fallback preserves the native question. A future CLI can ch
 predicate, so every bump must run the real synthetic-identity
 [privacy contract](../tests/AccountEmailPrivacyProof/README.md), in addition to the unit suite.
 A detected mismatch must be reviewed before shipping the new pin.
+
+### OpenCode config dependencies (#623)
+
+Even without a project plugin, 1.18.35 starts an npm install of the plugin SDK in
+both writable config roots, `~/.config/opencode` and `~/.opencode`. A prompt after
+a picker change can stall while that install retries. The image proof runs the
+same setup as the entrypoint. Increasing the wait would still leave sessions
+dependent on registry availability.
+
+Use a directory-local `.npmrc` in each root. On a cold cache the CLI logs a
+background install warning and continues. The managed policy plugin imports
+local modules and needs no SDK. Bundling that dependency tree would add an
+unused copy to the image. A process-wide offline setting would also break npm
+in the workspace. Keep existing settings on restore and leave project config,
+the model catalogue and account refresh alone. Recheck both the picker and a
+denied tool call when updating the CLI.
