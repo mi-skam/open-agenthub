@@ -97,8 +97,8 @@ describe('HomeView', () => {
     const wrapper = mount(HomeView, { props: { sessions } })
     await flushPromises()
     expect(wrapper.text()).toContain('NEEDS YOU')
-    expect(wrapper.find('.ny-title').text()).toBe('Nightly deps')
-    await wrapper.find('.ny-actions button').trigger('click')
+    expect(wrapper.find('[data-inbox-item] [data-inbox-open]').text()).toBe('Nightly deps')
+    await wrapper.find('[data-inbox-item] .actions button').trigger('click')
     expect(wrapper.emitted('select')[0]).toEqual(['s2'])
   })
 

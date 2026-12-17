@@ -21,6 +21,7 @@ import { SETTINGS_DEFAULT_TAB, settingsPath, settingsTabFromPath, sharedTokenFro
 import { initials } from './lib/text.js'
 import { detectAlerts, showAlert } from './lib/desktop-notify.js'
 import { needsYou } from './lib/status.js'
+import { inboxItems } from './lib/needs-you.js'
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, clampSidebarWidth, loadSidebarLayout, saveSidebarLayout } from './lib/sidebar-layout.js'
 
 const sessions = ref([])
@@ -48,6 +49,13 @@ const needsLogin = !sharedToken && auth.enabled && !auth.isAuthenticated
 // The app reads the login state once at setup; a reload starts it with the key in place.
 function reloadSignedIn() { location.reload() }
 const waitingCount = computed(() => sessions.value.filter(needsYou).length)
+// The inbox's own data, polled with the session list so the Home count and the list agree.
+const needsYouData = ref({ decisions: [], approvals: [] })
+const inboxCount = computed(() => inboxItems({ sessions: sessions.value, ...needsYouData.value }).length)
+async function refreshNeedsYou() {
+  // An older backend has no /api/needs-you; the inbox then shows what the session flags say.
+  try { needsYouData.value = await api.needsYou() } catch { /* keep the last answer */ }
+}
 let refreshTimer
 
 const savedSidebar = loadSidebarLayout()
@@ -100,7 +108,7 @@ async function refresh() {
     // Not "prevSessions is empty": a user without sessions of their own has an empty list on
     // every poll, and the first share would then be swallowed as if it were the page load.
     const loadedBefore = sessionsLoaded.value
-    const [listed, projectList, order] = await Promise.all([api.listSessions(), api.listProjects(), api.listSessionOrder?.().catch(() => []) || []])
+    const [listed, projectList, order] = await Promise.all([api.listSessions(), api.listProjects(), api.listSessionOrder?.().catch(() => []) || [], refreshNeedsYou()])
     sessions.value = orderedSessions(listed, order)
     sessionsLoaded.value = true
     projects.value = projectList
@@ -219,7 +227,7 @@ onBeforeUnmount(() => {
         <button type="button" class="side-toggle" data-sidebar-collapse aria-controls="app-sidebar" aria-expanded="true" title="Hide sidebar" aria-label="Hide sidebar" @click="toggleSidebar">«</button></div>
       <button class="primary task-btn" @click="openPage('new')">+ Give an agent a task</button>
       <nav class="nav">
-        <button class="nav-item" :class="{ on: !page && !activeId }" @click="goHome">◈ Home</button>
+        <button class="nav-item" :class="{ on: !page && !activeId }" data-nav-home @click="goHome">◈ Home<span v-if="inboxCount" class="wait-badge nav-badge" data-nav-needs-you :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
         <button class="nav-item" :class="{ on: page === 'usage' }" @click="openPage('usage')">∿ Usage &amp; cost</button>
       </nav>
       <div class="sessions-head" :class="{ on: page === 'sessions' }" role="button" @click="openPage('sessions')">
@@ -271,7 +279,7 @@ onBeforeUnmount(() => {
         <SessionsView v-else-if="page === 'sessions'" :sessions="sessions" :projects="projects" :query="query" @select="selectSession" @new="openPage('new')" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @converted="converted" />
         <UsageView v-else-if="page === 'usage'" />
         <p v-else-if="activeId && sessionsLoaded" role="status" class="page">This session is unavailable or is not shared with this account. Sign in with the invited account or ask the owner for access.</p>
-        <HomeView v-else :sessions="sessions" @select="selectSession" @sessions="openPage('sessions')" @usage="openPage('usage')" @new="openPage('new')" @resume="resume" />
+        <HomeView v-else :sessions="sessions" :needs-you="needsYouData" @changed="refresh" @select="selectSession" @sessions="openPage('sessions')" @usage="openPage('usage')" @new="openPage('new')" @resume="resume" />
       </section>
     </div>
   </div>
@@ -305,6 +313,7 @@ onBeforeUnmount(() => {
 .sessions-head span:first-child { font-size: 10px; letter-spacing: 0.12em; color: #6B665E; font-weight: 700; }
 .sessions-head:hover span:first-child, .sessions-head.on span:first-child { color: var(--text); }
 .wait-badge { font-family: var(--mono); font-size: 11px; background: #33302a; color: var(--warn); padding: 1px 7px; border-radius: 9px; }
+.nav-badge { margin-left: 8px; }
 .side-sessions { flex: 1; min-height: 0; overflow-y: auto; }
 .side-foot { padding: 10px 12px 2px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .side-foot a { color: var(--faint); text-decoration: none; }
