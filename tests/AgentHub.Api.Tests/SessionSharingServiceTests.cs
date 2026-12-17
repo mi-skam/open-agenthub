@@ -136,6 +136,18 @@ public class SessionSharingServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default)
+        {
+            Calls.Add($"upsert-group {owner} {sessionId} {group} {role}");
+            return Task.FromResult(new GroupSessionShare(group, role, DateTime.UtcNow, DateTime.UtcNow));
+        }
+
+        public Task DeleteGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default)
+        {
+            Calls.Add($"delete-group {owner} {sessionId} {group}");
+            return Task.CompletedTask;
+        }
+
         public Task<IssuedSessionShareLink> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default)
         {
             Calls.Add($"create-link {owner} {sessionId} {role}");

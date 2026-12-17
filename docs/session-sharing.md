@@ -27,17 +27,18 @@ shown as Viewer in the list and opened as Collaborator, or the other way round. 
 2. Otherwise **the strongest role among all grants that reach the session** applies:
    Collaborator over Viewer. A grant can only widen access, never narrow it.
 3. Among equally strong grants, the most specific is reported as the reason (`inheritedFrom`,
-   `sharedViaProject`): a grant on the session itself before an inherited one, a share on an
-   ancestor before a project share, a nearer session before a farther one. This changes the
-   label, never the level.
+   `sharedViaProject`, `sharedViaGroup`): a grant on the session itself before an inherited one, a
+   share on an ancestor before a project share, a nearer session before a farther one, and a share
+   for the person before one for a group they are in. This changes the label, never the level.
 
 Grants that reach a session today:
 
 | Scope | Source | Reaches |
 |---|---|---|
 | `Session` | direct share on the session | that session |
+| `Session` | group share on the session, for an IdP or AgentHub group (#630) | that session, for every current member |
 | `Session` | link on the session (token holder only) | that session, and nothing else |
-| `Ancestor` | direct share on a session up the `parentSessionId` chain | every descendant |
+| `Ancestor` | direct or group share on a session up the `parentSessionId` chain | every descendant |
 | `Project` | share on a project, for a user or an IdP group (#409) | every session in the project, and their descendants |
 
 **The alternative to "strongest wins" was "nearest wins"**: a child shared as Viewer under a parent
@@ -100,6 +101,44 @@ The same walk feeds `IsSharedAsync`, so a session in a shared project counts as 
 sibling-file rule (`project-files.md`). Every caller that asks `ISessionAccessService` — web,
 proxies, token API and the MCP tools (#413) — gets project access with no change of its own. The
 token API and the MCP tools cannot manage project shares yet; only the web app can.
+
+## Sharing one session with a group (#630)
+
+The share dialog's recipient field offers the owner's own groups next to people, each labelled
+with its source ("ops · AgentHub", "ops · identity provider"). A pick names exactly one group key
+(`docs/enterprise-groups.md`), so a share made for the AgentHub group never reaches members of an
+identity-provider group of the same name, nor the reverse. Typed text without a pick is always a
+username: a person called `release` and a group called `release` cannot be confused by the Add
+button.
+
+**A table of its own, `session_group_shares`.** The alternative was a subject column on
+`session_shares`, as `project_shares` has. It was rejected because everything that touches
+`session_shares` treats `recipient_owner` as a person: the owner handover renames it, the account
+purge deletes by it, the token API and the MCP tools list it as users. A group key in that column
+would be renamed by a handover of someone who happens to share the group's name, or listed to an
+API client as a person. The separate table keeps those paths unchanged, and its foreign key
+removes the rows with their session.
+
+**Membership is read on every request**, through `group_memberships`, exactly like a project's
+group share: a member removed from an AgentHub group loses the session on their next request; an
+identity-provider group closes at the next group refresh, and once the last refresh is older than
+`MaxStaleMinutes` the IdP groups are dropped, so the session closes too (fail closed). Deleting an
+AgentHub group revokes its session shares along with its other grants (`RevokeGrantsAsync`), so a
+group created again under the same name starts with nothing. Copying the share onto each member
+at the time of sharing was rejected: it would keep access for someone who left the group and miss
+everyone who joined later.
+
+**Only the owner's own groups, as for a project**, and for the same reason. The owner can always
+remove a group share, even after leaving the group, because removing never widens access.
+
+**"Shared with me" and alerts need nothing new.** The listing query seeds group grants next to
+direct ones, so a group share appears live, with `sharedViaGroup` naming the group, and the
+desktop alert of #601 fires once for the session like any other share. A group share counts for
+`IsSharedAsync` whether or not the group has members right now, as a project share does.
+
+The token API and the MCP tools cannot manage group shares yet; only the web app can. Everyone they
+let in is still checked by the same `ISessionAccessService`, and the MCP policy applies to group
+members as to every other participant.
 
 ## Children inherit live, not by copy (#410)
 

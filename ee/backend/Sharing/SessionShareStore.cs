@@ -76,6 +76,23 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             CREATE INDEX IF NOT EXISTS idx_project_shares_subject
                 ON project_shares(subject_type, subject);
 
+            -- Group shares on a single session (#630). A table of their own rather than a subject
+            -- column on session_shares: that table's key, every query that reads it, the owner
+            -- handover and the account purge all treat recipient_owner as a user, and a group key
+            -- landing in one of them (renamed by a handover, matched as a person) would be a
+            -- grant nobody asked for. The key is the group key from #602, so "agenthub:ops" and
+            -- the identity provider's "ops" stay two different grants.
+            CREATE TABLE IF NOT EXISTS session_group_shares (
+                session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                group_name  TEXT NOT NULL,
+                role        TEXT NOT NULL CHECK (role IN ('Viewer', 'Collaborator')),
+                created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (session_id, group_name)
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_group_shares_group
+                ON session_group_shares(group_name);
+
             DO $migration$
             BEGIN
                 IF NOT EXISTS (
@@ -155,6 +172,20 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             }
         }
 
+        var groups = new List<GroupSessionShare>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT group_name, role, created_at, updated_at
+            FROM session_group_shares
+            WHERE session_id = @session
+            ORDER BY group_name
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("session", sessionId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                groups.Add(MapGroupShare(reader));
+        }
+
         var links = new List<SessionShareLink>();
         const string linksSql = """
             SELECT id, role, expires_at, created_at, updated_at, last_used_at
@@ -188,7 +219,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
                 projectShares.Add(MapProjectShare(reader));
         }
         await transaction.CommitAsync(ct);
-        return new SessionSharingOverview(users, links, policy, projectShares);
+        return new SessionSharingOverview(users, links, policy, projectShares, groups);
     }
 
     /// <summary>
@@ -209,26 +240,32 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         // grant does not descend into a child in the same project: that child is a seed of its
         // own at depth 0, and following it again would only repeat the grant once per ancestor.
         const string sql = $"""
-            WITH RECURSIVE seeds(id, owner, role, source, depth, project, project_name) AS (
-                SELECT sessions.id, sessions.owner, shares.role, sessions.id, 0, NULL::text, NULL::text
+            WITH RECURSIVE seeds(id, owner, role, source, depth, project, project_name, via_group) AS (
+                SELECT sessions.id, sessions.owner, shares.role, sessions.id, 0, NULL::text, NULL::text, NULL::text
                 FROM session_shares shares
                 JOIN sessions ON sessions.id = shares.session_id
                 WHERE shares.recipient_owner = @principal
                   AND sessions.owner <> @principal
                 UNION ALL
+                SELECT sessions.id, sessions.owner, granted.role, sessions.id, 0, NULL::text, NULL::text,
+                       granted.group_name
+                FROM ({GroupGrants}) granted
+                JOIN sessions ON sessions.id = granted.session_id
+                WHERE sessions.owner <> @principal
+                UNION ALL
                 SELECT sessions.id, sessions.owner, granted.role, sessions.id, 0,
-                       granted.project_id, granted.name
+                       granted.project_id, granted.name, NULL::text
                 FROM ({ProjectGrants}) granted
                 JOIN sessions
                   ON sessions.project_id = granted.project_id
                  AND sessions.owner = granted.owner
                 WHERE sessions.owner <> @principal
             ),
-            reach(id, owner, role, source, depth, project, project_name) AS (
+            reach(id, owner, role, source, depth, project, project_name, via_group) AS (
                 SELECT * FROM seeds
                 UNION
                 SELECT child.id, child.owner, reach.role, reach.source, reach.depth + 1,
-                       reach.project, reach.project_name
+                       reach.project, reach.project_name, reach.via_group
                 FROM reach
                 JOIN sessions child
                   ON child.owner = reach.owner
@@ -236,7 +273,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
                 WHERE reach.depth < @maxDepth
                   AND (reach.project IS NULL OR child.project_id IS DISTINCT FROM reach.project)
             )
-            SELECT {SessionColumns}, reach.role, reach.source, reach.depth, reach.project, reach.project_name
+            SELECT {SessionColumns}, reach.role, reach.source, reach.depth, reach.project, reach.project_name,
+                   reach.via_group
             FROM reach
             JOIN sessions ON sessions.id = reach.id
             ORDER BY sessions.created_at DESC, sessions.id, reach.depth
@@ -440,7 +478,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
     /// count; a share that the missing licence makes inert does, because the licence can come
     /// back without anyone looking at this session again.
     /// </summary>
-    /// <remarks>A direct share on an ancestor counts too: it opens this session as well (#410).
+    /// <remarks>A group share counts like a direct share (#630), whether or not the group has
+    /// members right now. A direct share on an ancestor counts too: it opens this session as well (#410).
     /// So does a share on the project of the session or of an ancestor (#409). An ancestor's link
     /// does not, because links are link-only.</remarks>
     public async Task<bool> IsSharedAsync(string sessionId, CancellationToken ct = default)
@@ -449,6 +488,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             WITH RECURSIVE {AncestorChain}
             SELECT EXISTS (
                     SELECT 1 FROM session_shares JOIN chain ON chain.id = session_shares.session_id)
+                OR EXISTS (
+                    SELECT 1 FROM session_group_shares JOIN chain ON chain.id = session_group_shares.session_id)
                 OR EXISTS (
                     SELECT 1 FROM project_shares
                     JOIN projects ON projects.id = project_shares.project_id
@@ -498,6 +539,20 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         WHERE (project_shares.subject_type = 'user' AND project_shares.subject = @principal)
            OR (project_shares.subject_type = 'group' AND project_shares.subject IN (
                 SELECT group_name FROM group_memberships WHERE owner = @principal))
+        """;
+
+    /// <summary>
+    /// The session group shares (#630) that reach <c>@principal</c> through one of its groups, as
+    /// rows <c>(session_id, role, group_name)</c>. Read from <c>group_memberships</c> on every
+    /// request, like <see cref="ProjectGrants"/>: removing a member from an AgentHub group closes
+    /// the session on their next request, leaving an identity-provider group at the next sync, and
+    /// IdP groups that went stale past <c>MaxStaleMinutes</c> are no longer in the view at all.
+    /// </summary>
+    private const string GroupGrants = """
+        SELECT session_group_shares.session_id, session_group_shares.role, session_group_shares.group_name
+        FROM session_group_shares
+        WHERE session_group_shares.group_name IN (
+            SELECT group_name FROM group_memberships WHERE owner = @principal)
         """;
 
     /// <summary>
@@ -597,7 +652,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         await using var connection = await _db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        foreach (var table in new[] { "session_shares", "session_share_links", "session_mcp_policies" })
+        foreach (var table in new[] { "session_shares", "session_group_shares", "session_share_links", "session_mcp_policies" })
         {
             await using var command = new NpgsqlCommand(
                 $"DELETE FROM {table} WHERE session_id = @session",
@@ -624,20 +679,25 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
     {
         const string sql = $"""
             WITH RECURSIVE {AncestorChain},
-            grants(role, source, depth, project, project_name) AS (
-                SELECT shares.role, shares.session_id, chain.depth, NULL::text, NULL::text
+            grants(role, source, depth, project, project_name, via_group) AS (
+                SELECT shares.role, shares.session_id, chain.depth, NULL::text, NULL::text, NULL::text
                 FROM chain
                 JOIN session_shares shares
                   ON shares.session_id = chain.id
                  AND shares.recipient_owner = @principal
                 UNION ALL
-                SELECT granted.role, chain.id, chain.depth, granted.project_id, granted.name
+                SELECT granted.role, granted.session_id, chain.depth, NULL::text, NULL::text, granted.group_name
+                FROM chain
+                JOIN ({GroupGrants}) granted ON granted.session_id = chain.id
+                UNION ALL
+                SELECT granted.role, chain.id, chain.depth, granted.project_id, granted.name, NULL::text
                 FROM chain
                 JOIN ({ProjectGrants}) granted
                   ON granted.project_id = chain.project
                  AND granted.owner = chain.owner
             )
-            SELECT {SessionColumns}, grants.role, grants.source, grants.depth, grants.project, grants.project_name
+            SELECT {SessionColumns}, grants.role, grants.source, grants.depth, grants.project, grants.project_name,
+                   grants.via_group
             FROM sessions
             LEFT JOIN grants ON true
             WHERE sessions.id = @session
@@ -665,8 +725,9 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         return new StoredSessionAccess(session, grants);
     }
 
-    /// <summary>Reads <c>role, source, depth, project, project_name</c>; a row with a project is a
-    /// project grant, any other a session share on the session (depth 0) or an ancestor.</summary>
+    /// <summary>Reads <c>role, source, depth, project, project_name, via_group</c>; a row with a
+    /// project is a project grant, any other a session share — for a person or, with
+    /// <c>via_group</c>, for a group (#630) — on the session (depth 0) or an ancestor.</summary>
     private static ShareGrant ReadGrant(NpgsqlDataReader reader, int first)
     {
         var depth = reader.GetInt32(first + 2);
@@ -680,7 +741,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             reader.GetString(first + 1),
             depth,
             project,
-            project is null ? null : reader.GetString(first + 4));
+            project is null ? null : reader.GetString(first + 4),
+            reader.IsDBNull(first + 5) ? null : reader.GetString(first + 5));
     }
 
     public Task<StoredSessionAccess?> FindTokenAccessAsync(
@@ -747,6 +809,80 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
 
         return new StoredSessionAccess(session, role);
     }
+
+    /// <summary>
+    /// Shares the session with every member of <paramref name="group"/> (#630), or changes the
+    /// role. The group must be one the owner belongs to, for the reason given on
+    /// <see cref="UpsertProjectShareAsync"/>: any other rule would let an owner probe group names
+    /// and hand a session to a group they have nothing to do with.
+    /// </summary>
+    public async Task<GroupSessionShare> UpsertGroupAsync(
+        string owner,
+        string sessionId,
+        string group,
+        ShareRole role,
+        CancellationToken ct = default)
+    {
+        ValidateRole(role);
+        group = group?.Trim() ?? "";
+        if (group.Length == 0)
+            throw new ArgumentException("Group is required.", nameof(group));
+
+        await using var connection = await _db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await EnsureOwnerAsync(connection, transaction, owner, sessionId, ct);
+        await EnsureOwnGroupAsync(connection, transaction, owner, group, ct);
+
+        GroupSessionShare result;
+        await using (var command = new NpgsqlCommand("""
+            INSERT INTO session_group_shares (session_id, group_name, role)
+            VALUES (@session, @group, @role)
+            ON CONFLICT (session_id, group_name) DO UPDATE SET
+                role = EXCLUDED.role,
+                updated_at = now()
+            RETURNING group_name, role, created_at, updated_at
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("session", sessionId);
+            command.Parameters.AddWithValue("group", group);
+            command.Parameters.AddWithValue("role", role.ToString());
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            await reader.ReadAsync(ct);
+            result = MapGroupShare(reader);
+        }
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    /// <summary>Removes a group share. Unlike adding one, this does not require the owner to
+    /// still be in the group: an owner who left it must be able to take the grant back.</summary>
+    public async Task DeleteGroupAsync(
+        string owner,
+        string sessionId,
+        string group,
+        CancellationToken ct = default)
+    {
+        await using var connection = await _db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await EnsureOwnerAsync(connection, transaction, owner, sessionId, ct);
+
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM session_group_shares WHERE session_id = @session AND group_name = @group",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("session", sessionId);
+        command.Parameters.AddWithValue("group", group);
+        if (await command.ExecuteNonQueryAsync(ct) == 0)
+            throw new KeyNotFoundException();
+
+        await transaction.CommitAsync(ct);
+    }
+
+    private static GroupSessionShare MapGroupShare(NpgsqlDataReader reader) => new(
+        reader.GetString(0),
+        ParseRole(reader.GetString(1)),
+        reader.GetDateTime(2),
+        reader.GetDateTime(3));
 
     public async Task<IReadOnlyList<ProjectShare>> ListProjectSharesAsync(
         string owner,
@@ -886,7 +1022,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         command.Parameters.AddWithValue("owner", owner);
         command.Parameters.AddWithValue("group", group);
         if (await command.ExecuteScalarAsync(ct) is null)
-            throw new ArgumentException("You can share a project only with a group you belong to.", nameof(group));
+            throw new ArgumentException("You can share only with a group you belong to.", nameof(group));
     }
 
     private static ProjectShare MapProjectShare(NpgsqlDataReader reader) => new(

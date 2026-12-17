@@ -1,7 +1,7 @@
 # Enterprise groups: where they come from and what makes two groups the same
 
-Groups decide admin roles, usage limits, project shares and library shares in the Enterprise
-Edition. Until #602 they came from one place: a claim of the bearer token the app sends
+Groups decide admin roles, usage limits, project shares, session shares (#630,
+`session-sharing.md`) and library shares in the Enterprise Edition. Until #602 they came from one place: a claim of the bearer token the app sends
 (`Ee:Groups:Claim`). Some identity providers put groups only into the ID token or only into the
 userinfo response, and an admin could not form a group without asking whoever runs the
 provider. This file records how both were added and which alternatives were turned down.
@@ -77,7 +77,7 @@ meant changing every share, role and limit table and every query that reads them
 prefix keeps all of them unchanged.
 
 **Deleting an AgentHub group revokes everything granted to it** — role mapping, usage limit,
-project and library shares. Otherwise a group created again under the same name would get the
+project, session and library shares. Otherwise a group created again under the same name would get the
 same key and inherit them, which is the inheritance the separate keys exist to prevent.
 Deleting a group, or removing a member, that would leave no admin is refused with 409, exactly
 like unmapping the role (`docs/admin-roles.md`).
@@ -102,8 +102,6 @@ database and apply again once a licence is back.
 
 ## Not covered
 
-- Sharing a single session with a group directly — follow-up #630; today groups reach sessions
-  through a project share.
 - Signed (JWT) userinfo responses: the endpoint must answer JSON. A JWT answer is reported as
   unavailable rather than parsed unverified.
 - Nested claim paths (`realm_access.roles`): the claim must be a top-level member.

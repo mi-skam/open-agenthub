@@ -33,6 +33,8 @@ public interface ISessionShareStore
     Task<IReadOnlyList<StoredSessionAccess>> ListSharedWithAsync(string recipient, CancellationToken ct = default);
     Task<DirectSessionShare> UpsertDirectAsync(string owner, string sessionId, string recipient, ShareRole role, CancellationToken ct = default);
     Task DeleteDirectAsync(string owner, string sessionId, string recipient, CancellationToken ct = default);
+    Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default);
+    Task DeleteGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default);
     Task<IssuedSessionShareLink> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default);
     Task<SessionShareLink> UpdateLinkAsync(string owner, string sessionId, string linkId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default);
     Task DeleteLinkAsync(string owner, string sessionId, string linkId, CancellationToken ct = default);
@@ -55,6 +57,9 @@ public interface ISessionSharingService
     Task<IReadOnlyList<SharedSessionInfo>> ListSharedWithAsync(string recipient, CancellationToken ct = default);
     Task<DirectSessionShare> ShareWithUserAsync(string owner, string sessionId, string recipient, ShareRole role, CancellationToken ct = default);
     Task UnshareUserAsync(string owner, string sessionId, string recipient, CancellationToken ct = default);
+    /// <summary>Shares with every member of a group the owner belongs to (#630).</summary>
+    Task<GroupSessionShare> ShareWithGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default);
+    Task UnshareGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default);
     /// <summary>Mints a link. The response carries the only copy of the token, as a URL a person
     /// can open — absolute when <c>FrontendOrigin</c> is configured, the path otherwise.</summary>
     Task<CreatedShareLinkResponse> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default);
@@ -130,6 +135,18 @@ public sealed class SessionSharingService(
     {
         RequireLicense();
         return store.DeleteDirectAsync(owner, sessionId, recipient, ct);
+    }
+
+    public Task<GroupSessionShare> ShareWithGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default)
+    {
+        RequireLicense();
+        return store.UpsertGroupAsync(owner, sessionId, group, role, ct);
+    }
+
+    public Task UnshareGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default)
+    {
+        RequireLicense();
+        return store.DeleteGroupAsync(owner, sessionId, group, ct);
     }
 
     public async Task<CreatedShareLinkResponse> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default)

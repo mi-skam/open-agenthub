@@ -55,6 +55,17 @@ describe('shared sessions in the list', () => {
     expect(wrapper.find('[data-session-row="p"]').classes()).not.toContain('nested')
   })
 
+  // #630: a session shared with a group names the group and its source, and alerts once like any share.
+  it('names the group a session was shared through, with its source', () => {
+    const viaGroup = { id: 'v', title: 'Ops review', phase: 'Running', mode: 'Interactive', accessRole: 'Viewer', sharedBy: 'alice', sharedViaGroup: 'agenthub:ops' }
+    const row = mount(SessionList, { props: { sessions: [viaGroup] } }).find('[data-session-row="v"]')
+    expect(row.find('[data-shared-via-group]').text()).toBe('· via group ops · AgentHub')
+    const page = mount(SessionsView, { props: { sessions: [viaGroup] } })
+    expect(page.find('[data-shared-via-group]').text()).toBe('· via group ops · AgentHub')
+    expect(detectAlerts([own], [own, viaGroup])).toEqual([{ id: 'v', title: 'Ops review', kind: 'shared', by: 'alice' }])
+    expect(detectAlerts([own, viaGroup], [own, viaGroup])).toEqual([])
+  })
+
   it('nests and marks them on the Sessions page as well', () => {
     const wrapper = mount(SessionsView, { props: { sessions: [own, child, parent] } })
     const rows = wrapper.findAll('.row')

@@ -193,6 +193,10 @@ export const api = {
   createShareUser: (id, data) => req('POST', `/ee/sessions/${encodeURIComponent(id)}/shares/users`, data),
   updateShareUser: (id, recipient, data) => req('PATCH', `/ee/sessions/${encodeURIComponent(id)}/shares/users/${encodeURIComponent(recipient)}`, data),
   deleteShareUser: (id, recipient) => req('DELETE', `/ee/sessions/${encodeURIComponent(id)}/shares/users/${encodeURIComponent(recipient)}`),
+  // Group shares on a session (#630): keyed by group key, so "agenthub:ops" and the IdP's "ops" differ.
+  listShareGroups: (id) => req('GET', `/ee/sessions/${encodeURIComponent(id)}/shares/groups`),
+  upsertShareGroup: (id, data) => req('PUT', `/ee/sessions/${encodeURIComponent(id)}/shares/groups`, data),
+  deleteShareGroup: (id, group) => req('DELETE', `/ee/sessions/${encodeURIComponent(id)}/shares/groups/${encodeURIComponent(group)}`),
   createShareLink: (id, data) => req('POST', `/ee/sessions/${encodeURIComponent(id)}/shares/links`, data),
   updateShareLink: (id, linkId, data) => req('PATCH', `/ee/sessions/${encodeURIComponent(id)}/shares/links/${encodeURIComponent(linkId)}`, data),
   deleteShareLink: (id, linkId) => req('DELETE', `/ee/sessions/${encodeURIComponent(id)}/shares/links/${encodeURIComponent(linkId)}`),

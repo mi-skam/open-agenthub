@@ -210,6 +210,18 @@ public class RemoteSharingControllerTests
             return Task.CompletedTask;
         }
 
+        public Task<GroupSessionShare> ShareWithGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default)
+        {
+            Record($"share-group {owner} {sessionId} {group} {role}");
+            return Task.FromResult(new GroupSessionShare(group, role, DateTime.UtcNow, DateTime.UtcNow));
+        }
+
+        public Task UnshareGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default)
+        {
+            Record($"unshare-group {owner} {sessionId} {group}");
+            return Task.CompletedTask;
+        }
+
         public Task<CreatedShareLinkResponse> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default)
         {
             Record($"link {owner} {sessionId} {role}");

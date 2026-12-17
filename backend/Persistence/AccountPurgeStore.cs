@@ -95,6 +95,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         await DeleteAsync(conn, "usage_limits", "scope = 'user' AND target = @o", owner, sessions, ct);
         await DeleteAsync(conn, "session_shares", "recipient_owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_share_links", "session_id = ANY(@ids)", owner, sessions, ct);
+        await DeleteAsync(conn, "session_group_shares", "session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_mcp_policies", "session_id = ANY(@ids)", owner, sessions, ct);
         var shared = skills.Concat(mcpServers).ToArray();
         await DeleteAsync(conn, "library_shares",

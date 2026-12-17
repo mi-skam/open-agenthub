@@ -187,7 +187,7 @@ public sealed class UserGroupStore
 
     /// <summary>
     /// Removes everything granted to a deleted managed group: its role mapping, usage limit,
-    /// project and library shares. Without this a group created later under the same name would
+    /// project, session and library shares. Without this a group created later under the same name would
     /// get the same key and silently inherit them, which is the inheritance separate identities
     /// exist to prevent. A table that is not there yet (its store never initialised) is skipped.
     /// </summary>
@@ -198,6 +198,7 @@ public sealed class UserGroupStore
             ("group_roles", "DELETE FROM group_roles WHERE group_name = @g"),
             ("usage_limits", "DELETE FROM usage_limits WHERE scope = 'group' AND target = @g"),
             ("project_shares", "DELETE FROM project_shares WHERE subject_type = 'group' AND subject = @g"),
+            ("session_group_shares", "DELETE FROM session_group_shares WHERE group_name = @g"),
             ("library_shares", "DELETE FROM library_shares WHERE subject_type = 'group' AND subject = @g"),
         ];
         await using var conn = await _db.OpenConnectionAsync(ct);
