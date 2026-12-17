@@ -47,3 +47,6 @@ if ($typo.Code -eq 0) { throw 'A misspelled ee.groups.source rendered.' }
 Assert-Contains $typo.Text 'ee.groups.source must be accessToken, idToken or userinfo'
 
 Write-Host 'Group source chart assertions passed.'
+# The deliberately failing render above leaves $LASTEXITCODE at 1, which a dot-sourced run
+# (as in CI) would report as the script's own failure.
+exit 0
