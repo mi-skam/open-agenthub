@@ -1,4 +1,5 @@
 <script setup>
+import ComposerIconButton from './ComposerIconButton.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, getSharedTranscript, sharedTerminalUrl, terminalUrl } from '../../api.js'
 import { limitHandshake } from '../../lib/handshake.js'
@@ -9,16 +10,22 @@ import { chatDrafts as sessionDrafts } from '../../lib/session-drafts.js'
 import { renderMarkdown } from '../../lib/markdown.js'
 import { renderMermaidBlocks } from '../../lib/mermaid.js'
 import ChatAttachments from '../ChatAttachments.vue'
+import VoiceInput from './VoiceInput.vue'
 import WorkLog from './WorkLog.vue'
 import MessageActions from './MessageActions.vue'
 
-const props = defineProps({ session: Object, readonly: { type: Boolean, default: false }, sharedToken: { type: String, default: null } })
+const props = defineProps({ dictation: String, session: Object, readonly: { type: Boolean, default: false }, sharedToken: { type: String, default: null } })
 const emit = defineEmits(['status', 'activity'])
 
 const scroller = ref(null)
 const text = ref(sessionDrafts.get(props.session.id) || '')
 const fileInput = ref(null)
 const composerInput = ref(null)
+const dictating = ref(false)
+function appendSpeech(words) {
+  text.value += (/\S$/.test(text.value) ? ' ' : '') + words
+  void nextTick(() => composerInput.value?.focus())
+}
 const connectionStatus = ref('connecting…')
 const following = ref(true)
 const deliveryError = ref('')
@@ -50,7 +57,7 @@ const attachmentItems = computed(() => {
 })
 const readyAttachments = computed(() => attachmentItems.value.filter(item => item.state === 'ready'))
 const attachmentsSettled = computed(() => attachmentItems.value.every(item => item.state === 'ready'))
-const canSubmit = computed(() => canSend.value && !pendingTurn.value && attachmentsSettled.value &&
+const canSubmit = computed(() => canSend.value && !dictating.value && !pendingTurn.value && attachmentsSettled.value &&
   connectionStatus.value === 'connected' && Boolean(text.value.trim() || readyAttachments.value.length))
 
 function makeAttachmentQueue() {
@@ -356,16 +363,19 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <button v-if="!following" type="button" class="jump-latest" @click="scrollToEnd({ force: true })">↓ Jump to latest</button>
-    <div v-if="canSend" class="composer" @dragover.prevent @drop.prevent="dropFiles">
+    <div v-if="canSend" class="composer message-composer" @dragover.prevent @drop.prevent="dropFiles">
       <ChatAttachments v-if="attachmentItems.length" :items="attachmentItems"
         :retry="attachmentQueue.retry" :remove="attachmentQueue.remove" />
       <div class="composer-row">
-        <input v-if="canAttach" ref="fileInput" class="file-input" type="file" multiple
-          @change="addFiles($event.target.files); $event.target.value = ''">
-        <button v-if="canAttach" type="button" class="attach" data-chat-attach aria-label="Attach files" title="Attach files"
-          @click="fileInput?.click()">＋</button>
         <textarea ref="composerInput" v-model="text" :disabled="!canSend" data-chat-input rows="3" aria-label="Message the agent" placeholder="Message the agent — paste, drop, or attach files"
           @paste="pasteFiles" @keydown="composerKey"></textarea>
+        <input v-if="canAttach" ref="fileInput" class="file-input" type="file" multiple
+          @change="addFiles($event.target.files); $event.target.value = ''">
+        <ComposerIconButton v-if="canAttach" class="attach" data-chat-attach aria-label="Attach files" title="Attach files"
+          @click="fileInput?.click()" />
+        <VoiceInput v-if="!sharedToken && !pendingTurn && ['hub', 'browser'].includes(dictation)"
+          :key="session.id + ':' + dictation" :mode="dictation"
+          @busy="dictating = $event" @transcript="appendSpeech" />
         <button v-if="busy && canSend" class="stop" data-chat-stop @click="interrupt">◼ Stop</button>
         <button class="primary" data-chat-send :disabled="!canSubmit" @click="submit">Send</button>
       </div>
@@ -392,11 +402,10 @@ onBeforeUnmount(() => {
 .note { align-self: center; color: var(--muted-3); font-size: 12px; }
 .note.err { align-self: stretch; color: var(--danger); }
 .note.err pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); }
-.composer button { align-self: flex-end; padding: 9px 18px; white-space: nowrap; }
+.composer button:not(.composer-icon) { align-self: center; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
 .composer .stop { color: var(--danger); border-color: var(--border-3); }
-.composer .attach { width: 42px; height: 42px; padding: 0; color: var(--muted); border-color: var(--border-2); font-size: 20px; }
 .composer .attach:hover { color: var(--accent); }
-.file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.file-input { display: none; }
 .composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 9px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 14px; margin: 8px 0 12px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer:focus-within { border-color: var(--accent); }
 .composer-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
@@ -408,5 +417,5 @@ onBeforeUnmount(() => {
 .empty h2 { color: var(--strong); font-size: 24px; font-weight: 500; }
 .jump-latest { position: absolute; left: 50%; bottom: 240px; transform: translateX(-50%); border-radius: 20px; font-size: 12px; padding: 7px 14px; }
 @media(max-width: 640px) { .chat-inner { padding: 20px 16px; } .composer { width: calc(100% - 20px); } }
-@media (max-width: 640px) { .composer { padding-inline: 10px; } .composer-row { gap: 6px; } .composer button { padding-inline: 12px; } }
+@media (max-width: 640px) { .composer { padding-inline: 10px; } .composer-row { gap: 6px; } }
 </style>
