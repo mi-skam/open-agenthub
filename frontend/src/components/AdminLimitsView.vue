@@ -6,6 +6,7 @@ import { agentOptions } from '../lib/agent.js'
 import { isLicenseError } from '../lib/license.js'
 import { formatCost } from '../lib/usage.js'
 import LicenseGate from './LicenseGate.vue'
+import { groupLabel, groupName, groupSource, isAgentHubGroup } from '../lib/groups.js'
 
 defineProps({ embedded: { type: Boolean, default: false } })
 
@@ -104,6 +105,66 @@ async function setRole(group, role) {
   finally { busy.value = false }
 }
 
+// ---- groups created here (#602) ----
+const newManaged = ref('')
+const openGroup = ref('')
+const members = ref(null)
+const newMember = ref('')
+
+async function createGroup() {
+  const name = newManaged.value.trim()
+  if (!name) { error.value = 'Enter a group name.'; return }
+  busy.value = true; error.value = ''
+  try {
+    groups.value = await api.eeCreateGroup(name)
+    newManaged.value = ''
+    await toggleMembers(`agenthub:${name.replace(/^\//, '')}`, true)
+  } catch (e) { fail(e) }
+  finally { busy.value = false }
+}
+
+async function deleteGroup(g) {
+  busy.value = true; error.value = ''
+  try {
+    await api.eeDeleteGroup(g.name)
+    if (openGroup.value === g.name) { openGroup.value = ''; members.value = null }
+    groups.value = await api.eeListGroups()
+    limits.value = await api.eeListLimits()
+  } catch (e) { fail(e) }
+  finally { busy.value = false }
+}
+
+async function toggleMembers(key, open = openGroup.value !== key) {
+  if (!open) { openGroup.value = ''; members.value = null; return }
+  openGroup.value = key; members.value = null; newMember.value = ''
+  try { members.value = await api.eeGroupMembers(key) } catch (e) { fail(e) }
+}
+
+async function memberChange(action) {
+  busy.value = true; error.value = ''
+  try {
+    members.value = await action()
+    groups.value = await api.eeListGroups()
+  } catch (e) {
+    fail(e)
+    try { members.value = await api.eeGroupMembers(openGroup.value) } catch { /* the error above already shows */ }
+  }
+  finally { busy.value = false }
+}
+
+async function addMember() {
+  const owner = newMember.value.trim()
+  if (!owner) { error.value = 'Enter a username.'; return }
+  await memberChange(() => api.eeAddGroupMember(openGroup.value, owner))
+  if (!error.value) newMember.value = ''
+}
+
+const removeMember = owner => memberChange(() => api.eeRemoveGroupMember(openGroup.value, owner))
+
+function limitTarget(l) {
+  return l.scope === 'group' ? groupLabel(l.target) : l.target
+}
+
 async function saveAllowedAgents() {
   busy.value = true; error.value = ''
   try {
@@ -119,7 +180,7 @@ async function saveAllowedAgents() {
 <template>
   <div class="pane" :class="{ embed: embedded }">
     <h3>Usage limits &amp; groups</h3>
-    <p class="lead">Monthly API budgets for everyone, a group, or a single user — the strictest limit wins, and personal limits still apply. Groups come from the OAuth token; map them to roles here.</p>
+    <p class="lead">Monthly API budgets for everyone, a group, or a single user — the strictest limit wins, and personal limits still apply. Groups come from your identity provider or are created here; map them to roles here.</p>
     <p v-if="error" class="err">{{ error }}</p>
     <p v-if="loading" class="muted">Loading…</p>
     <LicenseGate v-else-if="needsLicense" data-limits-locked feature="Usage limits, group roles and the agent allowlist" />
@@ -138,14 +199,15 @@ async function saveAllowedAgents() {
         <div class="block-head">Per-user and per-group limits</div>
         <div v-for="l in [...userLimits, ...groupLimits]" :key="l.scope + ':' + l.target" class="rowline bordered">
           <span class="pill" :class="l.scope">{{ l.scope }}</span>
-          <span class="grow mono">{{ l.target }}</span>
+          <span class="grow mono">{{ limitTarget(l) }}</span>
           <span class="mono">{{ formatCost(l.limitUsd) }}/mo</span>
           <button class="sm ghost danger-text" :disabled="busy" @click="removeLimit(l)">Remove</button>
         </div>
         <p v-if="!userLimits.length && !groupLimits.length" class="muted">No user or group limits yet.</p>
         <div class="rowline add">
           <select v-model="newScope"><option value="user">user</option><option value="group">group</option></select>
-          <input v-model="newTarget" class="grow" :placeholder="newScope === 'user' ? 'username' : 'group name'" data-limit-target />
+          <input v-model="newTarget" class="grow" :placeholder="newScope === 'user' ? 'username' : 'group'" :list="newScope === 'group' ? 'known-groups' : undefined" data-limit-target />
+          <datalist id="known-groups"><option v-for="g in groups" :key="g.name" :value="g.name">{{ groupLabel(g.name) }}</option></datalist>
           <input v-model="newAmount" placeholder="USD/month" inputmode="decimal" data-limit-amount />
           <button class="sm" :disabled="busy" data-add-limit @click="addLimit">Add</button>
         </div>
@@ -153,19 +215,47 @@ async function saveAllowedAgents() {
 
       <div class="card block" data-group-roles>
         <div class="block-head">Groups &amp; roles</div>
-        <p class="muted intro">Groups are read from the OAuth token at sign-in (claim <code>Ee:Groups:Claim</code>, default <code>groups</code>). Members of an <b>admin</b> group get access to this admin area; a <b>user</b> group only labels its members and does not restrict sign-in. Admin wins when someone is in both, and a role set for a user under <i>Users &amp; seats</i> wins over every group.</p>
-        <div v-for="g in groups" :key="g.name" class="rowline bordered" :data-group-row="g.name">
-          <span class="grow mono">{{ g.name }}</span>
-          <span class="members">{{ g.memberCount }} member{{ g.memberCount === 1 ? '' : 's' }}</span>
-          <select :value="g.role || ''" :disabled="busy" @change="setRole(g.name, $event.target.value)">
-            <option value="">no role</option>
-            <option value="user">user</option>
-            <option value="admin">admin</option>
-          </select>
-        </div>
-        <p v-if="!groups.length" class="muted">No groups seen yet — they appear after users sign in with a token that carries a groups claim.</p>
+        <p class="muted intro">Groups come from two places: the <b>identity provider</b> (read from the token or userinfo, see <code>ee.groups</code> in the Helm values) and <b>AgentHub</b> groups created here. They are separate even when the names match — a share or role names exactly one of them. Members of an <b>admin</b> group get access to this admin area; a <b>user</b> group only labels its members and does not restrict sign-in. Admin wins when someone is in both, and a role set for a user under <i>Users &amp; seats</i> wins over every group.</p>
+        <template v-for="g in groups" :key="g.name">
+          <div class="rowline bordered" :data-group-row="g.name">
+            <span class="grow mono">{{ groupName(g.name) }}</span>
+            <span class="pill" :class="isAgentHubGroup(g.name) ? 'agenthub' : 'idp'" data-group-source>{{ groupSource(g.name) }}</span>
+            <button class="sm ghost members" :disabled="busy" :data-group-members-toggle="g.name" @click="toggleMembers(g.name)">{{ g.memberCount }} member{{ g.memberCount === 1 ? '' : 's' }}</button>
+            <select :value="g.role || ''" :disabled="busy" @change="setRole(g.name, $event.target.value)">
+              <option value="">no role</option>
+              <option value="user">user</option>
+              <option value="admin">admin</option>
+            </select>
+            <button v-if="isAgentHubGroup(g.name)" class="sm ghost danger-text" :disabled="busy" :data-delete-group="g.name" @click="deleteGroup(g)">Delete</button>
+          </div>
+          <div v-if="openGroup === g.name" class="members-panel" :data-group-members="g.name">
+            <p v-if="!members" class="muted">Loading…</p>
+            <template v-else-if="members.managed">
+              <div v-for="m in members.members" :key="m.owner" class="rowline" :data-group-member="m.owner">
+                <span class="grow">{{ m.displayName || m.owner }} <small class="mono muted">{{ m.owner }}</small></span>
+                <button class="sm ghost danger-text" :disabled="busy" :data-remove-member="m.owner" @click="removeMember(m.owner)">Remove</button>
+              </div>
+              <p v-if="!members.members.length" class="muted">No members yet.</p>
+              <div class="rowline">
+                <input v-model="newMember" class="grow" placeholder="username of someone who has signed in" data-new-member @keydown.enter="addMember" />
+                <button class="sm" :disabled="busy" data-add-member @click="addMember">Add member</button>
+              </div>
+              <p class="muted small">Deleting the group also removes its role, limit and every share made with it.</p>
+            </template>
+            <template v-else>
+              <div v-for="owner in members.idpMembers" :key="owner" class="rowline" :data-group-member="owner"><span class="mono">{{ owner }}</span></div>
+              <p v-if="!members.idpMembers.length" class="muted">Nobody signed in with this group yet.</p>
+              <p class="muted small">Members come from the identity provider, as of each member's last sign-in. Change them there.</p>
+            </template>
+          </div>
+        </template>
+        <p v-if="!groups.length" class="muted">No groups yet — identity-provider groups appear after users sign in with them; AgentHub groups are created below.</p>
         <div class="rowline add">
-          <input v-model="newGroup" class="grow" placeholder="group name (as the IdP sends it)" data-new-group />
+          <input v-model="newManaged" class="grow" placeholder="new AgentHub group" data-new-managed-group @keydown.enter="createGroup" />
+          <button class="sm" :disabled="busy" data-create-group @click="createGroup">Create group</button>
+        </div>
+        <div class="rowline">
+          <input v-model="newGroup" class="grow" placeholder="identity-provider group (as the IdP sends it)" data-new-group />
           <select v-model="newGroupRole"><option value="admin">admin</option><option value="user">user</option></select>
           <button class="sm" :disabled="busy" data-add-group-role @click="addGroupRole">Map</button>
         </div>
@@ -207,6 +297,10 @@ input.grow { max-width: none; }
 .pill.user { color: var(--accent); background: rgba(90, 169, 245, 0.12); }
 .pill.group { color: var(--sched); background: rgba(201, 184, 249, 0.12); }
 .members { font-size: 12px; color: var(--muted-3); }
+.pill.agenthub { color: var(--accent); background: rgba(90, 169, 245, 0.12); }
+.pill.idp { color: var(--muted-2); background: rgba(160, 160, 160, 0.12); }
+.members-panel { margin: 0 0 4px 12px; padding: 10px 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.small { font-size: 11px; }
 .intro { margin: 0; font-size: 12px; }
 .agent-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); cursor: pointer; }
 .agent-check input { width: auto; max-width: none; }

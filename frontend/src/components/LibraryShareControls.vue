@@ -4,6 +4,7 @@ import { api } from '../api.js'
 import { isLicenseError } from '../lib/license.js'
 import LicenseGate from './LicenseGate.vue'
 import UserMultiSelect from './UserMultiSelect.vue'
+import { groupLabel } from '../lib/groups.js'
 
 // Inline sharing editor for a library item. Loads current share state and
 // IdP groups (via /ee/admin/groups). A 402 from the enterprise share
@@ -94,7 +95,7 @@ async function save() {
         <label>Groups</label>
         <label v-for="g in groups" :key="g.name" class="check">
           <input type="checkbox" :value="g.name" v-model="groupNames" data-share-group />
-          <span>{{ g.name }}</span>
+          <span>{{ groupLabel(g.name) }}</span>
         </label>
       </div>
       <p v-if="error" class="err" data-share-error>{{ error }}</p>

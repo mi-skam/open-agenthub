@@ -15,6 +15,11 @@ const mocks = vi.hoisted(() => ({
     eeDeleteLimit: vi.fn(),
     eeListGroups: vi.fn(),
     eeSetGroupRole: vi.fn(),
+    eeCreateGroup: vi.fn(),
+    eeDeleteGroup: vi.fn(),
+    eeGroupMembers: vi.fn(),
+    eeAddGroupMember: vi.fn(),
+    eeRemoveGroupMember: vi.fn(),
     adminGetAllowedAgents: vi.fn(),
     adminSetAllowedAgents: vi.fn()
   },
@@ -182,6 +187,66 @@ describe('AdminLimitsView', () => {
     await wrapper.get('[data-limit-amount]').setValue('7.5')
     await wrapper.get('[data-add-limit]').trigger('click')
     expect(mocks.api.eeSetLimit).toHaveBeenCalledWith({ scope: 'user', target: 'bob', limitUsd: 7.5 })
+  })
+
+  it('creates an AgentHub group, adds and removes members, and keeps it apart from the IdP group of that name', async () => {
+    mocks.api.eeListGroups.mockResolvedValue([
+      { name: 'agenthub:devs', role: null, memberCount: 0 },
+      { name: 'devs', role: null, memberCount: 3 }
+    ])
+    mocks.api.eeCreateGroup.mockResolvedValue([
+      { name: 'agenthub:devs', role: null, memberCount: 0 },
+      { name: 'devs', role: null, memberCount: 3 }
+    ])
+    const empty = { name: 'agenthub:devs', displayName: 'devs', managed: true, members: [], idpMembers: [] }
+    const withBob = { ...empty, members: [{ owner: 'bob', displayName: 'Bob' }] }
+    mocks.api.eeGroupMembers.mockResolvedValue(empty)
+    mocks.api.eeAddGroupMember.mockResolvedValue(withBob)
+    mocks.api.eeRemoveGroupMember.mockResolvedValue(empty)
+    const wrapper = mount(AdminLimitsView)
+    await flushPromises()
+
+    await wrapper.get('[data-new-managed-group]').setValue('devs')
+    await wrapper.get('[data-create-group]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.eeCreateGroup).toHaveBeenCalledWith('devs')
+    expect(wrapper.get('[data-group-row="agenthub:devs"] [data-group-source]').text()).toBe('AgentHub')
+    expect(wrapper.get('[data-group-row="devs"] [data-group-source]').text()).toBe('identity provider')
+    // Only the AgentHub group can be deleted here.
+    expect(wrapper.find('[data-delete-group="devs"]').exists()).toBe(false)
+
+    const panel = wrapper.get('[data-group-members="agenthub:devs"]')
+    await panel.get('[data-new-member]').setValue('bob')
+    await panel.get('[data-add-member]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.eeAddGroupMember).toHaveBeenCalledWith('agenthub:devs', 'bob')
+    expect(wrapper.get('[data-group-member="bob"]').text()).toContain('Bob')
+
+    await wrapper.get('[data-remove-member="bob"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.eeRemoveGroupMember).toHaveBeenCalledWith('agenthub:devs', 'bob')
+  })
+
+  it('shows IdP members read-only and deletes an AgentHub group', async () => {
+    mocks.api.eeListGroups.mockResolvedValue([
+      { name: 'agenthub:ops', role: 'admin', memberCount: 1 },
+      { name: 'devs', role: null, memberCount: 1 }
+    ])
+    mocks.api.eeGroupMembers.mockResolvedValue({ name: 'devs', displayName: 'devs', managed: false, members: [], idpMembers: ['carol'] })
+    mocks.api.eeDeleteGroup.mockResolvedValue(null)
+    const wrapper = mount(AdminLimitsView)
+    await flushPromises()
+    await wrapper.get('[data-group-members-toggle="devs"]').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('[data-group-members="devs"]')
+    expect(panel.text()).toContain('carol')
+    expect(panel.find('[data-new-member]').exists()).toBe(false)
+
+    mocks.api.eeListGroups.mockResolvedValue([{ name: 'devs', role: null, memberCount: 1 }])
+    await wrapper.get('[data-delete-group="agenthub:ops"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.eeDeleteGroup).toHaveBeenCalledWith('agenthub:ops')
+    expect(wrapper.find('[data-group-row="agenthub:ops"]').exists()).toBe(false)
   })
 
   it('maps a group to a role', async () => {
