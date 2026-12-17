@@ -99,3 +99,16 @@ the session paused if there is none.
   restarted with its conversation. The retry limit bounds that as well.
 - The restart continues from the last state archive the pod uploaded before the outage (periodic
   archives plus the transcript tail in Postgres). Anything after the last upload is not in it.
+
+## How it is proven
+
+`tests/OutageRecoveryProof` kills a whole k3s node in the `install-smoke` workflow (dispatch input
+`prove_outage_recovery`) and checks that the sessions come back. For that run only, the workflow
+sets `kernel.apparmor_restrict_unprivileged_unconfined=0` before k3s is installed. This is a proof
+setting, not a product requirement. The hosted runner's kernel stacks an unconfined label onto some
+container processes and not onto others, and AppArmor denies signals between the two labels. The
+bundled Postgres then loses its own latch wakeups and stayed in crash recovery for longer than the
+proof waits, so without the setting the proof measured the runner's database, not the recovery.
+Production nodes with the same kernel setting are tracked separately (#642). The proof kills the
+self-failing session's CLI from the node by exact pid, for the same reason: a signal from a process
+exec'd into the pod is denied.
