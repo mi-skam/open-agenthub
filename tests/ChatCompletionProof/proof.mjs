@@ -47,7 +47,18 @@ env_key = "MOCK_KEY"
 request_max_retries = 0
 stream_max_retries = 0
 `);
-  const result = spawnSync(agent, fail ? ['--invalid-proof-option'] : agent === 'claude'
+  if (job) {
+    const result = spawnSync(process.execPath, [path.resolve('tests/ChatCompletionProof/job.cjs'), agent, fail ? 'fail' : 'ok'], {
+      env: { ...env, NODE_PATH: runtime + '/session-agent/node_modules', AGENTHUB_WORKDIR: home, AGENTHUB_SESSION_ID: 'job-' + agent,
+        AGENTHUB_CLAUDE_SESSION_ID: crypto.randomUUID(), TERMINATION_MESSAGE_PATH: home + '/exit',
+        AGENTHUB_SKILLS_SYNC_SECONDS: '0', AGENTHUB_PORT: '0' }, cwd: home, encoding: 'utf8', timeout: 35000
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status === 0, !fail, result.stderr + result.stdout);
+    console.log(agent, prompt, result.status);
+    return result;
+  }
+  const result = spawnSync(agent, agent === 'claude'
     ? ['-p', prompt, '--settings', JSON.stringify({ hooks: { Stop: hooks.hooks.Stop } })]
     : ['exec', '--skip-git-repo-check', prompt], { cwd: home, env, encoding: 'utf8', timeout: 45000 });
   assert.equal(result.error, undefined);
@@ -76,6 +87,8 @@ async function chat(agent, platform, own) {
   if (own) assert.equal(sent.filter(m => m.platform === platform && m.text.includes('Already answered')).length, 1);
   else {
     assert.equal(notices[0].platform, platform);
+    if (platform === 'telegram') assert.equal(notices[0].message_thread_id, agent === 'claude' ? 11 : 22);
+    else assert.equal(notices[0].thread_ts, '1700000000.000' + (agent === 'claude' ? '100' : '200'));
     assert.ok(notices[0].text.includes('https://example.com/s/s-' + agent));
     assert.ok(notices[0].text.includes('ok'));
   }
@@ -84,30 +97,40 @@ async function chat(agent, platform, own) {
   assert.equal((await messages()).length, before + sent.length);
 }
 async function jobs(agent, fail) {
-  const route = '/internal/sessions/job-' + agent;
-  const token = 'job-token-' + agent;
+
   const before = (await messages()).length;
-  await post(route + '/status', { status: 'Running' }, token);
+
   const result = run(agent, 'Check the job', true, fail);
-  await post(route + '/transcript', { type: 'assistant', message: { role: 'assistant',
-    content: [{ type: 'text', text: 'first line\n' + result.stdout.trim() + ' proof-hidden-value' }] } }, token, 'PUT');
-  const status = result.status === 0 ? { status: 'Succeeded' } : { status: 'Failed', reason: 'Exit code ' + result.status };
-  await Promise.all([1, 2, 3].map(() => post(route + '/status', status, token)));
+  assert.equal(result.status !== 0, fail);
   await sleep(4500);
   const sent = (await messages()).slice(before);
   assert.deepEqual(sent.map(m => m.platform).sort(), ['slack', 'telegram'], JSON.stringify(sent));
   for (const m of sent) {
-    assert.ok(m.text.includes(fail ? 'Exit code' : 'done') && m.text.includes('[secret:') && !m.text.includes('proof-hidden-value'), m.text);
+    assert.ok(m.text.includes(fail ? 'exited with code' : 'done') && (fail || m.text.includes('ok')), m.text);
+    if (fail) assert.ok(!m.text.includes('\nok\n'), 'previous run summary');
     assert.ok(m.text.includes('https://example.com/s/job-' + agent));
   }
 }
 try {
+  await post('/__enabled/true');
   for (const agent of ['claude', 'codex']) {
-    await chat(agent, 'telegram', false);
-    await chat(agent, 'slack', true);
+    if (!process.env.JOBS_ONLY) {
+      for (const platform of ['telegram', 'slack']) {
+        await chat(agent, platform, false);
+        await chat(agent, platform, true);
+      }
+    }
     await jobs(agent, false);
     await jobs(agent, true);
   }
+  const burst = (await messages()).length;
+  const status = body => post('/internal/sessions/job-claude/status', body, 'job-token-claude');
+  await status({ status: 'Running' });
+  await Promise.all([1, 2, 3].map(() => status({ status: 'Failed', reason: 'Issue proof-hidden-value', hasTranscript: false })));
+  await sleep(4500);
+  const notices = (await messages()).slice(burst);
+  assert.deepEqual(notices.map(m => m.platform).sort(), ['slack', 'telegram']);
+  assert.ok(notices.every(m => m.text.includes('[secret:') && !m.text.includes('proof-hidden-value')));
   const count = (await messages()).length;
   await post('/__enabled/false');
   for (const status of ['Running', 'Succeeded']) await post('/internal/sessions/job-claude/status', { status }, 'job-token-claude');

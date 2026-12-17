@@ -308,6 +308,7 @@ function createCommonServer(options = {}) {
   function conversationHistory() {
     try { return fs.readFileSync(conversationHistoryFile, 'utf8').toString(); } catch { return ''; }
   }
+  let transcriptAccepted = false;
   let transcriptUploaded = { size: -1, mtimeMs: -1 };
   // False while a resumed session's transcript may still be behind the hub's copy: until
   // catchUpTranscript has settled, the file is neither served to the hub nor uploaded over it.
@@ -854,7 +855,8 @@ function createCommonServer(options = {}) {
         method: 'PUT',
         headers: { 'Content-Type': 'application/x-ndjson', 'X-Agent-Token': token },
         body: tailLines(text, MAX_BUFFER)
-      }).catch(() => {}).finally(() => done && done());
+      }).then(response => { transcriptAccepted = response.ok && text.length > 0; })
+        .catch(() => { transcriptAccepted = false; }).finally(() => done && done());
     };
     if (!transcriptPut) return toHub();
     // A file past the history window goes up as its newest part only (#620); so does a file that
@@ -1243,7 +1245,9 @@ function createCommonServer(options = {}) {
     fetchImpl(callback + '/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Agent-Token': token },
-      body: JSON.stringify({ status, reason })
+      // The stored transcript can still belong to yesterday's scheduled run.
+      body: JSON.stringify({ status, reason, ...(status !== 'Running' && mode !== 'interactive' && !transcriptAccepted
+        ? { hasTranscript: false } : {}) })
     }).catch(() => {}).finally(() => done && done());
   }
 

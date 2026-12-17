@@ -1,13 +1,13 @@
 using AgentHub.Api.Models;
 using AgentHub.Api.Notifications;
 using AgentHub.Api.Persistence;
-using AgentHub.Api.Services;
 using Npgsql;
 
 namespace AgentHub.Api.Chat;
 
 public interface ICompletionObserver : INotifier
 {
+    bool Enabled { get; }
     string Platform { get; }
     Task CompleteAsync(SessionRecord session, string message, CancellationToken ct);
 }
@@ -20,7 +20,7 @@ public sealed class ChatCompletions(IConfiguration cfg)
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        await using var cmd = _db.CreateCommand("""
+        await SchemaScript.ApplyAsync(_db, nameof(ChatCompletions), """
             CREATE TABLE IF NOT EXISTS chat_completions (
                 session_id text REFERENCES sessions(id) ON DELETE CASCADE,
                 platform text,
@@ -31,8 +31,7 @@ public sealed class ChatCompletions(IConfiguration cfg)
                 PRIMARY KEY(session_id, platform)
             );
             CREATE INDEX IF NOT EXISTS chat_completions_due ON chat_completions(due) WHERE due IS NOT NULL;
-            """);
-        await cmd.ExecuteNonQueryAsync(ct);
+            """, ct);
     }
 
     public async Task BeginAsync(string id, string owner, string platform, CancellationToken ct)
@@ -127,6 +126,7 @@ public sealed class ChatCompletionWorker(ChatCompletions store, ISessionStore se
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var observers = notifiers.OfType<ICompletionObserver>().ToDictionary(o => o.Platform);
+        if (observers.Count == 0) return;
         while (!stoppingToken.IsCancellationRequested)
         {
             try

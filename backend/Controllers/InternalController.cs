@@ -52,6 +52,7 @@ public sealed class InternalController : ControllerBase
     private readonly ISessionSharingService? _sharing;
     private readonly ISessionModelCatalogs? _modelCatalogs;
     private readonly ChatCompletions? _completions;
+    private readonly ICompletionObserver[] _observers;
     private readonly DecisionRequestService? _decisions;
 
     public InternalController(ISessionStore store, IEnumerable<INotifier> notifiers, ISessionService svc,
@@ -68,7 +69,8 @@ public sealed class InternalController : ControllerBase
         DecisionRequestService? decisions = null, ChatCompletions? completions = null)
     {
         _interruptions = interruptions;
-        _completions = completions;
+        _observers = notifiers.OfType<ICompletionObserver>().Where(o => o.Enabled).ToArray();
+        _completions = _observers.Length > 0 ? completions : null;
         _decisions = decisions;
         _providerSwitches = providerSwitches;
         _executions = executions;
@@ -123,20 +125,30 @@ public sealed class InternalController : ControllerBase
     {
         if (_completions is null) return;
         // Mask before taking a line or clipping. Otherwise a truncated secret no longer matches.
-        var title = await _svc.MaskSessionSecretsAsync(session.Id, session.Title, ct);
-        var text = $"{ChatFormatting.SessionLabel(session.Id, title)} — {outcome}";
-        foreach (var value in new[] { reason, summary })
+        string title;
+        try
         {
-            if (string.IsNullOrWhiteSpace(value)) continue;
-            var line = ChatCompletions.Line(await _svc.MaskSessionSecretsAsync(session.Id, value, ct));
-            if (line.Length > 0) text += $"\n{line}";
+            title = await _svc.MaskSessionSecretsAsync(session.Id, session.Title, ct);
+            if (reason is not null) reason = await _svc.MaskSessionSecretsAsync(session.Id, reason, ct);
+            if (summary is not null) summary = await _svc.MaskSessionSecretsAsync(session.Id, summary, ct);
         }
-        if (!string.IsNullOrEmpty(_frontendOrigin)) text += $"\n{_frontendOrigin}/s/{session.Id}";
-        foreach (var observer in _notifiers.OfType<ICompletionObserver>())
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // A missing secret store must not turn a failed run into silence or publish unmasked text.
+            title = "";
+            reason = summary = null;
+        }
+        var link = string.IsNullOrEmpty(_frontendOrigin) ? null : $"{_frontendOrigin}/s/{session.Id}";
+        var text = string.Join("\n", new[]
+        {
+            $"{ChatFormatting.SessionLabel(session.Id, title)} — {outcome}",
+            ChatCompletions.Line(reason), ChatCompletions.Line(summary), link
+        }.Where(line => !string.IsNullOrWhiteSpace(line)));
+        foreach (var observer in _observers)
             await _completions.QueueAsync(session, observer.Platform, text, ct);
     }
 
-    public record StatusBody(string Status, string? Reason = null);
+    public record StatusBody(string Status, string? Reason = null, bool? HasTranscript = null);
     /// <summary>A hook's "the agent waits" notification, relayed to the chat bridges.</summary>
     /// <param name="Message">What the relays post.</param>
     /// <param name="Event">The relay event, "question" for every hook today.</param>
@@ -185,7 +197,11 @@ public sealed class InternalController : ControllerBase
             var unattended = _completions is not null && rec.Mode != SessionMode.Interactive;
             if (unattended)
             {
-                var last = NativeTranscript.Parse(await _store.GetTranscriptAsync(id, ct))
+                var transcript = body.HasTranscript == false ? null
+                    : rec.ExecutionGeneration > 0 && _executions is not null
+                        ? (await _executions.SnapshotAsync(rec.Owner, id, rec.ExecutionGeneration, ct))?.Transcript
+                        : await _store.GetTranscriptAsync(id, ct);
+                var last = NativeTranscript.Parse(transcript)
                     .LastOrDefault(e => e.Role is "assistant" or "user" or "boundary");
                 await CompleteAsync(rec, body.Status == "Succeeded" ? "done" : "failed",
                     last?.Role == "assistant" ? last.Text : null,
@@ -217,7 +233,7 @@ public sealed class InternalController : ControllerBase
         if (rec is null) return Unauthorized();
 
         var stop = body.Event == "turn-ended";
-        var completion = _completions is not null && (stop || body.Idle == true || rec.Agent == AgentKind.Cursor)
+        var completion = rec.Mode == SessionMode.Interactive && _completions is not null && (stop || body.Idle == true || rec.Agent == AgentKind.Cursor)
             && await _completions.TrackedAsync(id, ct);
         if (completion)
             await CompleteAsync(rec, body.Message.TrimEnd().EndsWith('?') ? "waiting for you" : "done", body.Message, null, ct);

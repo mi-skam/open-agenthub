@@ -20,6 +20,7 @@ namespace AgentHub.Api.Ee.Slack;
 /// </summary>
 public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
 {
+    public bool Enabled => _opts.CanPost && _license.Enabled;
     public string Platform => "slack";
     private readonly ChatCompletions? _completions;
     private readonly UserDirectory? _users;
@@ -55,7 +56,7 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
         var channel = await _resolver.ResolveAsync(s.Owner, ct);
         if (channel is null) return;
         var thread = await _threads.GetBySessionAsync(s.Id, ct);
-        if (thread?.Owner != s.Owner || thread.Channel != channel) thread = null;
+        if (thread is null || thread.Owner != s.Owner || thread.Channel != channel) thread = null;
         _indicator.Stop(s.Id);
         if (thread?.StatusTs is { } status)
         {

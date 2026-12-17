@@ -15,7 +15,7 @@ The relay host runs real authenticated controllers, stores, poller, Socket Mode,
 outbound clients and completion worker. The chat APIs, identity, terminal WebSocket
 and model are local stand-ins. The terminal input is passed to the pinned CLIs in
 print/exec mode with interactive hooks enabled. A separate question callback models
-a successful relay answer. For unattended runs the harness forwards the actual CLI
-exit status and wraps its output in a transcript fixture with a masking sentinel.
-It replays terminal callbacks concurrently and sends a delayed idle after each turn.
+a successful relay answer. For unattended runs the real session runtime starts the CLI,
+uploads the native transcript and reports its exit. An invalid option exercises startup
+failure after success. The proof also replays terminal callbacks concurrently with a masking sentinel and sends a delayed idle after each turn.
 No live chat accounts, model credentials or cluster are needed.

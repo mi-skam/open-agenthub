@@ -11,6 +11,7 @@ namespace AgentHub.Api.Chat.Telegram;
 /// </summary>
 public sealed class TelegramNotifier : ICompletionObserver
 {
+    public bool Enabled => _opts.CanRun;
     public string Platform => "telegram";
     private readonly ChatCompletions? _completions;
     private readonly TelegramOptions _opts;
@@ -37,15 +38,24 @@ public sealed class TelegramNotifier : ICompletionObserver
         var user = await _users.GetAsync(s.Owner, ct);
         if (user is not { TelegramEnabled: true, TelegramChatId: { } chat }) return;
         var binding = await _bindings.GetAsync(Platform, s.Id, ct);
-        if (binding?.Owner != s.Owner || binding.ChatId != chat) binding = null;
+        if (binding is null || binding.Owner != s.Owner || binding.ChatId != chat) binding = null;
         _indicator.Stop(s.Id);
         if (binding?.StatusRef is { } status)
         {
             await _tg.DeleteMessageAsync(chat, status, ct);
             await _bindings.SetStatusRefAsync(Platform, s.Id, null, ct);
         }
-        var mid = await _tg.SendMessageAsync(chat, message, binding?.ThreadId, null, ct);
-        if (mid is not null && binding is not null)
+        // The completion itself is the first message for a job that never asked a question.
+        if (binding is null)
+        {
+            var topic = user.TelegramForum
+                ? await _tg.CreateForumTopicAsync(chat, ChatFormatting.SessionLabel(s.Id, message.Split('\n')[0]), ct)
+                : null;
+            binding = new ChatBinding(Platform, s.Id, s.Owner, chat, topic, null, false);
+            await _bindings.UpsertAsync(binding, ct);
+        }
+        var mid = await _tg.SendMessageAsync(chat, message, binding.ThreadId, null, ct);
+        if (mid is not null)
             await _bindings.RecordMessageAsync(Platform, chat, mid, s.Id, ct);
     }
 
