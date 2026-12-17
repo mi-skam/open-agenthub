@@ -120,7 +120,7 @@ test('an idle agent with a quiet screen gets the message typed in, once', async 
   assert.equal(w.hub.takes.length, 1);
 });
 
-test('nothing is typed before the first Stop, during a turn or an approval', async () => {
+test('nothing is typed on an unrecognised startup screen, during a turn or an approval', async () => {
   const unknown = world();
   unknown.delivery.accept();
   unknown.advance(5_000);
@@ -471,4 +471,70 @@ test('a handover retry presses Enter alone when the earlier paste is still on th
   const lost = await idleWorld();
   assert.equal(await retry(lost, '› Ask the agent to do anything\r\n'), true);
   assert.equal(lost.terminal.writes[0], '\x1b[200~' + text + '\x1b[201~');
+});
+
+test('only the current launch can prove a quiet startup prompt before Stop', async () => {
+  const screen = require('../../codex/driver').startupIdleScreen;
+  const prompt = '› Ask Codex to do anything';
+  const w = world({ output: prompt });
+  let current = 'Starting';
+  w.delivery.agentStarted({ screen, output: () => current });
+  w.hub.waiting.push(message('m'));
+  w.delivery.accept();
+  assert.equal(await w.deliver(), false, 'restored scrollback is stale');
+  current = '› old task\r\n• Working (3s • esc to interrupt)\r\n' + prompt;
+  assert.equal(await w.deliver(), false);
+  current = '› old task\r\n• Done\r\n' + prompt;
+  w.delivery.agentOutput();
+  assert.equal(await w.deliver(), false);
+  w.advance(2000);
+  assert.equal(w.hub.takes.length, 0);
+  assert.equal(await w.deliver(), true);
+  assert.equal(await w.deliver(), false);
+  assert.equal(w.hub.takes.length, 1);
+  assert.equal(w.delivery.state, 'busy');
+  assert.equal(await w.delivery.turnEvent('stop'), null);
+});
+
+test('a prompt racing the startup take leaves the batch for Stop exactly once', async () => {
+  const w = world();
+  w.delivery.agentStarted({ screen: () => true, output: () => 'ready' });
+  w.hub.waiting.push(message('m'));
+  w.delivery.accept();
+  w.hub.onTake = delivery => { w.hub.onTake = null; void delivery.turnEvent('prompt'); };
+  assert.equal(await w.deliver(), false);
+  assert.deepEqual(w.terminal.writes, []);
+  assert.match(await w.delivery.turnEvent('stop'), /Please fix MR 42/);
+  assert.equal(await w.delivery.turnEvent('stop'), null);
+});
+
+test('startup checks respect drafts, running turns and a replacement during the take', async () => {
+  for (const event of ['draft', 'prompt', 'permission', 'question', 'restart']) {
+    const w = world();
+    w.delivery.agentStarted({ screen: () => true, output: () => 'ready' });
+    w.hub.waiting.push(message('m'));
+    w.delivery.accept();
+    if (event === 'draft') w.delivery.personInput('a');
+    else if (event === 'restart') w.hub.onTake = delivery => delivery.agentStarted();
+    else await w.delivery.turnEvent(event);
+    assert.equal(await w.deliver(), false, event);
+    assert.deepEqual(w.terminal.writes, []);
+    assert.equal(w.hub.takes.length, event === 'restart' ? 1 : 0);
+  }
+});
+
+test('OpenCode mode reports leave a resumed empty composer available', async () => {
+  const driver = require('../../opencode/driver');
+  const footer = 'tab agents  ctrl+p commands';
+  const rows = ['┃', '┃', '┃', '┃  Build   M1 Mock', '╹▀▀▀▀', footer];
+  assert.equal(driver.inputReadyScreen(rows), true);
+  assert.equal(driver.startupIdleScreen([...rows.slice(0, -1), 'esc interrupt   ' + footer]), false);
+  assert.equal(driver.startupIdleScreen(rows.with(1, '┃  unsent')), false);
+  const w = world();
+  w.delivery.agentStarted({ screen: driver.startupIdleScreen, output: () => rows.join('\r\n') });
+  w.delivery.personInput('\x1b[?1016;2$y\x1b[?2027;0$y');
+  assert.equal(isTerminalReply('\x1b[?1016;2$yx'), false);
+  w.hub.waiting.push(message('m'));
+  w.delivery.accept();
+  assert.equal(await w.deliver(), true);
 });
