@@ -23,7 +23,8 @@ times faster. The smaller image, one model file and predictable memory decided i
 Measurements: 12 real recordings, German and English, 5, 10 and 20 s, read speech plus German
 phone-quality requests, sent as webm/opus the way `DictationController` sends them, with word
 error rate against the reference transcripts. Laptop-class CPU (Core Ultra 7 265H performance
-cores); server cores are often slower per core, so expect somewhat higher latency. Scripts in
+cores); server cores are often slower per core: the same default took 6.2–7.8 s per 10–20 s
+recording on a CI runner, through the backend, using 752 MiB. Scripts in
 `tests/SpeechToTextProof`.
 
 | Model | CPU | Latency 5 / 10 / 20 s clip | WER de / en | Peak memory |
@@ -48,8 +49,9 @@ large-v3-turbo is the most accurate but on one CPU exceeds the backend's 45 s ti
 
 The server transcribes one recording at a time; the backend lets four through at once and
 answers 429 beyond that. A request waits for the ones ahead of it, inside the backend's 45 s
-timeout. With the default on two cores, the fourth of four simultaneous 20 s dictations waits
-about 25 s; on one CPU it would pass the timeout. Raise the CPU limit first (threads follow
+timeout. On a CI runner (k3s, default settings) three German recordings of 10–20 s sent at
+once came back after 7.5, 13.6 and 21.4 s; a fourth would wait close to 30 s, and on one CPU it
+would pass the timeout. Raise the CPU limit first (threads follow
 it). More replicas need `persistence.accessMode: ReadWriteMany` or `persistence.enabled: false`
 (each replica then downloads its own copy), because a ReadWriteOnce volume mounts on one node.
 
