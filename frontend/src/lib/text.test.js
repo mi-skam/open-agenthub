@@ -25,6 +25,11 @@ describe('sessionMatches', () => {
     expect(sessionMatches({ ...s, agent: 'Cursor', authMode: 'Subscription' }, 'cursor')).toBe(true)
   })
   it('no match', () => expect(sessionMatches(s, 'zzz')).toBe(false))
+  // #601: the sanitised shape of a session shared with the caller.
+  const shared = { title: 'Release checklist', repositoryUrls: ['https://example.com/team/widgets.git'], sharedBy: 'alice', sharedViaProject: 'Platform', accessRole: 'Viewer' }
+  it('matches a shared session by repository', () => expect(sessionMatches(shared, 'widgets')).toBe(true))
+  it('matches a shared session by who shared it', () => expect(sessionMatches(shared, 'alice')).toBe(true))
+  it('matches a shared session by its project', () => expect(sessionMatches(shared, 'platform')).toBe(true))
 })
 
 import { initials } from './text.js'
@@ -34,4 +39,15 @@ describe('initials', () => {
   it('splits usernames on separators', () => expect(initials('mira.berger')).toBe('MB'))
   it('single word gives one letter', () => expect(initials('dev')).toBe('D'))
   it('handles empty', () => expect(initials('')).toBe('?'))
+})
+
+import { sessionRepoUrl, sessionRepoUrls } from './text.js'
+
+describe('sessionRepoUrls', () => {
+  it('reads own and shared shapes without duplicates', () => {
+    expect(sessionRepoUrls({ repoUrl: 'https://x/a.git', repos: [{ url: 'https://x/a.git' }, { url: 'https://x/b.git' }] })).toEqual(['https://x/a.git', 'https://x/b.git'])
+    expect(sessionRepoUrl({ repositoryUrls: ['https://example.com/team/widgets.git'] })).toBe('https://example.com/team/widgets.git')
+    expect(sessionRepoUrl({})).toBe('')
+    expect(sessionRepoUrl(null)).toBe('')
+  })
 })
