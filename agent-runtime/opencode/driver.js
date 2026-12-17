@@ -137,6 +137,16 @@ function inputBox(rows) {
     rows.some(row => /\btab\s+agents\s+ctrl\+p\s+commands\b/.test(row));
 }
 
+// A resumed session has no welcome hint. Its empty composer has three blank rows
+// above the agent/model line. The command footer survives during work and adds Esc.
+function startupIdleScreen(rows) {
+  const footer = rows.findLastIndex(row => /\btab\s+agents\s+ctrl\+p\s+commands\b/.test(row));
+  if (footer < 0 || /esc interrupt/i.test(rows[footer])) return false;
+  return inputBox(rows) || (footer >= 5 && /^\s*╹▀/.test(rows[footer - 1]) &&
+    /^\s*┃\s+\S/.test(rows[footer - 2]) &&
+    rows.slice(footer - 5, footer - 2).every(row => /^\s*┃\s*$/.test(row)));
+}
+
 module.exports = {
   modelCatalog: require('./model-catalog'),
   // No command takes a model in 1.18.35; the switch walks the picker (model-switch.js).
@@ -148,7 +158,8 @@ module.exports = {
   contextClearScreen: inputBox,
   // 1.18.35 drops keys typed before this box is drawn, about 2.7 s after the spawn in a PTY;
   // Claude Code and Codex keep them and need no such wait (docs/session-starting.md).
-  inputReadyScreen: inputBox,
+  inputReadyScreen: startupIdleScreen,
+  startupIdleScreen,
   slashCommands: require('./slash-commands'),
   limitPatterns,
   // ~/.local/share/opencode is linked to ~/.opencode by the entrypoint, so the session database,
