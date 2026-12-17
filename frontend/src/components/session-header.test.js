@@ -383,3 +383,18 @@ describe('one-click panes and popover focus in the bottom bar (#648)', () => {
     expect(wrapper.find('[data-share-pop]').exists()).toBe(false)
   })
 })
+
+describe('composer row on the bottom bar layout (#648)', () => {
+  let wrapper
+  afterEach(() => wrapper?.unmount())
+  it('shows no connection text in the composer, Stop as the shared icon button, and the state as the bar dot', async () => {
+    wrapper = mount(TerminalView, { props: { session: session() }, attachTo: document.body,
+      global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
+    await flushPromises()
+    const composer = wrapper.get('[data-workspace-composer]')
+    expect(composer.find('[data-composer-status]').exists()).toBe(false)
+    expect(composer.text()).not.toContain('connecting')
+    expect(composer.get('[data-composer-stop]').classes()).toContain('composer-icon')
+    expect(wrapper.get('[data-session-bar] [data-connection-status]').attributes('aria-label')).toBe('Agent: connecting…')
+  })
+})

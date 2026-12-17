@@ -13,7 +13,7 @@ import ChatAttachments from '../ChatAttachments.vue'
 // (an older runtime, a shared link), the composer offers no completion and still sends.
 // attach: resolves uploaded file ids to the paths the session agent materialized them at, which
 // send then pastes ahead of the text (#148); absent (a shared link), files cannot be attached.
-const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, status: String, agent: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
+const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
 // sent: a message reached the agent's terminal; the view follows it until the agent takes it (#153).
 const emit = defineEmits(['sent'])
 const text = ref(drafts.get(props.sessionId) || '')
@@ -316,7 +316,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         :retry="attachments.retry" :remove="attachments.remove" />
       <div class="composer-input">
       <span v-if="ghost" class="composer-ghost" aria-hidden="true" data-composer-suggestion>{{ ghost }}</span>
-      <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="2" aria-label="Message the agent"
+      <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="1" aria-label="Message the agent"
         :placeholder="ghost ? '' : 'Give your agent a task… / for commands · Shift+Enter for a new line'" aria-autocomplete="list" :aria-expanded="menuOpen"
         :aria-controls="menuOpen ? `slash-menu-${sessionId}` : undefined"
         :aria-activedescendant="menuOpen ? `slash-${sessionId}-${menuIndex}` : undefined"
@@ -334,10 +334,12 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         <!-- The session's own controls (#579): model picker and auto approve, at the place a chat app
              keeps them, so the bar above the conversation no longer needs a second line for them. -->
         <slot name="controls" />
-        <span class="agent-label" data-composer-status>
-          <template v-if="status && status !== 'connected'">{{ agent || 'Agent' }} <span class="connection">· {{ status }}</span></template>
-        </span>
-        <button type="button" :disabled="!enabled || pending" aria-label="Interrupt agent" @click="stop">◼ Stop</button>
+        <!-- No connection text here (#648): cut to "Claude · di…" on a phone it said nothing. The
+             session bar's dot carries the state, and the hint under the composer says what to do. -->
+        <span class="controls-gap"></span>
+        <ComposerIconButton :disabled="!enabled || pending" aria-label="Interrupt agent" title="Stop the agent" data-composer-stop @click="stop">
+          <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />
+        </ComposerIconButton>
         <button type="submit" class="primary" :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled">{{ pending ? 'Sending…' : enabled ? '↑ Send' : '↑ Queue' }}</button>
       </div>
     </div>
@@ -362,10 +364,9 @@ textarea { position: relative; display: block; width: 100%; min-height: 45px; ma
 textarea:focus { outline: none; }
 .composer-card:focus-within { border-color: var(--accent); }
 .composer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 11px; min-width: 0; }
-.composer-controls > .agent-label { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-controls > .controls-gap { flex: 1 1 0; min-width: 0; }
 .composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
 .composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: var(--composer-target); padding: 4px 8px; }
-.connection { color: var(--muted-3); }
 button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
@@ -384,11 +385,18 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-hint.warn { color: var(--warn); }
 .composer-hint, .composer-error { margin: 8px 0 0; text-align: center; color: var(--muted-3); font-size: 10px; line-height: 1.5; }
 .composer-error { color: var(--danger); }
+/* A phone keeps the composer short (#648): one line of input that grows as you type, tighter
+   padding and gaps, so the conversation keeps the height and the controls stay 44 px targets. */
+@media(max-width: 640px) {
+  .workspace-composer { padding-block: 4px 6px; }
+  .composer-card { padding: 6px 8px; border-radius: 14px; }
+  textarea { min-height: 24px; }
+  .composer-controls { gap: 4px; margin-top: 4px; }
+}
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
 /* Let send actions wrap before the account and model collapse to empty arrows. */
 @container (max-width: 700px) {
   .composer-controls:has([data-session-account]) :deep(.model-switch) { max-width: 32%; }
-  .composer-controls:has([data-session-account]) > .agent-label { flex: 1 1 0; }
 }
 @container (max-width: 520px) {
   .composer-controls :deep(.model-switch .chip .label) { display: none; }
