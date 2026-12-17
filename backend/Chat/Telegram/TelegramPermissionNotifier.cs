@@ -38,7 +38,7 @@ public sealed class TelegramPermissionNotifier : IPermissionNotifier, IPermissio
         // chat (chats get re-linked, users opt out) is treated as absent.
         string? chatId, threadId;
         var binding = await _bindings.GetAsync("telegram", req.SessionId, ct);
-        if (binding?.Owner == req.Owner && await _users.IsTelegramTargetAsync(req.Owner, binding.ChatId, ct))
+        if (binding is not null && binding.Owner == req.Owner && await _users.IsTelegramTargetAsync(req.Owner, binding.ChatId, ct))
         {
             chatId = binding.ChatId;
             threadId = binding.ThreadId;

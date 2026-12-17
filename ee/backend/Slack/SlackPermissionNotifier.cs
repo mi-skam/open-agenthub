@@ -39,7 +39,7 @@ public sealed class SlackPermissionNotifier : IPermissionNotifier, IPermissionPr
         // if the session doesn't have a thread yet.
         var thread = await _threads.GetBySessionAsync(req.SessionId, ct);
         var channel = await _resolver.ForThreadAsync(req.Owner, thread, ct);
-        if (thread?.Owner != req.Owner || thread.Channel != channel) thread = null;
+        if (thread is null || thread.Owner != req.Owner || thread.Channel != channel) thread = null;
         var threadTs = thread?.ThreadTs;
         if (channel is null) return false;
 

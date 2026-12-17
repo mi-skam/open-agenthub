@@ -53,7 +53,7 @@ public sealed class SlackTargetResolver : ISlackTargetResolver
         // Another replica may have accepted the settings change. Cache only the remote
         // email lookup, never the owner's choice to enable or redirect notifications.
         var user = await _dir.GetAsync(owner, ct);
-        if (user is { SlackEnabled: true } && thread?.Owner == owner && thread.CommandOverride is not null
+        if (user is { SlackEnabled: true } && thread is not null && thread.Owner == owner && thread.CommandOverride is not null
             && thread.CommandOverride == (user.SlackChannelOverride ?? ""))
             return thread.Channel;
         var (channel, lookupEmail) = SlackTarget.Decide(user, _opts.Channel);

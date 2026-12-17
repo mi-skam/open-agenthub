@@ -32,7 +32,7 @@ public sealed class SlackDecisionRelay(SlackOptions opts, IEnterpriseLicense lic
             // The same target as a tool approval: the session's thread, else the owner's DM.
             var thread = await threads.GetBySessionAsync(session.Id, ct);
             var channel = await resolver.ForThreadAsync(session.Owner, thread, ct);
-            if (thread?.Owner != session.Owner || thread.Channel != channel) thread = null;
+            if (thread is null || thread.Owner != session.Owner || thread.Channel != channel) thread = null;
             if (channel is null) return;
             var ts = await slack.PostBlocksAsync(channel, $"Decision needed: {request.Question}", Blocks(session.Title, request),
                 thread?.ThreadTs, ct);
