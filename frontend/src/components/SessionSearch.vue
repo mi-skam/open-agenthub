@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { sessionMatches, sessionRepoUrl, repoShortName } from '../lib/text.js'
 import { sessionStatus, statusStyle } from '../lib/status.js'
 import { authLabel } from '../lib/agent.js'
+import { shortMessageTime, fullMessageTime } from '../lib/message-time.js'
 
 const props = defineProps({
   sessions: { type: Array, default: () => [] },
@@ -62,8 +63,10 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
         :class="{ hl: i === highlight }" :data-search-result="s.id"
         @mousedown.prevent="choose(s)" @mousemove="highlight = i">
         <span class="dot" :style="{ background: statusStyle(s).color }"></span>
-        <span class="r-title">{{ s.title }}</span>
-        <span class="r-meta"><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.sharedBy"> · <span data-search-shared>shared by {{ s.sharedBy }}</span></template><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template></span>
+        <span class="r-text">
+          <span class="r-title" data-search-title>{{ s.title || s.id }}</span>
+          <span class="r-meta" data-search-meta><span :style="{ color: statusStyle(s).color }">{{ sessionStatus(s) }}</span><template v-if="s.sharedBy"> · <span data-search-shared>shared by {{ s.sharedBy }}</span></template><template v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></template><template v-if="repoLabel(s)"> · {{ repoLabel(s) }}</template><template v-if="s.createdAt"> · <time :datetime="s.createdAt" :title="fullMessageTime(s.createdAt)">{{ shortMessageTime(s.createdAt) }}</time></template></span>
+        </span>
       </li>
     </ul>
     <div v-else-if="open && modelValue.trim()" class="results empty">No matching sessions.</div>
@@ -76,14 +79,16 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .search input:focus { outline: none; }
 .search:focus-within { border-color: var(--accent); }
 .kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-3); border-radius: 5px; padding: 0 5px; }
-.results { position: absolute; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 5px; list-style: none; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius); box-shadow: 0 12px 36px rgba(0,0,0,0.5); z-index: 60; max-height: 320px; overflow-y: auto; }
+.results { position: absolute; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 5px; list-style: none; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius); box-shadow: 0 12px 36px rgba(0,0,0,0.5); z-index: 60; max-height: min(420px, 60vh); overflow-y: auto; overflow-x: hidden; }
 .results.empty { padding: 12px 14px; color: var(--muted-3); font-size: 13px; }
-.results li { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+/* A result is two stacked lines, not one row: side by side, the unshrinkable meta (status, agent,
+   repository) took the whole width, the title shrank to nothing and the list scrolled sideways.
+   Both lines wrap instead of clipping, and overflow-wrap breaks a long repository name or a title
+   without spaces, so nothing is ever wider than the dropdown, down to phone width. */
+.results li { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .results li.hl { background: var(--panel-2); }
-.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-/* The title keeps up to 60% and the meta line yields first: a shared session's meta (repository,
-   "shared by") is long enough to squeeze an unshrinkable title down to its first letter. "shared
-   by" comes right after the status so that it is the part that stays visible. */
-.r-title { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
-.r-meta { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-3); font-family: var(--mono); }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 6px; }
+.r-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.r-title { font-size: 13px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.r-meta { font-size: 11px; line-height: 1.4; color: var(--muted-3); font-family: var(--mono); overflow-wrap: anywhere; }
 </style>
