@@ -66,7 +66,7 @@ public sealed class OwnerHandoverStore
     [
         "sessions", "projects", "project_shares", "skills", "mcp_servers", "webhook_triggers",
         "session_files", "session_executions", "session_usage", "usage_monthly", "session_messages",
-        "secret_requests", "permission_requests", "session_sidebar_order", "ephemeral_api_mcp",
+        "secret_requests", "decision_requests", "permission_requests", "session_sidebar_order", "ephemeral_api_mcp",
         "session_transfer_tickets", "session_shares", "library_shares", "api_tokens",
         "chat_session_bindings", "chat_messages", "chat_pins", "slack_threads", "usage_limits",
     ];
@@ -183,6 +183,7 @@ public sealed class OwnerHandoverStore
         await step.RunAsync("session_shares", "UPDATE session_shares SET recipient_owner = @t WHERE recipient_owner = @f", ct: ct);
         await step.RunAsync("webhook_triggers", "UPDATE webhook_triggers SET owner = @t WHERE owner = @f", ct: ct);
         await step.RunAsync("secret_requests", "UPDATE secret_requests SET owner = @t WHERE owner = @f", ct: ct);
+        await step.RunAsync("decision_requests", "UPDATE decision_requests SET owner = @t WHERE owner = @f", ct: ct);
         await step.RunAsync("permission_requests", "UPDATE permission_requests SET owner = @t WHERE owner = @f", ct: ct);
         await step.RunAsync("session_messages", "UPDATE session_messages SET owner = @t WHERE owner = @f", ct: ct);
         await step.RunAsync("session_messages", "UPDATE session_messages SET from_owner = @t WHERE from_owner = @f", ct: ct);
@@ -324,6 +325,7 @@ public sealed class OwnerHandoverStore
                 + await Count("usage_monthly", "SELECT count(*) FROM usage_monthly WHERE owner = @f"),
             [Messages] = await Count("session_messages", "SELECT count(*) FROM session_messages WHERE owner = @f OR from_owner = @f"),
             [Requests] = await Count("secret_requests", "SELECT count(*) FROM secret_requests WHERE owner = @f")
+                + await Count("decision_requests", "SELECT count(*) FROM decision_requests WHERE owner = @f")
                 + await Count("permission_requests", "SELECT count(*) FROM permission_requests WHERE owner = @f"),
             [Shares] = await Count("project_shares", "SELECT count(*) FROM project_shares WHERE subject_type = 'user' AND subject = @f")
                 + await Count("session_shares", "SELECT count(*) FROM session_shares WHERE recipient_owner = @f")

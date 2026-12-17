@@ -9,6 +9,9 @@ data:
   ForwardedHeaders__KnownProxies: {{ dig "backend" "forwardedHeaders" "knownProxies" "127.0.0.1,::1" .Values.AsMap | quote }}
   ForwardedHeaders__KnownNetworks: {{ dig "backend" "forwardedHeaders" "knownNetworks" "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16" .Values.AsMap | quote }}
   Sharing__UserSuggestionsEnabled: {{ dig "sharing" "userSuggestionsEnabled" true .Values.AsMap | quote }}
+  Dictation__BrowserSpeechRecognition: {{ dig "dictation" "browserSpeechRecognition" false .Values.AsMap | quote }}
+  Dictation__Endpoint: {{ dig "dictation" "endpoint" "" .Values.AsMap | quote }}
+  Dictation__Model: {{ dig "dictation" "model" "whisper-1" .Values.AsMap | quote }}
   Kestrel__Limits__MaxRequestBodySize: "57671680"
   Postgres__MaxPoolSize: {{ dig "backend" "database" "maxPoolSize" 20 .Values.AsMap | quote }}
   Postgres__LockPoolSize: {{ dig "backend" "database" "lockPoolSize" 10 .Values.AsMap | quote }}

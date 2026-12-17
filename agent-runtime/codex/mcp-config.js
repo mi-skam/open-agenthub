@@ -181,7 +181,10 @@ const BUILTIN_SERVERS = [
   { name: 'agenthub_browser', dir: 'browser', flag: 'AGENTHUB_BROWSER_ENABLED', extraEnv: [] },
   // AGENTHUB_CONTAINERS_ENABLED decides whether the server registers the container tools
   // (docs/session-containers.md); with the cleared environment they would never appear in Codex.
-  { name: 'agenthub_sessions', dir: 'sessions', flag: 'AGENTHUB_SPAWN_MCP_ENABLED', extraEnv: ['AGENTHUB_SESSION_ID', 'AGENTHUB_CONTAINERS_ENABLED'] },
+  // decision_request, decision_wait and secret_request wait up to 30 minutes for a person. Codex
+  // ends any MCP call after 60 seconds unless the server sets tool_timeout_sec, and the agent then
+  // saw a timeout error instead of the answer the person gave a minute later.
+  { name: 'agenthub_sessions', dir: 'sessions', flag: 'AGENTHUB_SPAWN_MCP_ENABLED', extraEnv: ['AGENTHUB_SESSION_ID', 'AGENTHUB_CONTAINERS_ENABLED'], toolTimeoutSec: 1860 },
   { name: 'agenthub_files', dir: 'files', flag: 'AGENTHUB_FILES_MCP_ENABLED', extraEnv: ['AGENTHUB_WORKDIR', 'AGENTHUB_FILE_ROOT'] },
   { name: 'agenthub_network', dir: 'network', flag: 'AGENTHUB_NETWORK_MCP_ENABLED', extraEnv: [] }
 ];
@@ -197,7 +200,8 @@ function builtinToml(env = process.env, nodeBin = process.execPath) {
       'env_vars = ' + array([
         'PATH', 'RUNTIME', 'AGENTHUB_CALLBACK_URL', 'AGENTHUB_CALLBACK_TOKEN',
         ...server.extraEnv
-      ])
+      ]),
+      ...(server.toolTimeoutSec ? ['tool_timeout_sec = ' + server.toolTimeoutSec] : [])
     ].join('\n'));
   return blocks.join('\n\n') + (blocks.length ? '\n' : '');
 }

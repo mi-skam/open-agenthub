@@ -113,6 +113,26 @@ public sealed class SlackClient : ISlackUserEmails
         catch (Exception ex) { _log.LogWarning(ex, "Slack chat.update error"); return false; }
     }
 
+    /// <summary>Opens a modal for the user who clicked (views.open); the trigger id is valid for three seconds.</summary>
+    public async Task<bool> OpenViewAsync(string triggerId, object view, CancellationToken ct)
+    {
+        var c = Client(_opts.BotToken);
+        try
+        {
+            using var resp = await c.PostAsJsonAsync("https://slack.com/api/views.open", new { trigger_id = triggerId, view }, ct);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean()) return true;
+            _log.LogWarning("Slack views.open failed: {Err}",
+                doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : "unknown");
+            return false;
+        }
+        // A modal that does not open leaves the request answerable everywhere else; it must not
+        // fail the click's handling, but a cancellation still ends it.
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException
+                                       or TaskCanceledException { CancellationToken.IsCancellationRequested: false })
+        { _log.LogWarning(ex, "Slack views.open error"); return false; }
+    }
+
     /// <summary>Deletes a message (chat.delete) — used to remove the transient "working…" status.</summary>
     public async Task DeleteMessageAsync(string channel, string ts, CancellationToken ct)
     {

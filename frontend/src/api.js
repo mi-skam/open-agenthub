@@ -130,6 +130,14 @@ async function sharedReq(path, method = 'GET', body) {
 
 
 export const api = {
+  async transcribe(audio, signal) {
+    const language = navigator.language.split('-')[0].toLowerCase()
+    const res = await fetch(`/api/dictation?language=${encodeURIComponent(language)}`, {
+      method: 'POST', headers: await authHeaders(), body: audio, signal, redirect: 'error'
+    })
+    if (!res.ok) throw new Error('Transcription failed')
+    return (await res.json()).text
+  },
   listSessions: async () => {
     const [owned, shared] = await Promise.all([
       req('GET', '/sessions'),
@@ -212,6 +220,12 @@ export const api = {
   pushSessionMessage: (id, messageId, data) => req('POST', `/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/push`, data),
   // Pending tool-permission requests + in-app approval (mirrors the messenger buttons).
   listPermissions: (id) => req('GET', `/sessions/${encodeURIComponent(id)}/permissions`),
+  // The "Needs you" inbox (#613): open decision requests of every session the user can see and the
+  // pending tool approvals of their own sessions → {decisions, approvals}.
+  needsYou: () => req('GET', '/needs-you'),
+  // Answers a decision request: {option: <index>} or {text}. 409 = answered elsewhere, 403 = viewer.
+  answerDecision: (id, answer) => req('POST', `/decisions/${encodeURIComponent(id)}/answer`, answer),
+  listSessionDecisions: (id) => req('GET', `/sessions/${encodeURIComponent(id)}/decisions`),
   decidePermission: (id, reqId, decision) => req('POST', `/sessions/${encodeURIComponent(id)}/permissions/${encodeURIComponent(reqId)}`, { decision }),
   deleteSession: (id) => req('DELETE', `/sessions/${id}`),
   storeCredentials: (data) => req('PUT', '/credentials', data),

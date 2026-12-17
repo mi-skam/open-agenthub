@@ -268,7 +268,7 @@ message is handed over:
   plays the part (`opencode/next-turn.mjs`): on a top-level `session.idle` it asks the same
   route and submits the answer with the plugin's own client as a new prompt of the session
   (`session.promptAsync`), which the TUI shows as an ordinary user message. Also nothing typed.
-- **While the agent is idle.** When the last turn event was a Stop and the session agent decides
+- **While the agent is idle.** After a Stop or at a recognised startup prompt, when the session agent decides
   the CLI really sits at its prompt, it pastes the message in (see *How an idle message is typed*). "Really"
   means all of: no `UserPromptSubmit` or `PermissionRequest` since the Stop; no key from a person
   since the last submitted prompt (a draft typed during the turn is still in the box, and the
@@ -281,8 +281,16 @@ message is handed over:
   turn the message starts, and the prompt event of that turn arrives after them, so they are dated
   after it. Dated by arrival, the next idle message was typed into that draft and sent with it
   (`zz[AgentHub: …]`, reproduced on Codex; #192). A batch taken from the hub when the person started typing in the
-  meantime is held and goes with the next Stop. Before the first Stop of an agent run nothing is
-  typed: the session agent cannot tell a start-up dialog from a prompt.
+  meantime is held and goes with the next Stop. Before the first hook (#643), only the current
+  process’s output can establish an empty prompt. Replaying saved scrollback could match
+  yesterday’s prompt during sign-in. Waiting for Stop alone strands a new or resumed session
+  until someone types. Quiet output alone could mean a dialog or a pending launch task.
+
+  Codex keeps the empty composer visible while working, so the status row and turn hooks
+  take precedence. OpenCode replaces its welcome hint with a blank box on resume and adds
+  an interrupt hint while working. Its terminal mode reports are automatic replies that
+  would otherwise look like a draft. A hook arriving during the inbox request leaves the
+  batch for Stop. This exception applies only to plain messages, never to queued actions.
 
 The Codex hook reports `UserPromptSubmit` (busy) and `PermissionRequest` (an approval dialog is
 open) too; the OpenCode plugin reports `chat.message` as the prompt. OpenCode needs no approval

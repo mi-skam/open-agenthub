@@ -10,7 +10,8 @@
 //     message is the agent's very next input and nothing is typed anywhere;
 //   - an agent that is already idle gets it typed into its terminal, the way the priority path
 //     does, but only when the session agent knows the CLI waits at its prompt: the last hook
-//     event was a Stop, nobody typed since, the screen shows no CLI menu and the output is quiet.
+//     event was a Stop or the startup prompt is visible, nobody typed since, the screen shows
+//     no CLI menu and the output is quiet.
 //
 // Anything less certain waits for the next Stop. The hooks report the turn's start (the prompt
 // was submitted) and approval requests too, since an approval dialog during a hook continuation
@@ -61,9 +62,9 @@ function nextTurnText(messages) {
 }
 
 /** Terminal replies the browser's xterm sends on its own (cursor position, device attributes,
- * colours, focus) — input that is not a person typing. */
+ * mode reports, colours, focus) — input that is not a person typing. */
 function isTerminalReply(data) {
-  return /^(?:\x1b\[\??[\d;]*[Rcn]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[IO])+$/.test(data);
+  return /^(?:\x1b\[\??[\d;]*[Rcn]|\x1b\[\?\d+;[0-4]\$y|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[IO])+$/.test(data);
 }
 
 /** The visible rows of a terminal that printed `output`, rendered by xterm like the drawer would. */
@@ -96,6 +97,7 @@ function createNextTurnDelivery(options) {
   const Terminal = options.Terminal || (() => require('@xterm/headless').Terminal);
 
   let state = 'unknown';
+  let startup = null;
   let lastPrompt = 0;
   let lastPersonInput = 0;
   let lastOutput = 0;
@@ -214,7 +216,7 @@ function createNextTurnDelivery(options) {
    * resolves true once the CLI reports the prompt as submitted (or, without `confirm`, once Enter
    * is out). False means the text may still sit in the prompt box.
    */
-  async function typeAndSubmit(term, text, scrollback, screenSize, { interrupt = false, confirm = true } = {}) {
+  async function typeAndSubmit(term, text, scrollback, screenSize, { interrupt = false, confirm = true, beforeScreen } = {}) {
     const render = async () => (await renderScreen(scrollback(), screenSize, Terminal())).join('\n');
     if (interrupt) {
       for (const key of interruptKeys) {
@@ -222,7 +224,7 @@ function createNextTurnDelivery(options) {
         await wait(INTERRUPT_PAUSE_MS);
       }
     }
-    const before = await render();
+    const before = beforeScreen ? beforeScreen.join('\n') : await render();
     // A body that carried the end marker would end the paste early and turn the rest into keys.
     term.write(PASTE_START + text.split(PASTE_START).join('').split(PASTE_END).join('') + PASTE_END);
     const tail = shownTail(text);
@@ -253,11 +255,16 @@ function createNextTurnDelivery(options) {
   /** Types what is waiting into an agent that sits at its prompt; does nothing otherwise. */
   async function deliverIfIdle(term, scrollback, screenSize) {
     if (!pending && !held.length && !actions.length) return false;
-    if (busyTaking || idleReason(term, screenSize)) return false;
-    const screen = await renderScreen(scrollback(), screenSize, Terminal());
-    if (detectMenu(screen)) return false;
-    // Re-checked after every await: the screen render and the hub take both yield.
-    if (busyTaking || idleReason(term, screenSize)) return false;
+    // Only a plain message can use the driver's startup prompt. Keep unknown for other
+    // operations and let any real turn hook supersede the screen, even during the hub take.
+    const start = state === 'unknown' && !actions.length ? startup : null;
+    const renderedAt = lastOutput;
+    const blocked = () => (start && (startup !== start || actions.length || lastOutput !== renderedAt)) ||
+      idleReason(term, screenSize, { unknownIsIdle: Boolean(start) });
+    if (busyTaking || blocked()) return false;
+    const screen = await renderScreen(start ? start.output() : scrollback(), screenSize, Terminal());
+    if (detectMenu(screen) || (start && !start.screen(screen))) return false;
+    if (busyTaking || blocked()) return false;
     let release;
     busyTaking = new Promise(resolve => { release = resolve; });
     try {
@@ -270,7 +277,7 @@ function createNextTurnDelivery(options) {
       }
       const messages = await takeAll();
       if (!messages.length) return false;
-      if (idleReason(term, screenSize)) {
+      if (blocked()) {
         held = messages.concat(held);
         return false;
       }
@@ -279,7 +286,10 @@ function createNextTurnDelivery(options) {
       // The person's keys stay held for one more pause after the Enter. Written in the same instant,
       // OpenCode 1.18.35 read Enter and keys as one burst: the Enter was lost and the keys joined
       // the peer's message instead of starting a draft of their own.
-      typing = typeAndSubmit(term, nextTurnText(messages), scrollback, screenSize)
+      // Reserve the keyboard before the first write. Reusing the checked screen avoids
+      // yielding to a new turn hook during another asynchronous terminal replay.
+      typing = Promise.resolve()
+        .then(() => typeAndSubmit(term, nextTurnText(messages), scrollback, screenSize, { beforeScreen: screen }))
         .then(async submitted => { await wait(SUBMIT_PAUSE_MS); return submitted; });
       if (await typing) return true;
       // Not handed over: the messages wait for the next Stop, ahead of anything newer. What is
@@ -384,7 +394,8 @@ function createNextTurnDelivery(options) {
     },
     typeMessage,
     typeHandover,
-    agentStarted() {
+    agentStarted(prompt = null) {
+      startup = prompt;
       state = 'unknown';
       chained = 0;
       keysDuringTyping = false;

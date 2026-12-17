@@ -185,6 +185,7 @@ builder.Services.AddHttpClient<AgentHub.Api.Files.IOfficePreviewClient, AgentHub
 builder.Services.AddHostedService<AgentHub.Api.Files.SessionFilePreviewWorker>();
 builder.Services.AddHttpClient<AgentHub.Api.Notifications.INotifier, AgentHub.Api.Notifications.N8nNotifier>();
 builder.Services.AddHttpClient();
+AgentHub.Api.Controllers.Dictation.Register(builder.Services);
 // Connected-provider tokens: renewed before they expire, one renewal per owner and provider across
 // replicas, and handed to running sessions as they change (docs/git-credentials.md, issue #289).
 var gitOAuthRefresh = builder.Configuration.GetSection("AgentHub:GitOAuthRefresh")
@@ -283,6 +284,12 @@ builder.Services.AddSingleton<AgentHub.Api.Ee.Slack.SlackSenderGate>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.UserDirectory>();
 builder.Services.AddSingleton<AgentHub.Api.Permissions.PermissionStore>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.ISecretRequestStore, AgentHub.Api.Persistence.PostgresSecretRequestStore>();
+builder.Services.AddSingleton<AgentHub.Api.Persistence.IDecisionRequestStore, AgentHub.Api.Persistence.PostgresDecisionRequestStore>();
+builder.Services.AddSingleton<AgentHub.Api.Services.DecisionRequestService>();
+// The relays that post decision requests with buttons and close them once answered anywhere
+// (docs/decision-requests.md). A new relay registers one more observer.
+builder.Services.AddSingleton<AgentHub.Api.Services.IDecisionObserver, AgentHub.Api.Chat.Telegram.TelegramDecisionRelay>();
+builder.Services.AddSingleton<AgentHub.Api.Services.IDecisionObserver, AgentHub.Api.Ee.Slack.SlackDecisionRelay>();
 builder.Services.AddSingleton<AgentHub.Api.Ee.Slack.ISlackTargetResolver, AgentHub.Api.Ee.Slack.SlackTargetResolver>();
 builder.Services.AddSingleton<AgentHub.Api.Notifications.INotifier, AgentHub.Api.Ee.Slack.SlackNotifier>();
 // Slack permission prompts: one instance posts them (IPermissionNotifier) and later
@@ -612,6 +619,7 @@ await AgentHub.Api.Persistence.SchemaMigrationLock.RunAsync(app.Configuration, a
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.UserDirectory>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Permissions.PermissionStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISecretRequestStore>().InitializeAsync();
+        await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IDecisionRequestStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Network.IPortGrantStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Admin.UserRoleStore>().InitializeAsync();
         var singleUserOwners = scope.ServiceProvider.GetRequiredService<AgentHub.Api.Admin.SingleUserOwnerStore>();
@@ -828,6 +836,7 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     scope = oidc["Scope"] ?? "openid profile email",
     // Lets the UI show the "Connect GitHub/GitLab" account section only when configured.
     gitEnabled = git.AnyConfigured,
+    dictationMode = AgentHub.Api.Controllers.Dictation.Mode(app.Configuration),
     // Use the configured issuer so copied client URLs agree with token audiences behind ingress.
     mcpEnabled = mcpOptions.IsConfigured,
     mcpUrl = mcpOptions.IsConfigured ? mcpOptions.McpResource : "",
