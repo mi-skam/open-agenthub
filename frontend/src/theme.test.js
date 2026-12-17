@@ -30,7 +30,8 @@ describe('theme tokens (#609)', () => {
     '--code-text': ['--input'],
     '--muted': ['--bg', '--panel', '--panel-2', '--sidebar'],
     '--muted-2': ['--bg', '--panel', '--sidebar'],
-    '--muted-3': ['--bg', '--panel', '--sidebar'],
+    '--muted-3': ['--bg', '--panel', '--panel-2', '--sidebar'],
+    '--faint': ['--bg', '--panel', '--panel-2', '--sidebar'],
     '--section-label': ['--sidebar', '--bg'],
     '--accent': ['--bg', '--panel', '--sidebar', '--info-surface'],
     '--accent-2': ['--info-surface', '--info-surface-2'],
@@ -53,7 +54,8 @@ describe('theme tokens (#609)', () => {
     '--diff-del-fg': ['--diff-del-bg'],
     '--diff-hunk': ['--pane-bar-2', '--bg'],
     '--diff-meta': ['--pane-bar-2', '--bg'],
-    '--term-fg': ['--term-bg']
+    '--term-fg': ['--term-bg'],
+    '--term-dim': ['--term-bg']
   }
   for (const [name, palette] of [['dark', dark], ['light', light]]) {
     it(`keeps text at 4.5:1 in the ${name} theme`, () => {
