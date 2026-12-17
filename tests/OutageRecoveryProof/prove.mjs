@@ -223,15 +223,23 @@ try {
     assert.equal(restarts, 1);
   }
 
-  // Scheduled: the CronJob controller starts one missed run after the outage, not one per missed minute.
+  // Scheduled: the CronJob controller starts one missed run after the outage, not one per missed
+  // minute. A Job's name ends in its scheduled time in minutes since the epoch, so a run created
+  // well after that time is a catch-up for a missed minute. A catch-up may come at any second of a
+  // minute and the next on-time run at the following boundary (run 49995492436: 07:02:27, then
+  // 07:03:00), so a gap between creations cannot tell a burst apart; the number of catch-ups can.
   await sleep(90000);
   const jobsAfter = json('-n', ns, 'get', 'jobs').items
     .filter(job => !jobsBefore.has(job.metadata.uid) && job.metadata.ownerReferences?.some(owner => owner.name === 'session-' + scheduled.id))
-    .map(job => new Date(job.metadata.creationTimestamp)).filter(time => time >= outageAt).sort((a, b) => a - b);
-  log('scheduled jobs created since the outage:', jobsAfter.map(time => time.toISOString()).join(', '));
+    .map(job => ({ created: new Date(job.metadata.creationTimestamp), scheduled: new Date(Number(job.metadata.name.split('-').at(-1)) * 60000) }))
+    .filter(job => job.created >= outageAt).sort((a, b) => a.created - b.created);
+  log('scheduled jobs created since the outage (scheduled -> created):',
+    jobsAfter.map(job => job.scheduled.toISOString().slice(11, 19) + ' -> ' + job.created.toISOString().slice(11, 19)).join(', '));
   assert(jobsAfter.length >= 1, 'no run after the outage');
-  for (let index = 1; index < jobsAfter.length; index++)
-    assert(jobsAfter[index] - jobsAfter[index - 1] >= 45000, 'missed runs started in a burst');
+  assert(jobsAfter.every(job => !Number.isNaN(job.scheduled.getTime())), 'a job name does not end in its scheduled minute');
+  const catchUps = jobsAfter.filter(job => job.created - job.scheduled > 30000);
+  assert(catchUps.length <= 1, 'missed runs started in a burst: ' + catchUps.length + ' catch-up runs');
+  assert.equal(new Set(jobsAfter.map(job => job.scheduled.getTime())).size, jobsAfter.length, 'one scheduled minute ran twice');
   log(`OUTAGE PROOF PASSED (outage ${Math.round((restartAt - outageAt) / 1000)} s; plain message after recovery ` +
     (typedInstead.length ? 'NOT delivered to ' + typedInstead.join(', ') + ', typed instead)' : 'answered by every session)'));
 } finally {
