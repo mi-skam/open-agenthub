@@ -31,6 +31,7 @@ public sealed class TelegramUpdateService : BackgroundService
     private readonly string _frontendOrigin;
     private readonly ILogger<TelegramUpdateService> _log;
     private readonly DecisionRequestService? _decisions;
+    private readonly ChatFollowUps? _followUps;
     private readonly ChatCompletions? _completions;
     private readonly IDecisionRequestStore? _decisionRequests;
 
@@ -43,8 +44,9 @@ public sealed class TelegramUpdateService : BackgroundService
         ChatLinkCodeStore codes, UserDirectory users, PermissionStore permissions,
         ISessionService sessions, TelegramConversationFactory conversations, ChatRepoService repos,
         WorkingIndicator indicator, IAgentPodRequests pods, IConfiguration cfg, ILogger<TelegramUpdateService> log,
-        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null)
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null, ChatFollowUps? followUps = null)
     {
+        _followUps = followUps;
         _completions = completions;
         _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods;
@@ -462,6 +464,21 @@ public sealed class TelegramUpdateService : BackgroundService
         }
 
         var info = await _sessions.GetSessionAsync(binding.Owner, binding.SessionId, ct);
+        if (info is not null && _followUps is not null && ChatFollowUps.Qualifies(info))
+        {
+            // A group link identifies the conversation. Only the private sender id
+            // identifies the account that can authorise a new process.
+            if (u.PrivateSender != binding.ChatId)
+            {
+                await ReplySessionAsync(u, binding.SessionId, info.Title,
+                    "Please restart in a private chat with the bot or in the web app.", ct);
+                return;
+            }
+            await _followUps.EnqueueAsync(info, "telegram", text,
+                async token => (await _users.GetByTelegramChatAsync(u.ChatId, token))?.Owner == binding.Owner,
+                (message, token) => ReplySessionAsync(u, binding.SessionId, info.Title, message, token), ct);
+            return;
+        }
         if (info?.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
         {
             await ReplySessionAsync(u, binding.SessionId, info?.Title, "⚠️ Session is not running — cannot deliver the reply.", ct);

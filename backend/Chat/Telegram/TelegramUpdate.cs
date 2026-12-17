@@ -10,7 +10,7 @@ public enum TelegramUpdateKind { Message, Callback }
 public sealed record TelegramUpdate(
     TelegramUpdateKind Kind, long UpdateId, string ChatId,
     string? ThreadId, string? MessageId, string? Text, string? ReplyToMessageId,
-    bool IsForumChat, string? FromUsername, string? CallbackData, string? CallbackId)
+    bool IsForumChat, string? FromUsername, string? CallbackData, string? CallbackId, string? PrivateSender = null)
 {
     /// <summary>Parses one element of getUpdates' result[]. Returns null for updates we ignore
     /// (bot echoes, edited messages, messages without text, service types, unparseable JSON).</summary>
@@ -78,7 +78,10 @@ public sealed record TelegramUpdate(
             TelegramUpdateKind.Message, updateId, AsIdString(cid),
             ThreadId: threadId, MessageId: messageId, Text: text, ReplyToMessageId: replyTo,
             IsForumChat: isForum, FromUsername: Username(msg),
-            CallbackData: null, CallbackId: null);
+            CallbackData: null, CallbackId: null,
+            PrivateSender: chat.TryGetProperty("type", out var kind) && kind.GetString() == "private"
+                && from.ValueKind == JsonValueKind.Object && from.TryGetProperty("id", out var sender)
+                ? AsIdString(sender) : null);
     }
 
     private static string? Username(JsonElement parent)

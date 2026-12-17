@@ -39,6 +39,7 @@ public sealed class SlackSocketModeService : BackgroundService
     private readonly string _frontendOrigin;
     private readonly ILogger<SlackSocketModeService> _log;
     private readonly DecisionRequestService? _decisions;
+    private readonly ChatFollowUps? _followUps;
     private readonly ChatCompletions? _completions;
     private readonly IDecisionRequestStore? _decisionRequests;
 
@@ -46,8 +47,9 @@ public sealed class SlackSocketModeService : BackgroundService
         SlackThreadStore threads, AgentHub.Api.Permissions.PermissionStore permissions,
         ISessionService sessions, UserDirectory users, ChatRepoService repos, WorkingIndicator indicator,
         IAgentPodRequests pods, SlackSenderGate senders, IConfiguration cfg, ILogger<SlackSocketModeService> log,
-        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null)
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null, ChatFollowUps? followUps = null)
     {
+        _followUps = followUps;
         _completions = completions;
         _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods; _senders = senders;
@@ -181,6 +183,18 @@ public sealed class SlackSocketModeService : BackgroundService
             return;
         }
 
+        if (_followUps is not null && ChatFollowUps.Qualifies(info))
+        {
+            if (!ev.TryGetProperty("channel", out var origin) || origin.GetString() != thread.Channel) return;
+            await _followUps.EnqueueAsync(info, "slack", textReply,
+                async token => _license.Enabled && (await _senders.CheckAsync(sender, thread.Owner, thread.SessionId, token)).Allowed,
+                async (message, token) =>
+                {
+                    if (sender is not null)
+                        await _slack.PostEphemeralAsync(thread.Channel, sender, message, threadTs, token);
+                }, ct);
+            return;
+        }
         if (info.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
         {
             await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);

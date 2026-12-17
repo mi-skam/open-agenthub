@@ -32,11 +32,12 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
-var completionProof = Environment.GetEnvironmentVariable("COMPLETION_PROOF") == "1";
+var resume = Environment.GetEnvironmentVariable("RESUME_PROOF") == "1";
+var completionProof = resume || Environment.GetEnvironmentVariable("COMPLETION_PROOF") == "1";
 if (completionProof)
 {
     builder.Configuration["FrontendOrigin"] = "https://example.com";
-    builder.Configuration["AgentHub:AgentPort"] = "18656";
+    builder.Configuration["AgentHub:AgentPort"] = resume ? "18658" : "18656";
     builder.Services.AddSingleton<WorkingIndicator>();
     builder.Services.AddSingleton<TelegramConversationFactory>();
     builder.Services.AddSingleton<ChatCompletions>();
@@ -45,6 +46,15 @@ if (completionProof)
     builder.Services.AddHostedService<ChatCompletionWorker>();
 }
 var service = DispatchProxy.Create<ISessionService, Unused>();
+if (resume)
+{
+    builder.Services.AddSingleton(service);
+    builder.Services.AddSingleton<ISessionExpiryLock, PostgresSessionExpiryLock>();
+    builder.Services.AddSingleton<ResumeFixture>();
+    builder.Services.AddSingleton<IAgentPodRequests>(sp => sp.GetRequiredService<ResumeFixture>());
+    builder.Services.AddSingleton<ChatFollowUps>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatFollowUps>());
+}
 builder.Services.AddAuthentication("proof").AddScheme<AuthenticationSchemeOptions, ProofAuth>("proof", null);
 builder.Services.AddAuthorization();
 builder.Services.AddControllers().AddApplicationPart(typeof(InternalController).Assembly)
@@ -86,6 +96,12 @@ var app = builder.Build();
 
 var sessions = app.Services.GetRequiredService<PostgresSessionStore>();
 await sessions.InitializeAsync();
+if (resume)
+{
+    var fixture = app.Services.GetRequiredService<ResumeFixture>();
+    ((Unused)service).Resume = fixture;
+    app.MapGet("/__resume/{id}", async (string id) => new { info = await fixture.InfoAsync(id), fixture.Starts });
+}
 var users = app.Services.GetRequiredService<UserDirectory>();
 await users.InitializeAsync();
 foreach (var user in new[] { "alice", "carol", "victor", "mallory" })
@@ -109,7 +125,9 @@ foreach (var agent in new[] { "claude", "codex" })
 {
     await sessions.UpsertAsync(new SessionRecord
     {
-        Id = $"s-{agent}", Owner = "alice", Title = $"{agent} deploy bot", CallbackToken = $"proof-token-{agent}", Status = "Running"
+        Id = $"s-{agent}", Owner = "alice", Title = $"{agent} deploy bot", CallbackToken = $"proof-token-{agent}",
+        Mode = resume ? SessionMode.Autonomous : SessionMode.Interactive, Agent = Enum.Parse<AgentKind>(agent, true),
+        Status = resume ? (agent == "claude" ? "Succeeded" : "Failed") : "Running"
     });
     await shares.UpsertDirectAsync("alice", $"s-{agent}", "carol", ShareRole.Collaborator);
     await shares.UpsertDirectAsync("alice", $"s-{agent}", "victor", ShareRole.Viewer);
@@ -222,12 +240,12 @@ var tgClient = app.Services.GetRequiredService<TelegramClient>();
 var telegram = new TelegramUpdateService(tgOpts, tgClient, bindings, codes, users, permissions, service,
     new TelegramConversationFactory(tgClient, bindings, users, app.Configuration, NullLogger<TelegramConversationFactory>.Instance),
     new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance), app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, app.Configuration,
-    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore, completions);
+    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore, completions, app.Services.GetService<ChatFollowUps>());
 var slackClient = app.Services.GetRequiredService<SlackClient>();
 var slackService = new SlackSocketModeService(app.Services.GetRequiredService<SlackOptions>(), app.Services.GetRequiredService<IEnterpriseLicense>(),
     slackClient, threads, permissions, service, users, new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance),
     app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, new SlackSenderGate(slackClient, users, app.Services.GetRequiredService<ISessionAccessService>()),
-    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore, completions);
+    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore, completions, app.Services.GetService<ChatFollowUps>());
 await telegram.StartAsync(CancellationToken.None);
 await slackService.StartAsync(CancellationToken.None);
 await app.WaitForShutdownAsync();
@@ -272,7 +290,7 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
 
 sealed class DirectMessages : ISlackTargetResolver
 {
-    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>(Environment.GetEnvironmentVariable("COMPLETION_PROOF") == "1" ? "C0PROOF" : "D0" + owner.ToUpperInvariant());
+    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("C0PROOF");
     public void Invalidate(string owner) { }
 }
 
@@ -310,11 +328,16 @@ sealed class RecordingRelay : INotifier, IDecisionObserver
 
 public class Unused : DispatchProxy
 {
+    internal ResumeFixture? Resume;
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
         method?.Name switch
         {
             "MaskSessionSecretsAsync" => Task.FromResult(SecretMask.Apply((string)args![1]!,
                 SecretMask.SessionCredentials("proof-hidden-value", null))),
+            "GetScrollbackAsync" when Resume is not null => Task.FromResult<string?>(null),
+            "OpenTranscriptFileAsync" when Resume is not null => Task.FromResult<Stream?>(null),
+            "GetSessionAsync" when Resume is not null => Resume.InfoAsync((string)args![1]!),
+            "ConvertSessionAsync" when Resume is not null => Resume.ConvertAsync((string)args![1]!, (ConvertSessionRequest)args[2]!),
             "GetSessionAsync" => Task.FromResult(new SessionInfo
             {
                 Id = (string)args![1]!, Owner = "alice", Title = "Proof", Phase = "Running",
