@@ -21,6 +21,11 @@ public sealed class ChatCompletions(IConfiguration cfg)
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await SchemaScript.ApplyAsync(_db, nameof(ChatCompletions), """
+            CREATE TABLE IF NOT EXISTS chat_schedule_copies (
+                source text PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                target text NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
             CREATE TABLE IF NOT EXISTS chat_completions (
                 session_id text REFERENCES sessions(id) ON DELETE CASCADE,
                 platform text,
@@ -32,6 +37,28 @@ public sealed class ChatCompletions(IConfiguration cfg)
             );
             CREATE INDEX IF NOT EXISTS chat_completions_due ON chat_completions(due) WHERE due IS NOT NULL;
             """, ct);
+    }
+
+    // A schedule can receive several replies before the new conversation is visible.
+    // Reuse that copy only for the burst, leaving later runs independent.
+    public async Task<string?> RecentCopyAsync(string source, CancellationToken ct)
+    {
+        await using var cmd = _db.CreateCommand("""
+            SELECT target FROM chat_schedule_copies WHERE source=$1 AND created_at > now()-interval '3 minutes'
+            """);
+        cmd.Parameters.AddWithValue(source);
+        return await cmd.ExecuteScalarAsync(ct) as string;
+    }
+
+    public async Task RememberCopyAsync(string source, string target, CancellationToken ct)
+    {
+        await using var cmd = _db.CreateCommand("""
+            INSERT INTO chat_schedule_copies(source,target) VALUES ($1,$2)
+            ON CONFLICT(source) DO UPDATE SET target=$2,created_at=now()
+            """);
+        cmd.Parameters.AddWithValue(source);
+        cmd.Parameters.AddWithValue(target);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task BeginAsync(string id, string owner, string platform, CancellationToken ct)

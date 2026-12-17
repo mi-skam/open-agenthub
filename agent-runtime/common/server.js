@@ -2033,6 +2033,31 @@ function createCommonServer(options = {}) {
     const unavailable = reason => sendJson(response, 200, { delivered: 'unavailable', reason });
     if (exited) return unavailable('agent_exited');
 
+    // A resumed CLI can be listening before it has drawn a prompt. Reuse the
+    // next-turn screen and submission checks, without the peer-message wrapper.
+    if (message.chatReply) {
+      if (!agentReady || !term || restartReason !== null) return unavailable('agent_starting');
+      if (mode !== 'interactive' || chatMode) return unavailable('not_interactive');
+      const target = term;
+      const size = lastSize || { cols: 120, rows: 32 };
+      if (nextTurn) {
+        if (nextTurn.state === 'unknown') {
+          try {
+            await nextTurn.waitForInputReady(target, () => attemptOutput, size, driver.startupIdleScreen);
+          } catch { return unavailable('agent_starting'); }
+        }
+        if (term !== target || exited || runtimeDraining || promptDraft || activityWaitingFor) return unavailable('not_submitted');
+        try {
+          if (!await nextTurn.typeMessage(target, message.body, () => scrollback, size))
+            return unavailable('not_submitted');
+        } finally { releaseHeldKeys(target); }
+      } else {
+        await injectTerminalInput(target, message.body, { interrupt: false,
+          wait: ms => new Promise(resolve => setTimeoutImpl(resolve, ms)) });
+      }
+      return sendJson(response, 200, { delivered: 'pty' });
+    }
+
     // One channel per message. A mod that is alive takes priority messages always and plain
     // ones in interactive sessions, where it can show them and hand them over with the next
     // prompt; in an autonomous run nobody types a next prompt, so a plain message stays in the
@@ -2328,6 +2353,7 @@ function createCommonServer(options = {}) {
       from: text('from'),
       fromTitle: text('fromTitle'),
       body: parsed.body,
+      ...(parsed.chatReply === true ? { chatReply: true } : {}),
       priority: parsed.priority === true,
       interrupt: parsed.interrupt === true
     };

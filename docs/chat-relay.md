@@ -159,3 +159,23 @@ another replica. A Slack `!new` command explicitly chooses its conversation, so 
 the override at creation and honour that conversation until the override changes.
 For older threads without that snapshot, use the current destination. Start a new
 thread there because a thread timestamp belongs to its original conversation.
+
+## Text after a finished run (#658)
+
+Treat a follow-up as a request to convert and resume. Only a private Telegram
+sender matching the owner's link or an authorised Slack writer can do this.
+A group link alone cannot identify who requested the restart. Check access again
+before sending to the pod because startup can take time.
+
+Partition the bounded queue by session so a slow start leaves other receivers
+available. Hold the session expiry lock through delivery and re-read persisted
+state under the lock. A second request can then use the same running session.
+Do not retry ambiguous submissions or inject into an unready prompt. The CLI
+resume command deliberately omits the original prompt, so passing a new initial
+prompt on resume would lose the reply. Use the runtime's prompt readiness checks.
+
+A schedule has no single conversation to resume. Start an interactive copy with
+automatic approval off and reuse it for three minutes to group quick replies.
+Converting the schedule would remove future runs. The queue is in memory, so a
+backend restart during startup can interrupt delivery. Check the conversation
+before retrying a message whose delivery is uncertain.
