@@ -32,4 +32,23 @@ because this session's own agent listens on 7681.
    starts its pod with 90 % of the file restored, and checks that the agent's catch-up (#146)
    produces the original file byte for byte.
 
+7. `node render.mjs <chrome-headless-shell> <id> <transcript-file-of-live.mjs> <clicks>` follows a live
+   session with N "Load earlier" clicks done first. It appends a turn per second and reports when
+   each turn is on screen and the main-thread long tasks meanwhile.
+
+**Stored history bound and trim (#620, second part).**
+
+- Trim pass: start two backends on one database, the second with
+  `'{"ASPNETCORE_URLS":"http://127.0.0.1:8081"}'`, and leave `AgentHub__HistoryTrimExisting` on.
+  About two minutes later one log has "Trimmed the stored transcript of session …" and the pass
+  counts, and the other has "another replica is running one". A session whose pod exists, such as
+  one followed by `live.mjs`, is counted as busy and is not touched. Restart for a second pass:
+  everything is within the window.
+- Pod upload: `UPLOADS=1 node live.mjs …` hands the stand-in the pod's own presigned transcript
+  URL. After the first 30-second tick, the object is the window, starting with
+  `{"type":"agenthub_history_trimmed"}`.
+- Resume of a trimmed session: `resume.mjs … 0.98` with the branch's repo (catch-up appends,
+  file identical). With an older runtime's repo the verdict is "archive is current". With
+  `0.9` on a 190 MB file, more is missing than the window holds, and the archive is kept.
+
 `pg` and `playwright-core` are resolved from this directory (`npm i pg playwright-core`).

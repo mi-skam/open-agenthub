@@ -41,6 +41,11 @@ spec:
             - configMapRef: { name: agenthub-config }
             - secretRef:    { name: agenthub-secrets }
           env:
+          {{- with dig "dictation" "existingSecret" "" .Values.AsMap }}
+            - name: Dictation__ApiKey
+              valueFrom:
+                secretKeyRef: { name: {{ . | quote }}, key: apiKey }
+          {{- end }}
           {{- if $ca }}
             - name: SSL_CERT_FILE
               value: /etc/agenthub/ca/ca.crt

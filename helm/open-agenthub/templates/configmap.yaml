@@ -9,6 +9,9 @@ data:
   ForwardedHeaders__KnownProxies: {{ dig "backend" "forwardedHeaders" "knownProxies" "127.0.0.1,::1" .Values.AsMap | quote }}
   ForwardedHeaders__KnownNetworks: {{ dig "backend" "forwardedHeaders" "knownNetworks" "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16" .Values.AsMap | quote }}
   Sharing__UserSuggestionsEnabled: {{ dig "sharing" "userSuggestionsEnabled" true .Values.AsMap | quote }}
+  Dictation__BrowserSpeechRecognition: {{ dig "dictation" "browserSpeechRecognition" false .Values.AsMap | quote }}
+  Dictation__Endpoint: {{ dig "dictation" "endpoint" "" .Values.AsMap | quote }}
+  Dictation__Model: {{ dig "dictation" "model" "whisper-1" .Values.AsMap | quote }}
   Kestrel__Limits__MaxRequestBodySize: "57671680"
   Postgres__MaxPoolSize: {{ dig "backend" "database" "maxPoolSize" 20 .Values.AsMap | quote }}
   Postgres__LockPoolSize: {{ dig "backend" "database" "lockPoolSize" 10 .Values.AsMap | quote }}
@@ -36,6 +39,8 @@ data:
   AgentHub__RuntimeClassName: {{ .Values.agent.runtimeClassName | quote }}
   AgentHub__TrustedCaConfigMap: {{ $ca | quote }}
   AgentHub__StalledTurnNoticeMinutes: {{ .Values.agent.stalledTurnNoticeMinutes | quote }}
+  AgentHub__HistoryMaxMiB: {{ .Values.agent.historyMaxMiB | quote }}
+  AgentHub__HistoryTrimExisting: {{ .Values.agent.historyTrimExisting | quote }}
   AgentHub__StalledTurnInterruptMinutes: {{ .Values.agent.stalledTurnInterruptMinutes | quote }}
   AgentHub__MaxCpu: {{ .Values.agent.maxCpu | quote }}
   AgentHub__MaxMemory: {{ .Values.agent.maxMemory | quote }}
@@ -146,6 +151,17 @@ data:
   {{- end }}
   Ee__Admins: {{ .Values.ee.admins | default "" | quote }}
   Ee__BillingPortalUrl: {{ .Values.ee.billingPortalUrl | default "" | quote }}
+  {{- $groups := .Values.ee.groups | default dict }}
+  {{- $groupSource := $groups.source | default "accessToken" }}
+  {{- if not (has $groupSource (list "accessToken" "idToken" "userinfo")) }}
+  {{- fail (printf "ee.groups.source must be accessToken, idToken or userinfo, not %q" $groupSource) }}
+  {{- end }}
+  Ee__Groups__Source: {{ $groupSource | quote }}
+  Ee__Groups__Claim: {{ $groups.claim | default "groups" | quote }}
+  Ee__Groups__RefreshSeconds: {{ dig "refreshSeconds" 300 $groups | int | quote }}
+  Ee__Groups__UserinfoTimeoutSeconds: {{ dig "userinfoTimeoutSeconds" 5 $groups | int | quote }}
+  Ee__Groups__UserinfoEndpoint: {{ $groups.userinfoEndpoint | default "" | quote }}
+  Ee__Groups__MaxStaleMinutes: {{ dig "maxStaleMinutes" 60 $groups | int | quote }}
   Ee__License__ServiceUrl: {{ .Values.ee.license.serviceUrl | default "" | quote }}
   Ee__License__ReportWarningDays: {{ dig "reportWarningDays" 7 .Values.ee.license | int | quote }}
   Ee__License__ReportIntervalHours: {{ .Values.ee.license.reportIntervalHours | default 24 | quote }}

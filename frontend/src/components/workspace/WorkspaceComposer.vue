@@ -4,6 +4,7 @@ import { workspaceDrafts as drafts, workspaceQueues as queues } from '../../lib/
 import { completeCommand, leadingCommand, rankCommands, slashQuery } from '../../lib/slash-commands.js'
 import { api } from '../../api.js'
 import { createAttachmentQueue, terminalSafeFile } from '../../lib/attachments.js'
+import VoiceInput from './VoiceInput.vue'
 import ChatAttachments from '../ChatAttachments.vue'
 // enabled: the agent takes input now. queueable: it will soon — the pod is starting or resuming,
 // or the agent socket is not connected yet — so a message is held and sent once enabled (#115).
@@ -11,7 +12,7 @@ import ChatAttachments from '../ChatAttachments.vue'
 // (an older runtime, a shared link), the composer offers no completion and still sends.
 // attach: resolves uploaded file ids to the paths the session agent materialized them at, which
 // send then pastes ahead of the text (#148); absent (a shared link), files cannot be attached.
-const props = defineProps({ sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, status: String, agent: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
+const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, status: String, agent: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
 // sent: a message reached the agent's terminal; the view follows it until the agent takes it (#153).
 const emit = defineEmits(['sent'])
 const text = ref(drafts.get(props.sessionId) || '')
@@ -22,6 +23,15 @@ watch(() => props.suggestion, value => { dismissedSuggestion.value = text.value 
 watch(text, value => { if (value && props.suggestion) dismissedSuggestion.value = props.suggestion })
 const input = ref(null)
 const pending = ref(false)
+const dictating = ref(false)
+function appendSpeech(words) {
+  // Preserve edits made during transcription, including a deliberate trailing newline.
+  text.value += (/\S$/.test(text.value) ? ' ' : '') + words
+  void nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelectionRange(text.value.length, text.value.length)
+  })
+}
 const error = ref('')
 const queued = ref(queues.get(props.sessionId) || [])
 const accepting = computed(() => props.enabled || props.queueable)
@@ -136,7 +146,7 @@ function emitSent(value, files) {
   else emit('sent', value)
 }
 async function submit() {
-  if (pending.value || !hasContent.value || !attachmentsSettled.value) return
+  if (dictating.value || pending.value || !hasContent.value || !attachmentsSettled.value) return
   const files = readyAttachments.value.map(attachmentRecord)
   if (!props.enabled) {
     if (!props.queueable) return
@@ -317,6 +327,9 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
           @change="addFiles($event.target.files); $event.target.value = ''">
         <button v-if="attach" type="button" class="attach" data-composer-attach aria-label="Attach files" title="Attach files — or paste an image"
           :disabled="!canAttach" @click="fileInput?.click()">＋</button>
+        <VoiceInput v-if="['hub', 'browser'].includes(dictation) && accepting && !pending"
+          :key="sessionId + ':' + dictation" :mode="dictation"
+          @busy="dictating = $event" @transcript="appendSpeech" />
         <!-- The session's own controls (#579): model picker and auto approve, at the place a chat app
              keeps them, so the bar above the conversation no longer needs a second line for them. -->
         <slot name="controls" />
@@ -324,7 +337,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
           <template v-if="status && status !== 'connected'">{{ agent || 'Agent' }} <span class="connection">· {{ status }}</span></template>
         </span>
         <button type="button" :disabled="!enabled || pending" aria-label="Interrupt agent" @click="stop">◼ Stop</button>
-        <button type="submit" class="primary" :disabled="!accepting || pending || !hasContent || !attachmentsSettled">{{ pending ? 'Sending…' : enabled ? '↑ Send' : '↑ Queue' }}</button>
+        <button type="submit" class="primary" :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled">{{ pending ? 'Sending…' : enabled ? '↑ Send' : '↑ Queue' }}</button>
       </div>
     </div>
     <p v-if="disabledHint" class="composer-hint">{{ disabledHint }}</p>
@@ -347,6 +360,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
 textarea { position: relative; display: block; width: 100%; min-height: 45px; max-height: 240px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
 textarea:focus { outline: none; }
 .composer-card:focus-within { border-color: var(--accent); }
+.composer-controls:has(.voice-input) { flex-wrap: wrap; }
 .composer-controls { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .agent-label { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
