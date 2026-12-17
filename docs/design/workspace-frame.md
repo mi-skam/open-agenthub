@@ -64,8 +64,13 @@ A multi-model UX review of the first version changed these:
   "Connecting…" and "Disconnected" show with an icon, which on a phone replaces the status dot in
   the ☰ button. The element stays a live region either way.
 - **Which session:** at 1100 px and wider the bar starts with "● Running · title". On a phone the
-  ☰ button carries the title, with a 30 % floor. Share moves into ⋯ there: as a 44 px icon in the
-  bar it cut the name to "R…", and the name is what tells the person which session the controls act on.
+  ☰ button carries the title.
+- **Decision: below 520 px Share stays in ⋯, and the title has a 30 % minimum width.** The council
+  asked both for the title to stay readable (S1) and for Share as a 44 px icon in the phone bar
+  (S9); at 390 px the bar cannot hold both in one row. Measured in Chromium with the owner's bar
+  (☰ + title, view switch, ⋯): with the Share icon the title showed "R…", without it "Refact…".
+  The name is what tells the person which session the controls act on, and Share is one tap away
+  in ⋯, so the title won. From 520 px Share is back in the bar.
 - **The phone's navigation is a drawer on every page.** Stacked above Home or Settings it left the
   sessions list about one row high. Pages without a session get a bottom bar with the same ☰.
 - **Short labels on a phone:** Auto approve reads "Auto"; Send, Queue and Stop show their mark;
