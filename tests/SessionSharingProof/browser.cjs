@@ -40,7 +40,7 @@ async function api(path, user='alice', method='GET', body) {
  check(await page.getByText('This session is unavailable or is not shared with this account.',{exact:false}).isVisible(), 'wrong signed-in account gets clear access message');
  await page.goto(ui + '/s/alice-session');
  await page.getByRole('button',{name:'↗ Share',exact:true}).click();
- await page.getByRole('textbox',{name:'Recipient username or email'}).fill('bo');
+ await page.getByRole('textbox',{name:'Recipient username, email or group'}).fill('bo');
  const choice = page.getByRole('button',{name:'Bob · Username: bob',exact:true});
  await choice.waitFor();
  check(await choice.isVisible(), 'owner sees bounded autocomplete with expected username');

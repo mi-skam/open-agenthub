@@ -28,7 +28,7 @@ const shares = async page => (await api(page, 'GET', '/api/ee/sessions/private/s
 async function openShare(page) {
   await page.goto(UI + '/s/private')
   await page.getByRole('button', { name: '↗ Share', exact: true }).click()
-  await page.waitForSelector('[aria-label="Recipient username or email"]')
+  await page.waitForSelector('[aria-label="Recipient username, email or group"]')
 }
 async function createLink(page) {
   await createButton(page).click()
@@ -55,9 +55,9 @@ async function visit(page, url) {
   check('before: nothing is shared', (await shares(alice)).users.length === 0 && (await shares(alice)).links.length === 0)
 
   await openShare(alice)
-  await alice.fill('[aria-label="Recipient username or email"]', 'bob')
+  await alice.fill('[aria-label="Recipient username, email or group"]', 'bob')
   await alice.locator('[aria-label="Matching recipients"] [role=option]').first().click()
-  await alice.selectOption(EXPECT === 'main' ? '[aria-label="Role"]' : '[aria-label="Role for this person"]', 'Collaborator')
+  await alice.selectOption(EXPECT === 'main' ? '[aria-label="Role"]' : '[aria-label="Role for this person or group"]', 'Collaborator')
   await alice.getByRole('button', { name: 'Add', exact: true }).click()
   await alice.locator('.person .pname').filter({ hasText: 'bob' }).waitFor()
   const users = (await shares(alice)).users.map(u => [u.recipient, u.role])

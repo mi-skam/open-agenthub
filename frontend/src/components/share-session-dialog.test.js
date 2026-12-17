@@ -12,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
     createShareLink: vi.fn(), updateShareLink: vi.fn(), deleteShareLink: vi.fn(),
     updateMcpPolicy: vi.fn(),
     findShareRecipients: vi.fn().mockResolvedValue([]),
+    listShareGroups: vi.fn().mockResolvedValue([]), upsertShareGroup: vi.fn(), deleteShareGroup: vi.fn(),
     getCredentialStatus: vi.fn(), switchSessionGitPats: vi.fn()
   }
 }))
@@ -129,7 +130,7 @@ describe('ShareSessionDialog without a license', () => {
     await flushPromises()
     expect(wrapper.find('[data-license-gate]').exists()).toBe(false)
 
-    await wrapper.get('input[aria-label="Recipient username or email"]').setValue('carol')
+    await wrapper.get('input[aria-label="Recipient username, email or group"]').setValue('carol')
     await wrapper.findAll('button').find(b => b.text() === 'Add').trigger('click')
     await flushPromises()
 
@@ -145,7 +146,7 @@ describe('ShareSessionDialog without a license', () => {
     const wrapper = mount(ShareSessionDialog, { props: { session } })
     await flushPromises()
 
-    await wrapper.get('input[aria-label="Recipient username or email"]').setValue('nobody')
+    await wrapper.get('input[aria-label="Recipient username, email or group"]').setValue('nobody')
     await wrapper.findAll('button').find(b => b.text() === 'Add').trigger('click')
     await flushPromises()
 
@@ -213,7 +214,7 @@ describe('recipient picker', () => {
     const wrapper = mount(ShareSessionDialog, { props: { session }, attachTo: document.body })
     await flushPromises()
     expect(apiMocks.api.findShareRecipients).not.toHaveBeenCalled()
-    const input = wrapper.get('[aria-label="Recipient username or email"]')
+    const input = wrapper.get('[aria-label="Recipient username, email or group"]')
     await input.trigger('focus')
     await input.setValue(text)
     await vi.advanceTimersByTimeAsync(250)
@@ -242,7 +243,7 @@ describe('recipient picker', () => {
     expect(apiMocks.api.findShareRecipients).toHaveBeenCalledTimes(1)
     expect(apiMocks.api.createShareUser).not.toHaveBeenCalled()
 
-    await wrapper.get('[aria-label="Role for this person"]').setValue('Collaborator')
+    await wrapper.get('[aria-label="Role for this person or group"]').setValue('Collaborator')
     await wrapper.findAll('button').find(button => button.text() === 'Add').trigger('click')
     await flushPromises()
     expect(apiMocks.api.createShareUser).toHaveBeenCalledWith('s1', { recipient: 'bob', role: 'Collaborator' })
@@ -289,5 +290,72 @@ describe('recipient picker', () => {
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(apiMocks.api.createShareUser).toHaveBeenCalledWith('s1', { recipient: 'carol@example.com', role: 'Viewer' })
+  })
+})
+
+// #630: one picker offers people and the owner's own groups; a group grant names exactly one group.
+describe('group shares', () => {
+  async function open(overview = { users: [], links: [], mcpPolicy: null }) {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    apiMocks.api.listSessionShares.mockResolvedValue(overview)
+    apiMocks.api.listShareGroups.mockResolvedValue(['ops', 'agenthub:ops', 'release'])
+    apiMocks.api.findShareRecipients.mockResolvedValue([{ username: 'ops', displayName: 'Ops Bot' }])
+    apiMocks.api.upsertShareGroup.mockResolvedValue({})
+    apiMocks.api.deleteShareGroup.mockResolvedValue(undefined)
+    apiMocks.api.createShareUser.mockResolvedValue({})
+    const wrapper = mount(ShareSessionDialog, { props: { session }, attachTo: document.body })
+    await flushPromises()
+    return { wrapper, input: wrapper.get('[aria-label="Recipient username, email or group"]') }
+  }
+  const options = wrapper => wrapper.findAll('[aria-label="Matching recipients"] [role=option]')
+
+  it('offers both kinds of group, labelled by source, before anything is typed', async () => {
+    const { wrapper, input } = await open()
+    expect(apiMocks.api.listShareGroups).toHaveBeenCalledWith('s1')
+    await input.trigger('focus')
+    expect(options(wrapper).map(option => option.text())).toEqual(
+      ['ops · identity providerGroup', 'ops · AgentHubGroup', 'release · identity providerGroup'])
+    expect(apiMocks.api.findShareRecipients).not.toHaveBeenCalled()
+  })
+
+  it('shares with exactly the picked group, and keeps a person of the same name a person', async () => {
+    const { wrapper, input } = await open()
+    await input.trigger('focus')
+    await input.setValue('ops')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    // The person "ops" and both groups called "ops" are three separate suggestions.
+    expect(options(wrapper).map(option => option.text())).toEqual(
+      ['Ops BotUsername: ops', 'ops · identity providerGroup', 'ops · AgentHubGroup'])
+
+    await options(wrapper)[2].trigger('click')
+    expect(wrapper.get('[data-recipient-chosen]').text()).toContain('Selected group ops · AgentHub')
+    await wrapper.get('[data-person-role]').setValue('Collaborator')
+    await wrapper.findAll('button').find(button => button.text() === 'Add').trigger('click')
+    await flushPromises()
+    expect(apiMocks.api.upsertShareGroup).toHaveBeenCalledWith('s1', { group: 'agenthub:ops', role: 'Collaborator' })
+    expect(apiMocks.api.createShareUser).not.toHaveBeenCalled()
+
+    // Typed text without a pick is a username, even when a group has that name.
+    await input.setValue('release')
+    await wrapper.findAll('button').find(button => button.text() === 'Add').trigger('click')
+    await flushPromises()
+    expect(apiMocks.api.createShareUser).toHaveBeenCalledWith('s1', { recipient: 'release', role: 'Collaborator' })
+    expect(apiMocks.api.upsertShareGroup).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists group shares with their source and lets the owner change or remove them', async () => {
+    const { wrapper } = await open({ users: [], links: [], mcpPolicy: null,
+      groups: [{ group: 'agenthub:ops', role: 'Viewer' }, { group: 'ops', role: 'Collaborator' }] })
+    expect(wrapper.get('[data-share-group="agenthub:ops"]').text()).toContain('ops · group · AgentHub')
+    expect(wrapper.get('[data-share-group="ops"]').text()).toContain('ops · group · identity provider')
+
+    await wrapper.get('[data-share-group-role="agenthub:ops"]').setValue('Collaborator')
+    await flushPromises()
+    expect(apiMocks.api.upsertShareGroup).toHaveBeenCalledWith('s1', { group: 'agenthub:ops', role: 'Collaborator' })
+    await wrapper.get('[data-share-group-role="ops"]').setValue('Remove')
+    await flushPromises()
+    expect(apiMocks.api.deleteShareGroup).toHaveBeenCalledWith('s1', 'ops')
   })
 })

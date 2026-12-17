@@ -6,7 +6,7 @@ import { isLicenseError } from '../lib/license.js'
 import { gitPatHosts, gitPatName, gitPatSelectionFor } from '../lib/agent.js'
 import LicenseGate from './LicenseGate.vue'
 import RecipientPicker from './RecipientPicker.vue'
-import { groupName, groupSource } from '../lib/groups.js'
+import { groupLabel, groupName, groupSource } from '../lib/groups.js'
 
 // Which git identity the session pushes with (issue #132). Shared work usually belongs under a
 // group or project token rather than the owner's personal one, and this is the moment the owner
@@ -57,8 +57,20 @@ const data = ref({ users: [], links: [], policy: { blockedServers: [], blockedTo
 const recipient = ref('')
 const recipientOptions = ref([])
 const recipientChoice = ref(null)
-const recipientSuggestions = computed(() => recipientOptions.value.map(person =>
-  ({ value: person.username, label: person.displayName || person.username, detail: `Username: ${person.username}` })))
+// The owner's own groups (#630) are the only groups a session can go to. They are a short list,
+// fetched once per open and filtered here as the owner types, so offering them costs no lookup
+// against the recipient-search rate limit. Each suggestion names its source: an AgentHub group and
+// an identity-provider group of the same name are different groups and different grants.
+const ownGroups = ref([])
+const matchingGroups = computed(() => {
+  const query = recipient.value.trim().toLowerCase()
+  return ownGroups.value.filter(group => !query || groupLabel(group).toLowerCase().includes(query))
+})
+const recipientSuggestions = computed(() => [
+  ...recipientOptions.value.map(person =>
+    ({ value: person.username, label: person.displayName || person.username, detail: `Username: ${person.username}`, kind: 'user', key: `user:${person.username}` })),
+  ...matchingGroups.value.map(group => ({ value: group, label: groupLabel(group), detail: 'Group', kind: 'group', key: `group:${group}` }))
+])
 const recipientBusy = ref(false)
 const recipientChecked = ref(false)
 let recipientGeneration = 0
@@ -93,6 +105,7 @@ const linkDrafts = ref({})
 // meantime): the gate appears above the form, which keeps the entries the owner can still see.
 const licenseLock = ref(null)
 const people = computed(() => data.value.users || data.value.directShares || [])
+const groupShares = computed(() => data.value.groups || [])
 let loadGeneration = 0
 const links = computed(() => data.value.links || [])
 const projectShares = computed(() => data.value.projectShares || [])
@@ -133,10 +146,25 @@ async function change(action) {
 async function addPerson() {
   const target = recipientChoice.value?.value || recipient.value.trim()
   if (!target) return
+  // Typed text is always a person; a group is shared only when it was picked from the list, so
+  // a username that happens to equal a group name never turns into a group grant.
+  const group = recipientChoice.value?.kind === 'group'
   await change(async () => {
-    await api.createShareUser(props.session.id, { recipient: target, role: personRole.value })
+    if (group) await api.upsertShareGroup(props.session.id, { group: target, role: personRole.value })
+    else await api.createShareUser(props.session.id, { recipient: target, role: personRole.value })
     recipient.value = ''; recipientChoice.value = null
   })
+}
+async function changeGroup(share, value) {
+  if (value === 'Remove') await change(() => api.deleteShareGroup(props.session.id, share.group))
+  else await change(() => api.upsertShareGroup(props.session.id, { group: share.group, role: value }))
+}
+async function loadGroups() {
+  const sessionId = props.session.id
+  try {
+    const groups = await api.listShareGroups(sessionId)
+    if (sessionId === props.session.id) ownGroups.value = Array.isArray(groups) ? groups : []
+  } catch { if (sessionId === props.session.id) ownGroups.value = [] }
 }
 async function changePerson(person, value) {
   if (value === 'Remove') { await removePerson(person); return }
@@ -156,7 +184,7 @@ async function saveLink(link) { const draft = linkDrafts.value[link.id]; await c
 async function removeLink(link) { await change(() => api.deleteShareLink(props.session.id, link.id)) }
 async function savePolicy() { await change(() => api.updateMcpPolicy(props.session.id, { blockedServers: list(blockedServers.value), blockedTools: list(blockedTools.value) })) }
 async function copyLink() { await navigator.clipboard?.writeText(oneTimeUrl.value) }
-onMounted(() => { load(); loadGit() })
+onMounted(() => { load(); loadGit(); loadGroups() })
 function reset() {
   data.value = { users: [], links: [], policy: { blockedServers: [], blockedTools: [] } }
   recipient.value = ''
@@ -177,8 +205,10 @@ function reset() {
   licenseLock.value = null
   linkDrafts.value = {}
   gitNote.value = ''
+  ownGroups.value = []
   load()
   loadGit()
+  loadGroups()
 }
 watch(() => props.session.id, reset)
 onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
@@ -194,16 +224,17 @@ onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
       transcripts and chat messages, not in a live terminal.</p>
 
     <section>
-      <p class="sub" id="recipient-help">Enter a name or username (at least two characters), or an exact email. Select the sign-in username to share. Suggestions may be disabled by your administrator.</p>
+      <p class="sub" id="recipient-help">Enter a name or username (at least two characters), or an exact email, or pick one of your groups. Select the sign-in username to share. Suggestions may be disabled by your administrator.</p>
       <div class="add-row">
         <RecipientPicker v-model:query="recipient" v-model:selected="recipientChoice" :options="recipientSuggestions"
-          input-label="Recipient username or email" list-label="Matching recipients" placeholder="Name, username, or exact email…"
-          describedby="recipient-help" @submit="addPerson" />
-        <select v-model="personRole" class="fit" aria-label="Role for this person" data-person-role><option>Viewer</option><option>Collaborator</option></select><button @click="addPerson">Add</button>
+          input-label="Recipient username, email or group" list-label="Matching recipients" placeholder="Name, username, exact email, or group…"
+          describedby="recipient-help" :open-on-focus="ownGroups.length > 0" @submit="addPerson" />
+        <select v-model="personRole" class="fit" aria-label="Role for this person or group" data-person-role><option>Viewer</option><option>Collaborator</option></select><button @click="addPerson">Add</button>
       </div>
       <p v-if="recipientBusy" class="sub" role="status">Checking recipient…</p>
-      <p v-if="recipientChoice" class="sub" role="status" data-recipient-chosen>Selected {{ recipientChoice.label }} (Username: {{ recipientChoice.value }}). Choose a role and press Add.</p>
-      <p v-else-if="recipientChecked && !recipientOptions.length" class="sub" role="status">No matching user. Try the exact sign-in username or email; the person must have signed in here before.</p>
+      <p v-if="recipientChoice?.kind === 'group'" class="sub" role="status" data-recipient-chosen>Selected group {{ recipientChoice.label }}. Everyone in it gets this role, and loses it on leaving the group. Choose a role and press Add.</p>
+      <p v-else-if="recipientChoice" class="sub" role="status" data-recipient-chosen>Selected {{ recipientChoice.label }} (Username: {{ recipientChoice.value }}). Choose a role and press Add.</p>
+      <p v-else-if="recipientChecked && !recipientOptions.length && !matchingGroups.length" class="sub" role="status">No matching user. Try the exact sign-in username or email; the person must have signed in here before.</p>
       <div v-if="projectShares.length" class="project-shares" data-share-project-shares>
         <p class="sub">Also open to everyone the session's project is shared with. A role here can add to theirs, never take it away; change it in the project's settings.</p>
         <div v-for="share in projectShares" :key="share.subjectType + ':' + share.subject" class="person inherited">
@@ -211,6 +242,11 @@ onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
           <span class="pname">{{ share.subjectType === 'group' ? groupName(share.subject) : share.subject }}<small v-if="share.subjectType === 'group'"> · group · {{ groupSource(share.subject) }}</small></span>
           <span class="via">{{ share.role }} · via project</span>
         </div>
+      </div>
+      <div v-for="share in groupShares" :key="'group:' + share.group" class="person" :data-share-group="share.group">
+        <span class="avatar">#</span>
+        <span class="pname">{{ groupName(share.group) }}<small> · group · {{ groupSource(share.group) }}</small></span>
+        <select class="fit" :value="share.role" :aria-label="`Role for group ${groupLabel(share.group)}`" :data-share-group-role="share.group" @change="changeGroup(share, $event.target.value)"><option>Viewer</option><option>Collaborator</option><option>Remove</option></select>
       </div>
       <div v-for="person in people" :key="person.recipient || person.owner" class="person">
         <span class="avatar">{{ initials(person.recipient || person.owner) }}</span>
@@ -291,7 +327,7 @@ section.bordered { border-top: 1px solid var(--border); margin-top: 14px; paddin
 .person { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 13px; }
 .avatar { width: 26px; height: 26px; border-radius: 50%; background: #3d3a33; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: #d6d1c8; font-weight: 700; flex-shrink: 0; }
 .pname { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.inherited .pname small, .via { color: var(--faint); font-weight: 400; font-size: 12px; }
+.pname small, .via { color: var(--faint); font-weight: 400; font-size: 12px; }
 .mono { font-family: var(--mono); font-size: 12px; font-weight: 400; }
 .link-intro { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .one-time { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 10px 0 0; }

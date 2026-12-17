@@ -75,7 +75,7 @@ describe('shared-session UI', () => {
     const wrapper = mount(ShareSessionDialog, { props: { session: { id: 's1', title: 'Owner session' } } })
     await flushPromises()
     await wrapper.get('[data-person-role]').setValue('Collaborator')
-    await wrapper.get('input[aria-label="Recipient username or email"]').setValue('bob')
+    await wrapper.get('input[aria-label="Recipient username, email or group"]').setValue('bob')
     await wrapper.findAll('button').find(b => b.text() === 'Add').trigger('click')
     await flushPromises()
     expect(apiMocks.api.createShareUser).toHaveBeenCalledWith('s1', { recipient: 'bob', role: 'Collaborator' })

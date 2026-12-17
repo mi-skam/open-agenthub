@@ -4,6 +4,7 @@ import { api } from '../api.js'
 import { needsYou, sessionStatus, statusStyle } from '../lib/status.js'
 import { formatCost, formatTokens, sessionBilling, totalTokens } from '../lib/usage.js'
 import { repoShortName, sessionRepoUrl } from '../lib/text.js'
+import { groupLabel } from '../lib/groups.js'
 
 const props = defineProps({ sessions: { type: Array, default: () => [] } })
 const emit = defineEmits(['select', 'sessions', 'usage', 'new', 'resume'])
@@ -93,7 +94,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
       <button v-for="s in shared" :key="s.id" class="row shared-row" :data-home-session="s.id" @click="$emit('select', s.id)">
         <span class="pill" :style="{ color: statusStyle(s).color, background: statusStyle(s).bg }">{{ sessionStatus(s) }}</span>
         <span class="row-title">{{ s.title }}</span>
-        <span class="shared-meta">{{ s.accessRole }} · shared by {{ s.sharedBy }}<template v-if="s.sharedViaProject"> · via project {{ s.sharedViaProject }}</template></span>
+        <span class="shared-meta">{{ s.accessRole }} · shared by {{ s.sharedBy }}<template v-if="s.sharedViaProject"> · via project {{ s.sharedViaProject }}</template><template v-else-if="s.sharedViaGroup"> · via group {{ groupLabel(s.sharedViaGroup) }}</template></span>
       </button>
     </div>
     <div class="card list">

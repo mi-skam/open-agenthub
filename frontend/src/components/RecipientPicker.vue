@@ -12,7 +12,8 @@ import { computed, ref, useId, watch } from 'vue'
 
 const props = defineProps({
   query: { type: String, default: '' },
-  // [{ value, label, detail? }] — value is what Add sends (username or group name).
+  // [{ value, label, detail?, key? }] — value is what Add sends (username or group name). key
+  // tells apart a person and a group that share a value, both offered in one list (#630).
   options: { type: Array, default: () => [] },
   selected: { type: Object, default: null },
   inputLabel: { type: String, required: true },
@@ -88,7 +89,7 @@ function onBlur() { open.value = false; active.value = -1 }
     <!-- mousedown is cancelled so the input keeps focus and its blur does not close the list
          before the click lands. -->
     <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options">
-      <li v-for="(option, index) in options" :id="optionId(index)" :key="option.value" role="option"
+      <li v-for="(option, index) in options" :id="optionId(index)" :key="option.key || option.value" role="option"
         :aria-selected="index === active ? 'true' : 'false'" :class="{ active: index === active }"
         data-recipient-option @mousedown.prevent @mousemove="active = index" @click="choose(option)">
         <span class="label">{{ option.label }}</span><span v-if="option.detail" class="detail">{{ option.detail }}</span>
