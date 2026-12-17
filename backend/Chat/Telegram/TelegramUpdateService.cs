@@ -30,6 +30,8 @@ public sealed class TelegramUpdateService : BackgroundService
     private readonly int _agentPort;
     private readonly string _frontendOrigin;
     private readonly ILogger<TelegramUpdateService> _log;
+    private readonly DecisionRequestService? _decisions;
+    private readonly IDecisionRequestStore? _decisionRequests;
 
     // Failed /link attempts per chat: a guessed code would bind the attacker's chat
     // to a victim's account, so brute-forcing gets cut off after a few tries.
@@ -39,8 +41,10 @@ public sealed class TelegramUpdateService : BackgroundService
     public TelegramUpdateService(TelegramOptions opts, TelegramClient tg, ChatBindingStore bindings,
         ChatLinkCodeStore codes, UserDirectory users, PermissionStore permissions,
         ISessionService sessions, TelegramConversationFactory conversations, ChatRepoService repos,
-        WorkingIndicator indicator, IAgentPodRequests pods, IConfiguration cfg, ILogger<TelegramUpdateService> log)
+        WorkingIndicator indicator, IAgentPodRequests pods, IConfiguration cfg, ILogger<TelegramUpdateService> log,
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null)
     {
+        _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods;
         _opts = opts; _tg = tg; _bindings = bindings; _codes = codes; _users = users;
         _permissions = permissions; _sessions = sessions; _conversations = conversations;
@@ -117,6 +121,11 @@ public sealed class TelegramUpdateService : BackgroundService
     /// <summary>Permission button press (perm:&lt;decision&gt;:&lt;id&gt;).</summary>
     private async Task HandleCallbackAsync(TelegramUpdate u, CancellationToken ct)
     {
+        if (DecisionAction.TryParse(u.CallbackData, out var option, out var decisionId) && option is { } index)
+        {
+            await _tg.AnswerCallbackAsync(u.CallbackId!, await AnswerDecisionAsync(u, decisionId, new DecisionAnswerBody(index, null), ct), ct);
+            return;
+        }
         if (!PermissionAction.TryParse(u.CallbackData, out var decision, out var reqId))
         {
             await _tg.AnswerCallbackAsync(u.CallbackId!, null, ct);
@@ -422,6 +431,15 @@ public sealed class TelegramUpdateService : BackgroundService
     /// <summary>Plain reply: routed to a session and typed into its terminal.</summary>
     private async Task HandlePlainAsync(TelegramUpdate u, string text, CancellationToken ct)
     {
+        // A reply to a decision prompt is the typed answer to that request, not input for the
+        // agent's terminal: the agent is waiting in its tool call, not at its prompt.
+        if (u.ReplyToMessageId is not null && _decisionRequests is not null
+            && await _decisionRequests.FindByPromptAsync(TelegramDecisionRelay.Platform, u.ChatId, u.ReplyToMessageId, ct) is { } asked)
+        {
+            await ReplyAsync(u, await AnswerDecisionAsync(u, asked.Id, new DecisionAnswerBody(null, text), ct), ct);
+            return;
+        }
+
         var binding = await ResolveBindingAsync(u, ct);
         if (binding is null)
         {
@@ -473,6 +491,34 @@ public sealed class TelegramUpdateService : BackgroundService
             await _bindings.SetStatusRefAsync("telegram", binding.SessionId, statusId, ct);
             var chatId = binding.ChatId;
             _indicator.Start(binding.SessionId, (t, c) => _tg.EditMessageTextAsync(chatId, statusId, t, null, c), frames);
+        }
+    }
+
+    /// <summary>
+    /// Answers a decision request as the account this chat is linked to. Whether that account may
+    /// decide for the session is <see cref="DecisionRequestService"/>'s call, the same as in the web
+    /// app; the closed prompt is edited by <see cref="TelegramDecisionRelay"/> wherever it was posted.
+    /// Returns the line to show the person.
+    /// </summary>
+    private async Task<string> AnswerDecisionAsync(TelegramUpdate u, string id, DecisionAnswerBody answer, CancellationToken ct)
+    {
+        if (_decisions is null) return "Decisions are not available on this instance.";
+        var linked = await _users.GetByTelegramChatAsync(u.ChatId, ct);
+        if (linked is null) return "This chat is not linked to an AgentHub account. Use /link.";
+        try
+        {
+            var closed = await _decisions.AnswerAsync(linked.Owner, id, answer, TelegramDecisionRelay.Platform, ct);
+            return $"✅ Sent: {closed.Answer}";
+        }
+        catch (DecisionRefusedException refused)
+        {
+            return refused.Code switch
+            {
+                "decision_closed" => "This request was already answered, withdrawn or expired.",
+                "decision_not_allowed" or "not_found" => "Your account cannot decide for this session.",
+                "option_required" => "Please choose one of the buttons.",
+                _ => $"The answer was not accepted ({refused.Code})."
+            };
         }
     }
 

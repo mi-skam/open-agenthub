@@ -33,6 +33,9 @@ public sealed class SignalNotifier : INotifier
     public async Task NotifyAsync(SessionRecord s, string eventType, string message, CancellationToken ct = default)
     {
         if (!_opts.CanRun) return;
+        // Signal has no buttons and no decision relay: a decision request is posted like a
+        // question, with the link to answer it in the web app.
+        if (eventType == AgentHub.Api.Services.DecisionRequestService.EventType) eventType = "question";
         try
         {
             var binding = await _bindings.GetAsync("signal", s.Id, ct);
