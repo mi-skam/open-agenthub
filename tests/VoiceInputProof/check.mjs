@@ -41,6 +41,7 @@ try {
     const url = '/api/dictation?language=de'
     assert.equal((await page.request.post(url, { data: 'test' })).status(), 401)
     assert.ok((await page.request.get('/api/login')).ok())
+    assert.equal((await page.request.post('/api/dictation?language=de1', { data: 'test' })).status(), 400)
     page.once('dialog', async dialog => {
       assert.match(dialog.message(), /may be external/)
       await dialog.accept()

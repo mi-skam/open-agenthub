@@ -60,7 +60,7 @@ public sealed class DictationController(IConfiguration config, IHttpClientFactor
             audio.Headers.ContentType = new MediaTypeHeaderValue(type!);
             form.Add(audio, "file", $"speech.{extension}");
             form.Add(new StringContent(target.Model), "model");
-            form.Add(new StringContent(language), "language");
+            form.Add(new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes(language)), "language");
             using var client = clients.CreateClient("dictation");
             if (!string.IsNullOrWhiteSpace(target.Key))
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", target.Key);

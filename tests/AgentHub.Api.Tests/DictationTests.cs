@@ -14,7 +14,7 @@ public class DictationTests
     [InlineData("https://user@example.com/audio")]
     public void MissingOrInvalidEndpointDisablesCapture(string? endpoint)
     {
-        var config = new ConfigurationManager { ["Dictation:Endpoint"] = endpoint, ["Dictation:Model"] = "local" };
+        using var config = new ConfigurationManager { ["Dictation:Endpoint"] = endpoint, ["Dictation:Model"] = "local" };
         Assert.Null(Dictation.From(config));
     }
 
@@ -25,7 +25,7 @@ public class DictationTests
     [InlineData("https://example.com/audio/transcriptions", "true", "hub")]
     public void BrowserRequiresExplicitOptInAndNoEndpoint(string endpoint, string enabled, string expected)
     {
-        var config = new ConfigurationManager
+        using var config = new ConfigurationManager
         {
             ["Dictation:Endpoint"] = endpoint, ["Dictation:Model"] = "local",
             ["Dictation:BrowserSpeechRecognition"] = enabled
@@ -36,7 +36,7 @@ public class DictationTests
     [Fact]
     public void RequiresAnExplicitModelAndAllowsPrivateServiceWithoutKey()
     {
-        var config = new ConfigurationManager { ["Dictation:Endpoint"] = "https://example.com/audio/transcriptions" };
+        using var config = new ConfigurationManager { ["Dictation:Endpoint"] = "https://example.com/audio/transcriptions" };
         Assert.Null(Dictation.From(config));
         config["Dictation:Model"] = "local";
         var target = Assert.IsType<Dictation>(Dictation.From(config));
