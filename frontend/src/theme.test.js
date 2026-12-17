@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'vue/compiler-sfc'
 import { contrast } from './lib/contrast.js'
 
 const SRC = fileURLToPath(new URL('.', import.meta.url))
@@ -85,17 +86,23 @@ describe('no colour literals outside theme.css', () => {
     .filter(f => /\.(vue|css|js)$/.test(f) && !f.endsWith('.test.js'))
     .filter(f => !['theme.css', join('lib', 'theme.js'), join('lib', 'contrast.js')].includes(f))
 
-  function styleOf(file, text) {
-    const css = file.endsWith('.css') ? text : [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
-    return css.replace(/\/\*[\s\S]*?\*\//g, '')
+  // Split with Vue's own SFC parser rather than by pattern: it finds every <style> and <script>
+  // block exactly as the build does, including attributes and odd spacing a regex would miss.
+  function partsOf(file, text) {
+    if (file.endsWith('.css')) return { css: text, code: '' }
+    if (!file.endsWith('.vue')) return { css: '', code: text }
+    const { descriptor } = parse(text, { filename: file })
+    return {
+      css: descriptor.styles.map(block => block.content).join('\n'),
+      code: [descriptor.script, descriptor.scriptSetup, descriptor.template].filter(Boolean).map(block => block.content).join('\n')
+    }
   }
 
   it.each(files)('%s', file => {
-    const text = readFileSync(join(SRC, file), 'utf8')
-    const found = [...styleOf(file, text).matchAll(COLOUR)].map(m => m[0])
+    const { css, code } = partsOf(file, readFileSync(join(SRC, file), 'utf8'))
+    const found = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(COLOUR)].map(m => m[0])
     // Colour strings in script code, e.g. a status style object: quoted hex or rgb().
-    const script = file.endsWith('.css') ? '' : text.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '')
-    found.push(...[...script.matchAll(/['"`]#[0-9a-fA-F]{3,8}['"`]|\brgba?\(/g)].map(m => m[0]))
+    found.push(...[...code.matchAll(/['"`]#[0-9a-fA-F]{3,8}['"`]|\brgba?\(/g)].map(m => m[0]))
     expect(found).toEqual([])
   })
 })
