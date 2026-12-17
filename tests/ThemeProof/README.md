@@ -30,6 +30,6 @@ node tests/ThemeProof/theme-proof.mjs
 
 Use `vite preview` (the built page), not the dev server: there the stylesheet is a `<link>` in
 `<head>`, as in production, so the first-paint check can read the background colour. `ONLY=home,workspace`
-limits the screens. A session pod without system libraries needs the rootless Chromium library
+limits the screens, `THEMES=dark` the themes (for a before/after run against an older build). A session pod without system libraries needs the rootless Chromium library
 setup first (`LD_LIBRARY_PATH`, `FONTCONFIG_FILE`). The output directory gets the screenshots and
 `results.json`; neither belongs in the repository.

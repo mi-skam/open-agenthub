@@ -13,6 +13,7 @@ const UI = process.env.UI_URL || 'http://127.0.0.1:5173'
 const OUT = process.env.OUT || 'theme-proof-out'
 const AXE = process.env.AXE_JS
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
+const THEMES = process.env.THEMES ? process.env.THEMES.split(',') : ['light', 'dark']
 mkdirSync(OUT, { recursive: true })
 
 const now = Date.now()
@@ -47,6 +48,14 @@ function api(path, method) {
   if (path === '/api/credentials') return {}
   if (path === '/api/credentials/accounts') return { Claude: [{ id: 'a1', label: 'Work', email: 'me@example.com', isDefault: true }] }
   if (path === '/api/sessions/shared') return []
+  if (path === '/api/admin/overview') return {
+    license: { valid: true, present: true, plan: 'Team', org: 'Example Org', seats: 10, expiresAt: iso(200 * 86400e3) },
+    lastCheckIn: iso(-3600e3), featuresStopAt: iso(30 * 86400e3),
+    users: [
+      { owner: 'u1', displayName: 'Ada Example', email: 'ada@example.com', licensed: true, updatedAt: iso(-86400e3) },
+      { owner: 'u2', displayName: 'Ben Example', email: 'ben@example.com', licensed: false, updatedAt: iso(-3 * 86400e3) }
+    ]
+  }
   if (/\/sessions\/[^/]+$/.test(path)) return sessions.find(s => path.endsWith('/' + s.id)) || sessions[0]
   if (path.endsWith('/conversation')) return { source: 'native', offset: 0, nextOffset: entries.length, length: entries.length, entries }
   if (path.endsWith('/permissions')) return path.includes('s-run')
@@ -113,13 +122,17 @@ const SCREENS = {
   } },
   terminal: { path: '/s/s-run', action: async page => { await page.getByRole('button', { name: 'Terminal', exact: true }).dispatchEvent('click') } },
   'new-session': { path: '/', action: async page => { await page.getByText(/give an agent a task/i).first().dispatchEvent('click') } },
-  'settings-interface': { path: '/settings/interface' },
-  'admin-users': { path: '/settings/users' }
+  // Interface has no URL of its own; it is reached from the settings menu.
+  'settings-interface': { path: '/settings/profile', action: async page => {
+    await page.locator('[data-settings-tab="interface"]').dispatchEvent('click')
+  } },
+  'admin-users': { path: '/settings/users' },
+  'admin-license': { path: '/settings/license' }
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
 const results = []
-for (const theme of ['light', 'dark']) {
+for (const theme of THEMES) {
   for (const width of [1440, 390]) {
     for (const [name, screen] of Object.entries(SCREENS)) {
       if (ONLY && !ONLY.includes(name)) continue
