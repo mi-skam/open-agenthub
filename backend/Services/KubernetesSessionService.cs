@@ -36,6 +36,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     private readonly Ee.Sharing.ISessionMcpPolicyReader? _mcpPolicies;
     private readonly Kubernetes _k8s;
     private readonly ISessionExpiryLock? _runtimeUpdateLock;
+    private readonly ISessionInterruptionStore? _interruptions;
     private readonly SessionDefaultsStore? _defaults;
     private readonly ISessionStore _store;
     private readonly IProjectStore _projects;
@@ -87,8 +88,10 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         Chat.IChatSessionCleanup? chatCleanup = null, ISessionExecutionStore? executions = null, ISessionWorkspaceStore? workspaceStore = null,
         IProviderSwitchStore? providerSwitches = null, IModelCatalogStore? switchCatalogs = null,
         AgentHub.Api.Permissions.PermissionStore? switchPermissions = null, IExecutionUsageSnapshots? executionUsage = null, ISessionMessageStore? switchMessages = null, SessionMessageDelivery? switchDelivery = null,
-        Ee.Sharing.ISessionMcpPolicyReader? mcpPolicies = null, SessionDefaultsStore? defaults = null)
+        Ee.Sharing.ISessionMcpPolicyReader? mcpPolicies = null, SessionDefaultsStore? defaults = null,
+        ISessionInterruptionStore? interruptions = null)
     {
+        _interruptions = interruptions;
         _defaults = defaults;
         _switchMessages = switchMessages; _switchDelivery = switchDelivery;
         _executionUsage = executionUsage;
@@ -1685,7 +1688,10 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         return await ResumeSessionCoreAsync(owner, id, ct);
     }
 
-    private async Task<SessionInfo> ResumeSessionCoreAsync(string owner, string id, CancellationToken ct)
+    /// <param name="recovery">The interruption recovery restarts the session, not its owner
+    /// (docs/session-interruption-recovery.md): its restart count stays, and the idle countdown is
+    /// not reset by a start nobody asked for.</param>
+    private async Task<SessionInfo> ResumeSessionCoreAsync(string owner, string id, CancellationToken ct, bool recovery = false)
     {
         var rec = await _store.GetAsync(owner, id, ct)
             ?? throw new KeyNotFoundException($"Session {id} not found.");
@@ -1712,8 +1718,15 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         // The dialog went with the pod; the new one reports a question it asks again.
         rec.QuestionOpen = false;
         await _store.SetQuestionDialogAsync(id, false, null, ct);
-        // Somebody wanted this session back: a resume restarts the idle countdown.
-        await _store.TouchActivityAsync(id, ct);
+        if (!recovery)
+        {
+            // Somebody wanted this session back: a resume restarts the idle countdown.
+            await _store.TouchActivityAsync(id, ct);
+            // The owner took over: a later loss is a new interruption with a fresh count, and a
+            // start that fails for reasons of its own (a clone error) shows as that, not as a
+            // restart the hub keeps retrying.
+            if (_interruptions is not null) await _interruptions.DeleteAsync(id, ct);
+        }
 
         var req = RequestFromRecord(rec);
         await SpawnAsync(owner, rec, req, resume: true, ct);
@@ -1809,6 +1822,8 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         rec.Status = SessionStatus.Paused;
         rec.QuestionPending = false;
         await _store.UpsertAsync(rec, ct);
+        // A pause during a recovery ends it: the owner asked for the session to be stopped.
+        if (_interruptions is not null) await _interruptions.DeleteAsync(id, ct);
         rec.QuestionOpen = false;
         await _store.SetQuestionDialogAsync(id, false, null, ct);
         _log.LogInformation("Paused session {Id} (pod removed, state uploaded to S3)", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id));
@@ -2476,13 +2491,17 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             .Where(s => s.Metadata.Labels?.ContainsKey(SessionLabel) == true)
             .ToDictionary(s => s.Metadata.Labels[SessionLabel]);
         var envVersions = envCopies.ToDictionary(c => c.Key, c => c.Value.Metadata.ResourceVersion);
+        var interruptions = _interruptions is null ? new Dictionary<string, SessionInterruption>()
+            : await _interruptions.GetManyAsync(records.Select(record => record.Id).ToArray(), ct);
         var result = new List<SessionInfo>();
         foreach (var r in records)
         {
             byId.TryGetValue(r.Id, out var pod);
             await ObserveFailureAsync(r, pod, ct);
-            result.Add(ToInfo(r, EffectivePhase(r, pod), pod?.Status?.PodIP, browserSummaries[r.Id],
-                withEphemeralMcp.Contains(r.Id)) with { EffectiveSecrets = SecretProvenance(r, storedSecrets,
+            var phase = EffectivePhase(r, pod);
+            result.Add(ToInfo(r, phase, pod?.Status?.PodIP, browserSummaries[r.Id],
+                withEphemeralMcp.Contains(r.Id)) with { Interruption = InterruptionInfo(interruptions.GetValueOrDefault(r.Id), phase),
+                EffectiveSecrets = SecretProvenance(r, storedSecrets,
                     r.ProjectId is not null && projectSecrets.TryGetValue(r.ProjectId, out var selection) ? selection ?? [] : [])
                     .Where(s => secretResolver.Effective(r).Contains(s.Id)).ToList(),
                 ResourcesPendingRestart = ResourcesPendingRestart(r, pod),
@@ -2505,8 +2524,11 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (rec is null) return null;
         var pod = await TryReadPodAsync($"session-{id}", ct);
         await ObserveFailureAsync(rec, pod, ct);
-        var info = await ToInfoAsync(rec, EffectivePhase(rec, pod), pod?.Status?.PodIP,
+        var phase = EffectivePhase(rec, pod);
+        var info = await ToInfoAsync(rec, phase, pod?.Status?.PodIP,
             await _browsers.GetSummaryAsync(id, ct), ct);
+        if (_interruptions is not null)
+            info = info with { Interruption = InterruptionInfo(await _interruptions.GetAsync(id, ct), phase) };
         var moveUnfinished = false;
         var secretsOutdated = false;
         var livePod = pod;
@@ -2532,6 +2554,20 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             SecretsWithdrawn = SecretsWithdrawn(livePod, template, envCopy is not null),
             SecretsPendingRestart = livePod is not null && SecretsPendingRestart(livePod, envCopy?.Metadata?.ResourceVersion) };
     }
+
+    /// <summary>
+    /// What the UI shows of an interruption: a restart in progress until the agent runs again (the
+    /// row stays a while longer, to catch a node that fails again at once), and the reason a
+    /// session was left paused.
+    /// </summary>
+    private static SessionInterruptionInfo? InterruptionInfo(SessionInterruption? row, string phase) => row switch
+    {
+        { State: SessionInterruption.Restarting } when phase != SessionStatus.Running => new SessionInterruptionInfo(
+            "restarting", row.Attempts, row.InterruptedAt, row.NextAttemptAt, row.Reason),
+        { State: SessionInterruption.GaveUp } when phase == SessionStatus.Paused => new SessionInterruptionInfo(
+            "gaveUp", row.Attempts, row.InterruptedAt, null, row.Reason),
+        _ => null
+    };
 
     public async Task ClearQuestionAsync(string owner, string id, CancellationToken ct = default)
     {
@@ -2903,15 +2939,26 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         }, ct);
 
     private static string EffectivePhase(SessionRecord record, V1Pod? pod)
-        => SessionStartupFailure.FromPod(pod, ParseRepos(record))?.Terminal == true
+        => LostByPlatform(record, pod) ? record.Status
+            : SessionStartupFailure.FromPod(pod, ParseRepos(record))?.Terminal == true
             ? SessionStatus.Failed : pod?.Status?.Phase ?? record.Status;
+
+    /// <summary>
+    /// A pod that ended while its agent still said Running: the platform took it, and the
+    /// interruption recovery restarts it (docs/session-interruption-recovery.md). Recording that as
+    /// "Failed: agent start: Error" — what every list did after a node restart — made the session
+    /// look broken and kept it from being restarted.
+    /// </summary>
+    private static bool LostByPlatform(SessionRecord record, V1Pod? pod)
+        => pod is not null && record.Status == SessionStatus.Running && record.Mode != SessionMode.Scheduled
+            && SessionInterruptionPolicy.Classify(pod, DateTime.UtcNow, TimeSpan.MaxValue) == PodCondition.Lost;
 
     private async Task ObserveFailureAsync(SessionRecord record, V1Pod? pod, CancellationToken ct)
     {
         var failure = SessionStartupFailure.FromPod(pod, ParseRepos(record));
         // Keep the last diagnostic when a finished pod is collected, but discard a transient
         // image/scheduling warning once the same pod becomes healthy.
-        if (pod is null) return;
+        if (pod is null || LostByPlatform(record, pod)) return;
         var reason = failure?.Message;
         if (reason == record.FailureReason) return;
         await _store.SetFailureReasonAsync(record.Id, reason, failure?.Terminal == true, ct);

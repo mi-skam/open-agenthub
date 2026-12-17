@@ -1,0 +1,130 @@
+using AgentHub.Api.Models;
+using AgentHub.Api.Persistence;
+using k8s.Models;
+
+namespace AgentHub.Api.Services;
+
+/// <summary>What a session's pod says about a session whose agent last reported that it was running.</summary>
+public enum PodCondition
+{
+    /// <summary>The pod is there and starting or running, or the platform is still removing it.</summary>
+    Healthy,
+    /// <summary>The platform took the pod away: gone, finished, failed or unknown without the agent reporting an end.</summary>
+    Lost,
+    /// <summary>The pod ended in a way that is the session's own doing, so a restart would end the same way.</summary>
+    AgentFailure
+}
+
+public enum RecoveryAction { None, Recovered, Wait, Restart, GiveUp, AgentFailure }
+
+public sealed record RecoveryDecision(RecoveryAction Action, string? Reason = null);
+
+public sealed class SessionInterruptionOptions
+{
+    public int MaxAttempts { get; init; } = 5;
+    public TimeSpan BaseDelay { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan MaxDelay { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>How long a restarted session has to keep running before its interruption counts as over.</summary>
+    public TimeSpan StableAfter { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>A session last heard from longer ago than this is not restarted automatically.</summary>
+    public TimeSpan Window { get; init; } = TimeSpan.FromHours(72);
+    /// <summary>How long a pod may stay in deletion before it counts as stuck on a node that is gone.</summary>
+    public TimeSpan StuckDeletion { get; init; } = TimeSpan.FromMinutes(3);
+
+    public static SessionInterruptionOptions From(IConfiguration configuration)
+    {
+        var section = configuration.GetSection("AgentHub:InterruptionRecovery");
+        var defaults = new SessionInterruptionOptions();
+        return new SessionInterruptionOptions
+        {
+            MaxAttempts = Math.Clamp(section.GetValue("MaxAttempts", defaults.MaxAttempts), 0, 50),
+            BaseDelay = TimeSpan.FromSeconds(Math.Clamp(section.GetValue("BaseDelaySeconds", 30), 1, 3600)),
+            MaxDelay = TimeSpan.FromSeconds(Math.Clamp(section.GetValue("MaxDelaySeconds", 600), 1, 86400)),
+            StableAfter = TimeSpan.FromSeconds(Math.Clamp(section.GetValue("StableAfterSeconds", 600), 1, 86400)),
+            Window = TimeSpan.FromHours(Math.Clamp(section.GetValue("WindowHours", 72), 1, 24 * 90)),
+        };
+    }
+}
+
+/// <summary>
+/// Pure decisions of the interruption recovery (docs/session-interruption-recovery.md), apart
+/// from the cluster and the database so each case can be tested on its own.
+/// </summary>
+public static class SessionInterruptionPolicy
+{
+    /// <summary>
+    /// The signal the classification rests on: the session agent posts its own end (Succeeded or
+    /// Failed, a signal exit included, #535) before its process exits, and a pause writes Paused
+    /// before the pod goes. A pod that is gone or finished while the record still says Running was
+    /// therefore not ended by the agent or its owner — the node, the kubelet or an eviction took it.
+    /// </summary>
+    public static PodCondition Classify(V1Pod? pod, DateTime now, TimeSpan stuckDeletion)
+    {
+        if (pod is null) return PodCondition.Lost;
+        var agent = pod.Status?.ContainerStatuses?.FirstOrDefault(c => c.Name == "agent");
+        // The OOM killer ends the session agent itself only when the session outgrew its memory
+        // limit; a new pod with the same limit runs into the same wall.
+        if (agent?.State?.Terminated?.Reason == "OOMKilled" || agent?.LastState?.Terminated?.Reason == "OOMKilled")
+            return PodCondition.AgentFailure;
+        if (pod.Metadata?.DeletionTimestamp is { } deleting)
+            // A pod on a node that is gone stays in deletion until somebody force-deletes it.
+            return now - DateTime.SpecifyKind(deleting, DateTimeKind.Utc) > stuckDeletion ? PodCondition.Lost : PodCondition.Healthy;
+        if (pod.Status?.Phase is "Failed" or "Succeeded" or "Unknown") return PodCondition.Lost;
+        // Session pods have no restarting sidecars; an agent container that terminated while the
+        // phase still says Running is a pod on its way to Failed.
+        if (agent?.State?.Terminated is not null) return PodCondition.Lost;
+        return PodCondition.Healthy;
+    }
+
+    public static TimeSpan Delay(int attempts, SessionInterruptionOptions options)
+    {
+        var factor = Math.Pow(2, Math.Clamp(attempts - 1, 0, 20));
+        var delay = TimeSpan.FromTicks((long)Math.Min(options.BaseDelay.Ticks * factor, options.MaxDelay.Ticks));
+        return delay;
+    }
+
+    /// <param name="record">The session, read under its lock.</param>
+    /// <param name="row">Its interruption, null when none is recorded.</param>
+    public static RecoveryDecision Decide(SessionRecord record, SessionInterruption? row, PodCondition pod,
+        DateTime now, SessionInterruptionOptions options)
+    {
+        if (record.Mode == SessionMode.Scheduled) return new(RecoveryAction.None);
+        // A provider replacement (#529) holds the session; its own worker finishes or rolls back.
+        if (record.ProviderSwitchPending) return new(RecoveryAction.None);
+        var restarting = row?.State == SessionInterruption.Restarting;
+        // Without a recorded interruption only an agent that said Running and never said it ended counts.
+        if (!restarting && record.Status != SessionStatus.Running) return new(RecoveryAction.None);
+        // The owner paused it meanwhile; the pause also forgets the interruption.
+        if (record.Status == SessionStatus.Paused) return new(RecoveryAction.None);
+
+        if (pod == PodCondition.AgentFailure) return new(RecoveryAction.AgentFailure,
+            "The session ran out of memory. Increase its memory limit, then resume it.");
+        if (pod == PodCondition.Healthy)
+        {
+            // Back for good once the agent has said Running again and kept running for a while; a
+            // node that keeps failing would otherwise reset the counter on every short-lived start.
+            return restarting && record.Status == SessionStatus.Running && row!.LastAttemptAt is { } last
+                && now - last >= options.StableAfter
+                ? new(RecoveryAction.Recovered) : new(RecoveryAction.None);
+        }
+
+        if (!restarting)
+        {
+            // The pod rewrites the row at least every 30 seconds while it lives (scrollback), so
+            // this is when the session was last heard from. A Running record whose pod vanished
+            // long ago — removed by hand, a cluster that was rebuilt — is not brought back
+            // unasked days later; it is left paused for its owner to decide.
+            if (now - DateTime.SpecifyKind(record.UpdatedAt, DateTimeKind.Utc) > options.Window)
+                return new(RecoveryAction.GiveUp,
+                    $"The session stopped because the platform lost its pod more than {options.Window.TotalHours:0} h ago, which is too long ago to restart it automatically.");
+            return options.MaxAttempts == 0
+                ? new(RecoveryAction.GiveUp, "The session stopped because the platform lost its pod. Automatic restarts are switched off.")
+                : new(RecoveryAction.Restart);
+        }
+        if (row!.Attempts >= options.MaxAttempts)
+            return new(RecoveryAction.GiveUp,
+                $"The session stopped because the platform lost its pod, and {row.Attempts} automatic restart{(row.Attempts == 1 ? "" : "s")} did not bring it back." +
+                (string.IsNullOrWhiteSpace(row.Reason) ? "" : $" Last error: {row.Reason}"));
+        return row.NextAttemptAt is { } next && next > now ? new(RecoveryAction.Wait) : new(RecoveryAction.Restart);
+    }
+}

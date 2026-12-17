@@ -28,6 +28,7 @@ public sealed class InternalController : ControllerBase
     private readonly IProviderSwitchStore? _providerSwitches;
     private readonly ISessionExecutionStore? _executions;
     private readonly ISessionStore _store;
+    private readonly ISessionInterruptionStore? _interruptions;
     private readonly IEnumerable<INotifier> _notifiers;
     private readonly ISessionService _svc;
     private readonly PermissionStore _permissions;
@@ -59,8 +60,10 @@ public sealed class InternalController : ControllerBase
         ISessionMessageDelivery? delivery = null, IAccountFailover? accountFailover = null,
         IClaudeLoginSync? loginSync = null, ISecretRequestStore? secretRequests = null,
         ISessionContextClear? contextClear = null, ISessionAccessService? access = null, ISessionSharingService? sharing = null,
-        ISessionModelCatalogs? modelCatalogs = null, ISessionExecutionStore? executions = null, IProviderSwitchStore? providerSwitches = null)
+        ISessionModelCatalogs? modelCatalogs = null, ISessionExecutionStore? executions = null, IProviderSwitchStore? providerSwitches = null,
+        ISessionInterruptionStore? interruptions = null)
     {
+        _interruptions = interruptions;
         _providerSwitches = providerSwitches;
         _executions = executions;
         _modelCatalogs = modelCatalogs;
@@ -147,6 +150,9 @@ public sealed class InternalController : ControllerBase
         await _store.UpdateStatusAsync(id, body.Status, ct);
         if (body.Status is "Succeeded" or "Failed")
         {
+            // The agent ended on its own, which is the one end the interruption recovery must
+            // never undo (docs/session-interruption-recovery.md).
+            if (_interruptions is not null) await _interruptions.DeleteAsync(id, ct);
             await _store.SetQuestionPendingAsync(id, false, ct);
             await _store.SetQuestionDialogAsync(id, false, null, ct);
             if (_browsers is not null) await _browsers.StopAsync(id, ct);
