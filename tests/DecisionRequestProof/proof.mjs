@@ -101,7 +101,9 @@ check(!(await api('mallory', 'GET', '/api/decisions')).json?.some(d => d.id === 
 const wait = answerAfter - (Date.now() - started);
 if (wait > 0) await sleep(wait);
 // ANSWER_BY=browser: someone else answers (browser.mjs, in Chromium); this side only waits for it.
+// ANSWER_BY=browser also covers the chat relays (relay.mjs): the answer comes from elsewhere.
 const answerer = process.env.ANSWER_BY === 'browser' ? (process.env.ANSWERER || 'alice') : 'carol';
+const via = process.env.ANSWER_VIA || 'web';
 let answered;
 if (process.env.ANSWER_BY === 'browser') {
   for (let i = 0; i < 300; i++) {
@@ -120,14 +122,14 @@ const code = await Promise.race([exited, sleep(Number(process.env.EXIT_WAIT_MS |
 if (code === 'timeout') child.kill();
 const modelLog = fs.existsSync(path.join(out, 'model.log')) ? fs.readFileSync(path.join(out, 'model.log'), 'utf8') : '';
 const resultLine = (modelLog.split('\n').filter(l => l.includes(agent === 'claude' ? 'claude tool_result' : 'codex function_call_output')).at(-1) ?? '').replaceAll('\\', '');
-check(/"status":"answered"/.test(resultLine) && /Wait until Monday/.test(resultLine) && resultLine.includes(`"answeredBy":"${answerer}"`),
+check(/"status":"answered"/.test(resultLine) && /Wait until Monday/.test(resultLine) && resultLine.includes(`"answeredBy":"${answerer}"`) && resultLine.includes(`"answeredVia":"${via}"`),
   `the ${agent} CLI's tool result carries the person's answer`, resultLine.slice(0, 300));
 check(output.includes('DECIDED'), `the ${agent} CLI finished its turn with the answer`, `exit ${code}`);
 
 // 5. Audit and flag.
 const history = (await api('victor', 'GET', `/api/sessions/${sessionId}/decisions`)).json ?? [];
 const audited = history.find(d => d.id === item.id);
-check(audited && audited.answeredBy === answerer && audited.answeredVia === 'web' && audited.answer === 'Wait until Monday' && audited.resolvedAt,
+check(audited && audited.answeredBy === answerer && audited.answeredVia === via && audited.answer === 'Wait until Monday' && audited.resolvedAt,
   'the history keeps who answered what, where and when', audited && `${audited.answeredBy} via ${audited.answeredVia} at ${audited.resolvedAt}`);
 check((await api('alice', 'GET', `/__session/${sessionId}`)).json?.questionPending === false, 'the waiting flag is cleared');
 finish();
