@@ -31,7 +31,8 @@ public sealed class SlackDecisionRelay(SlackOptions opts, IEnterpriseLicense lic
         {
             // The same target as a tool approval: the session's thread, else the owner's DM.
             var thread = await threads.GetBySessionAsync(session.Id, ct);
-            var channel = thread?.Channel ?? await resolver.ResolveAsync(session.Owner, ct);
+            var channel = await resolver.ForThreadAsync(session.Owner, thread, ct);
+            if (thread?.Owner != session.Owner || thread.Channel != channel) thread = null;
             if (channel is null) return;
             var ts = await slack.PostBlocksAsync(channel, $"Decision needed: {request.Question}", Blocks(session.Title, request),
                 thread?.ThreadTs, ct);
@@ -46,6 +47,7 @@ public sealed class SlackDecisionRelay(SlackOptions opts, IEnterpriseLicense lic
         if (!opts.CanPost) return;
         foreach (var prompt in request.Prompts.Where(p => p.Platform == Platform))
         {
+            if (await resolver.ForThreadAsync(request.Owner, await threads.GetBySessionAsync(request.SessionId, ct), ct) != prompt.Channel) continue;
             try { await slack.UpdateMessageAsync(prompt.Channel, prompt.MessageRef, ClosedText(request), null, ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             { log.LogWarning(e, "Could not close the Slack decision prompt of {Id}", request.Id); }

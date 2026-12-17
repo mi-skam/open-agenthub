@@ -38,7 +38,8 @@ public sealed class SlackPermissionNotifier : IPermissionNotifier, IPermissionPr
         // under the conversation it belongs to. Fall back to the owner's DM (top-level)
         // if the session doesn't have a thread yet.
         var thread = await _threads.GetBySessionAsync(req.SessionId, ct);
-        var channel = thread?.Channel ?? await _resolver.ResolveAsync(req.Owner, ct);
+        var channel = await _resolver.ForThreadAsync(req.Owner, thread, ct);
+        if (thread?.Owner != req.Owner || thread.Channel != channel) thread = null;
         var threadTs = thread?.ThreadTs;
         if (channel is null) return false;
 
@@ -72,14 +73,16 @@ public sealed class SlackPermissionNotifier : IPermissionNotifier, IPermissionPr
     /// <summary>The hook stopped polling: drop the buttons so the prompt doesn't look alive.</summary>
     public async Task MarkExpiredAsync(PermissionRequest req, CancellationToken ct = default)
     {
-        if (req.Channel is null || req.MessageTs is null) return;
+        if (req.Channel is null || req.MessageTs is null ||
+            await _resolver.ForThreadAsync(req.Owner, await _threads.GetBySessionAsync(req.SessionId, ct), ct) != req.Channel) return;
         await _slack.UpdateMessageAsync(req.Channel, req.MessageTs, ExpiredMessage(req.Tool), null, ct);
     }
 
     /// <summary>The request was decided elsewhere (web app): reflect it and drop the buttons.</summary>
     public async Task MarkDecidedAsync(PermissionRequest req, string decision, CancellationToken ct = default)
     {
-        if (req.Channel is null || req.MessageTs is null) return;
+        if (req.Channel is null || req.MessageTs is null ||
+            await _resolver.ForThreadAsync(req.Owner, await _threads.GetBySessionAsync(req.SessionId, ct), ct) != req.Channel) return;
         await _slack.UpdateMessageAsync(req.Channel, req.MessageTs, DecidedMessage(req.Tool, decision), null, ct);
     }
 

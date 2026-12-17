@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace AgentHub.Api.Ee.Slack;
 
-public sealed record SlackThread(string SessionId, string Owner, string Channel, string ThreadTs, string? StatusTs = null);
+public sealed record SlackThread(string SessionId, string Owner, string Channel, string ThreadTs, string? StatusTs = null, string? CommandOverride = null);
 
 /// <summary>
 /// Maps a session to its Slack thread. The table still has a <c>posted_len</c> column from a
@@ -39,6 +39,9 @@ public sealed class SlackThreadStore
             );
             CREATE INDEX IF NOT EXISTS idx_slack_threads_ts ON slack_threads(thread_ts);
             ALTER TABLE slack_threads ADD COLUMN IF NOT EXISTS status_ts TEXT;
+            -- !new chooses its own conversation until the owner changes the override.
+            -- NULL denotes an ordinary thread and an empty string denotes automatic routing.
+            ALTER TABLE slack_threads ADD COLUMN IF NOT EXISTS command_override TEXT;
 
             CREATE OR REPLACE FUNCTION archive_deleted_slack_thread() RETURNS TRIGGER
             LANGUAGE plpgsql SET search_path FROM CURRENT AS $archive$
@@ -107,18 +110,19 @@ public sealed class SlackThreadStore
     public async Task UpsertAsync(SlackThread t, CancellationToken ct = default)
     {
         const string sql = """
-            INSERT INTO slack_threads (session_id, owner, channel, thread_ts, status_ts)
-            VALUES (@id, @owner, @channel, @ts, @status)
+            INSERT INTO slack_threads (session_id, owner, channel, thread_ts, status_ts, command_override)
+            VALUES (@id, @owner, @channel, @ts, @status, @choice)
             ON CONFLICT (session_id) DO UPDATE SET
                 owner = EXCLUDED.owner, channel = EXCLUDED.channel,
                 thread_ts = EXCLUDED.thread_ts,
-                status_ts = EXCLUDED.status_ts;
+                status_ts = EXCLUDED.status_ts, command_override = EXCLUDED.command_override;
             """;
         await using var cmd = _db.CreateCommand(sql);
         cmd.Parameters.AddWithValue("id", t.SessionId);
         cmd.Parameters.AddWithValue("owner", t.Owner);
         cmd.Parameters.AddWithValue("channel", t.Channel);
         cmd.Parameters.AddWithValue("ts", t.ThreadTs);
+        cmd.Parameters.AddWithValue("choice", (object?)t.CommandOverride ?? DBNull.Value);
         cmd.Parameters.AddWithValue("status", (object?)t.StatusTs ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
@@ -134,12 +138,12 @@ public sealed class SlackThreadStore
 
     private async Task<SlackThread?> QueryOne(string where, string p, string v, CancellationToken ct)
     {
-        await using var cmd = _db.CreateCommand($"SELECT session_id, owner, channel, thread_ts, status_ts FROM slack_threads {where}");
+        await using var cmd = _db.CreateCommand($"SELECT session_id, owner, channel, thread_ts, status_ts, command_override FROM slack_threads {where}");
         cmd.Parameters.AddWithValue(p, v);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct)
             ? new SlackThread(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-                await r.IsDBNullAsync(4, ct) ? null : r.GetString(4))
+                await r.IsDBNullAsync(4, ct) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5))
             : null;
     }
 }

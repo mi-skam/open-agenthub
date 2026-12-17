@@ -29,7 +29,7 @@ public sealed class TelegramDecisionRelay(TelegramOptions opts, TelegramClient t
             var user = await users.GetAsync(session.Owner, ct);
             if (user is not { TelegramEnabled: true, TelegramChatId: not null }) return;
             var binding = await bindings.GetAsync(Platform, session.Id, ct);
-            var (chatId, threadId) = binding is not null && binding.ChatId == user.TelegramChatId
+            var (chatId, threadId) = binding?.Owner == session.Owner && binding.ChatId == user.TelegramChatId
                 ? (binding.ChatId, binding.ThreadId)
                 : (user.TelegramChatId, null);
 
@@ -48,6 +48,7 @@ public sealed class TelegramDecisionRelay(TelegramOptions opts, TelegramClient t
         {
             try
             {
+                if (!await users.IsTelegramTargetAsync(request.Owner, prompt.Channel, ct)) continue;
                 // markup null removes the inline keyboard: a closed request must not look answerable.
                 await tg.EditMessageTextAsync(prompt.Channel, prompt.MessageRef,
                     $"{ChatFormatting.Header(request.SessionId, title)}\n❓ {request.Question}\n{DecisionRelayText.Closed(request)}", null, ct);

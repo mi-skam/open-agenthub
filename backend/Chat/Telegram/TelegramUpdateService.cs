@@ -149,7 +149,7 @@ public sealed class TelegramUpdateService : BackgroundService
         }
 
         // Update the prompt message to reflect the decision and drop the buttons.
-        if (u.ChatId.Length > 0 && u.MessageId is not null)
+        if (u.MessageId is not null && await _users.IsTelegramTargetAsync(resolved.Owner, u.ChatId, ct))
         {
             var origin = ChatFormatting.Header(resolved.SessionId,
                 (await _sessions.GetSessionAsync(resolved.Owner, resolved.SessionId, ct))?.Title);
@@ -479,6 +479,7 @@ public sealed class TelegramUpdateService : BackgroundService
         await _sessions.TouchActivityAsync(binding.Owner, binding.SessionId, ct);
         _log.LogInformation("Delivered Telegram reply to session {Id}", binding.SessionId);
 
+        if (!await _users.IsTelegramTargetAsync(binding.Owner, binding.ChatId, ct)) return;
         // A previous status message may still be up (second reply while working) — remove it first.
         if (binding.StatusRef is { } oldRef) await _tg.DeleteMessageAsync(binding.ChatId, oldRef, ct);
 
@@ -490,7 +491,8 @@ public sealed class TelegramUpdateService : BackgroundService
         {
             await _bindings.SetStatusRefAsync("telegram", binding.SessionId, statusId, ct);
             var chatId = binding.ChatId;
-            _indicator.Start(binding.SessionId, (t, c) => _tg.EditMessageTextAsync(chatId, statusId, t, null, c), frames);
+            _indicator.Start(binding.SessionId, async (t, c) => await _users.IsTelegramTargetAsync(binding.Owner, chatId, c)
+                && await _tg.EditMessageTextAsync(chatId, statusId, t, null, c), frames);
         }
     }
 
