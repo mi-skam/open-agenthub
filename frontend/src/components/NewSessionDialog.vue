@@ -88,6 +88,13 @@ const modeHint = computed(() => MODES.find(m => m.key === form.value.mode)?.hint
 const isInteractiveWorkspace = computed(() => form.value.mode === 'Interactive' && form.value.uiMode === 'workspace')
 const uiHint = computed(() => UI_OPTIONS.find(u => u.key === form.value.uiMode)?.hint)
 
+const loadingDefaults = ref(true)
+onMounted(async () => {
+  try { form.value.autoApprove = (await api.sessionDefaults()).autoApprove === true }
+  catch { /* If the default is unavailable, show and submit an explicit opt-out. */ }
+  finally { loadingDefaults.value = false }
+})
+
 onMounted(async () => {
   try { credentialStatus.value = await api.getCredentialStatus() } catch { /* readiness stays advisory */ }
   try { providerAccounts.value = (await api.listProviderAccounts()) || {} } catch { /* one login needs no choice */ }
@@ -243,6 +250,17 @@ async function submit() {
         <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
       </div>
 
+      <div class="card sect">
+        <label class="check">
+          <input type="checkbox" v-model="form.autoApprove" :disabled="loadingDefaults" data-new-auto-approve />
+          <span><b>Auto approve</b> — run tools without asking. Recommended only for non-root containers.</span>
+        </label>
+        <p v-if="form.autoApprove && form.runAsRoot" class="warn">
+          Auto approve with <b>Run as root</b> lets the agent run any command as root in this
+          container, unattended. Only do this for a container you would hand over anyway.
+        </p>
+      </div>
+
       <AutoDeleteCard v-model="autoDelete" :scheduled="needsSchedule" />
 
       <div class="card adv">
@@ -297,14 +315,6 @@ async function submit() {
             <input type="checkbox" v-model="form.runAsRoot" />
             <span><b>Run as root</b> — only if the task needs system packages (apt, npm&nbsp;-g, …)</span>
           </label>
-          <label class="check">
-            <input type="checkbox" v-model="form.autoApprove" />
-            <span><b>Auto approve</b> — run tools without asking. Recommended only for non-root containers.</span>
-          </label>
-          <p v-if="form.autoApprove && form.runAsRoot" class="warn">
-            Auto approve with <b>Run as root</b> lets the agent run any command as root in this
-            container, unattended. Only do this for a container you would hand over anyway.
-          </p>
         </div>
       </div>
 
@@ -312,7 +322,7 @@ async function submit() {
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
       <div class="row">
-        <button class="primary" data-submit :disabled="busy || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
+        <button class="primary" data-submit :disabled="loadingDefaults || busy || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span class="dim note-inline">The selected agent and terminal tools are set up automatically.</span>
       </div>

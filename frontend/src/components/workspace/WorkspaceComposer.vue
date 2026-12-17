@@ -372,7 +372,12 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-hint, .composer-error { margin: 8px 0 0; text-align: center; color: var(--muted-3); font-size: 10px; line-height: 1.5; }
 .composer-error { color: var(--danger); }
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
-/* A narrow composer keeps every control on its one row by dropping their words, not the controls. */
+/* Let send actions wrap before the account and model collapse to empty arrows. */
+@container (max-width: 700px) {
+  .composer-controls:has([data-session-account]) { flex-wrap: wrap; }
+  .composer-controls:has([data-session-account]) :deep(.model-switch) { max-width: 32%; }
+  .composer-controls:has([data-session-account]) > .agent-label { flex: 1 1 0; }
+}
 @container (max-width: 520px) {
   .composer-controls :deep(.model-switch .chip .label) { display: none; }
   /* Hidden from sight only: the words stay the toggle's accessible name. */

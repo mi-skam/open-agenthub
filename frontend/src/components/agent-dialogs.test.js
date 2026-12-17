@@ -8,6 +8,7 @@ import CredentialsDialog from './CredentialsDialog.vue'
 
 const mocks = vi.hoisted(() => ({
   api: {
+    sessionDefaults: vi.fn().mockResolvedValue({ autoApprove: true }),
     createSession: vi.fn(), updateSession: vi.fn(), duplicateSession: vi.fn(),
     getCredentialStatus: vi.fn(), storeCredentials: vi.fn(),
     deleteSubscriptionCredential: vi.fn(),
@@ -436,8 +437,20 @@ describe('agent-aware session dialogs', () => {
     }))
   })
 
+  it.each([true, false])('uses the instance default %s and submits a per-session override', async autoApprove => {
+    mocks.api.sessionDefaults.mockResolvedValueOnce({ autoApprove })
+    const wrapper = mount(NewSessionDialog, mountOptions)
+    await flushPromises()
+    const checkbox = wrapper.get('[data-new-auto-approve]')
+    expect(checkbox.element.checked).toBe(autoApprove)
+    await checkbox.setValue(!autoApprove)
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession.mock.calls[0][0].autoApprove).toBe(!autoApprove)
+  })
+
   it('sends no system prompt when the field is left blank on create', async () => {
     const wrapper = mount(NewSessionDialog, { props: { projects: [] }, ...mountOptions })
+    await flushPromises()
     await wrapper.get('[data-submit]').trigger('click')
     expect(mocks.api.createSession.mock.calls[0][0].systemPrompt).toBeNull()
   })

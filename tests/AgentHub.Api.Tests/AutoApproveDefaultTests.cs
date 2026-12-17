@@ -1,31 +1,25 @@
-using AgentHub.Api.Models;
+using AgentHub.Api.Persistence;
 using Xunit;
 
 namespace AgentHub.Api.Tests;
 
 public class AutoApproveDefaultTests
 {
-    // Nobody is watching an unattended session, so a permission prompt there has no one to
-    // answer it: the agent stalls on its first tool call and finishes having done nothing,
-    // while reporting success. Observed in production — an autonomous triage session ended
-    // with "This session can't prompt for approval, so I never saw a single alert."
-    [Theory]
-    [InlineData(SessionMode.Autonomous, true)]
-    [InlineData(SessionMode.Scheduled, true)]
-    // Interactive sessions have a human present, so each request is still worth asking about.
-    [InlineData(SessionMode.Interactive, false)]
-    public void Unattended_modes_approve_automatically_by_default(SessionMode mode, bool expected)
-        => Assert.Equal(expected, CreateSessionRequest.AutoApproveFor(null, mode));
-
-    [Theory]
-    [InlineData(SessionMode.Autonomous)]
-    [InlineData(SessionMode.Scheduled)]
-    [InlineData(SessionMode.Interactive)]
-    public void An_explicit_choice_always_wins_over_the_mode_default(SessionMode mode)
+    [PostgreSqlFact]
+    public async Task Admin_override_survives_new_store_and_can_return_to_chart_default()
     {
-        Assert.True(CreateSessionRequest.AutoApproveFor(true, mode));
-        // Explicitly gating an autonomous session must stay possible — the default is a
-        // convenience, not a policy the caller cannot override.
-        Assert.False(CreateSessionRequest.AutoApproveFor(false, mode));
+        await using var db = await PostgresSharingDatabase.CreateAsync();
+        var config = db.Configuration;
+        var defaults = new SessionDefaultsStore(config);
+        Assert.Equal(new SessionDefaults(true, true, false), await defaults.ReadAsync(default));
+
+        await defaults.SetAsync(false, default);
+        Assert.Equal(new SessionDefaults(false, true, true), await new SessionDefaultsStore(config).ReadAsync(default));
+        config["AgentHub:DefaultAutoApprove"] = "false";
+        var changed = new SessionDefaultsStore(config);
+        await changed.SetAsync(true, default);
+        Assert.Equal(new SessionDefaults(true, false, true), await changed.ReadAsync(default));
+        await changed.SetAsync(null, default);
+        Assert.Equal(new SessionDefaults(false, false, false), await changed.ReadAsync(default));
     }
 }
