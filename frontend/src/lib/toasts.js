@@ -1,15 +1,19 @@
 // One place for short-lived messages (#603). Errors used to be written into whatever paragraph
-// was nearest — the sidebar printed the raw "502 <html>…" body of a failed session-list poll and
-// kept it there after the next poll had succeeded. A toast is readable, can be closed, and goes
-// on its own; one that needs the person to do something is `sticky` and stays until closed.
+// was nearest: the sidebar printed a failed session-list poll as raw "status body" (a bare "502"
+// during a backend restart, a whole HTML page behind some proxies) and kept it there after the
+// next poll had succeeded; on a phone that sidebar is the top of the screen. A toast is
+// readable, can be closed, and goes on its own; one that needs the person to do something is
+// `sticky` and stays until closed.
 import { reactive } from 'vue'
 
 export const TOAST_TIMEOUT_MS = 6000
 
 export const toasts = reactive([])
 const timers = new Map()
-// Keys the person closed: a poll that keeps failing must not reopen what they just dismissed.
-// Forgotten once the caller reports the condition is over (clearToast).
+// Keys whose toast was closed, by the person or by its timeout: a poll that keeps failing must
+// not reopen it every few seconds for as long as an outage lasts (seen in Chromium: shown, gone
+// after six seconds, back with the next failed poll). Forgotten once the caller reports the
+// condition is over (clearToast).
 const dismissedKeys = new Set()
 let nextId = 1
 
@@ -36,7 +40,7 @@ export function notify({ text, kind = 'error', key, sticky = false, timeout = TO
 
 function schedule(id, timeout) {
   clearTimeout(timers.get(id))
-  timers.set(id, setTimeout(() => remove(id), timeout))
+  timers.set(id, setTimeout(() => dismissToast(id), timeout))
 }
 
 function remove(id) {
@@ -46,7 +50,7 @@ function remove(id) {
   if (index >= 0) toasts.splice(index, 1)
 }
 
-// The person closed it.
+// Closed by the person or by its timeout.
 export function dismissToast(id) {
   const toast = toasts.find(item => item.id === id)
   if (toast?.key) dismissedKeys.add(toast.key)

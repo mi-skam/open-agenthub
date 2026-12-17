@@ -40,6 +40,17 @@ describe('toasts (#603)', () => {
   })
 
   // A poll that fails every five seconds must neither stack toasts nor reopen one the person closed.
+  it('does not reopen a keyed toast after its timeout while the condition lasts', async () => {
+    notify({ key: 'poll', text: 'down' })
+    await vi.advanceTimersByTimeAsync(TOAST_TIMEOUT_MS)
+    expect(toasts).toHaveLength(0)
+    notify({ key: 'poll', text: 'still down' })
+    expect(toasts).toHaveLength(0)
+    clearToast('poll')
+    notify({ key: 'poll', text: 'down again' })
+    expect(toasts.map(t => t.text)).toEqual(['down again'])
+  })
+
   it('keeps one toast per key and respects a dismissal until the condition clears', async () => {
     notify({ key: 'poll', text: 'down' })
     notify({ key: 'poll', text: 'still down' })
