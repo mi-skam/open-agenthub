@@ -3,7 +3,8 @@ import { chromium } from '../../browser-runtime/node_modules/playwright-core/ind
 
 const origin = 'https://127.0.0.1:8443'
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: [
-  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'
+  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  ...(process.env.WAV ? [`--use-file-for-fake-audio-capture=${process.env.WAV}%noloop`] : [])
 ] })
 try {
   console.log(browser.version())
@@ -39,7 +40,7 @@ try {
       // Observe the browser events without supplying a recognition result.
       const start = API.prototype.start
       API.prototype.start = function (...args) {
-        for (const type of ['start', 'audiostart', 'error', 'result', 'end']) {
+        for (const type of ['start', 'audiostart', 'speechstart', 'error', 'result', 'end']) {
           this.addEventListener(type, event => window.events.push(event.error || type))
         }
         return start.apply(this, args)
@@ -53,10 +54,20 @@ try {
     assert.deepEqual(await page.evaluate(() => window.events), [])
     await mic.click()
     assert.equal(notices, 2)
-    await page.waitForFunction(() => window.events.includes('end'), null, { timeout: 65000 })
+    if (!process.env.BASELINE) {
+      await page.waitForFunction(() => window.events.includes('audiostart') || window.events.includes('network'), null, { timeout: 35000 })
+      await page.waitForTimeout(process.env.WAV ? 10000 : 2000)
+      if (await mic.getAttribute('title') === 'Stop dictation and transcribe') await mic.click()
+    }
+    await page.getByRole('button', { name: 'Dictate message' }).waitFor({ timeout: 65000 })
     console.log(await page.evaluate(() => window.events), await mic.locator('..').innerText())
     assert.equal(uploads, 0)
-    assert.equal(await field.inputValue(), 'draft')
+    const events = await page.evaluate(() => window.events)
+    if (events.includes('result')) assert.match(await field.inputValue(), /^draft .+/)
+    else assert.equal(await field.inputValue(), 'draft')
+    if (!process.env.BASELINE && events.includes('network')) {
+      assert.match(await mic.locator('..').innerText(), /could not reach its speech service/)
+    }
     await page.close()
   }
 } finally {

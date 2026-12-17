@@ -1,4 +1,5 @@
 <script setup>
+import ComposerIconButton from './ComposerIconButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../../api.js'
 
@@ -11,12 +12,27 @@ const notice = browser
 const emit = defineEmits(['busy', 'transcript'])
 const mime = navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' &&
   ['audio/webm', 'audio/mp4', 'audio/ogg'].find(type => MediaRecorder.isTypeSupported?.(type))
-const supported = browser ? window.isSecureContext && !!Recognition : !!mime
+const policy = document.permissionsPolicy || document.featurePolicy
+const unavailable = ref(
+  window.isSecureContext === false ? 'Open Workspace over HTTPS to use the microphone.'
+    : policy?.allowsFeature?.('microphone') === false ? 'Microphone access is blocked by page policy. Open Workspace directly or contact your administrator.'
+    : browser && typeof Recognition !== 'function' ? 'This browser does not support speech recognition. Try another browser.'
+    : !browser && !mime ? 'This browser does not support microphone recording.'
+    : ''
+)
+const speechErrors = {
+  'not-allowed': 'Microphone access denied. Allow microphone access for this site and browser, then try again.',
+  'service-not-allowed': 'This browser blocks its speech service. Check browser settings or use another browser.',
+  network: 'The browser could not reach its speech service. Check your connection or try a browser with a working speech service.',
+  'audio-capture': 'Could not capture audio. Check that your microphone is connected and available.',
+  'no-speech': 'No speech detected. Speak closer to the microphone and try again.',
+  'language-not-supported': 'The speech service does not support your browser language. Change it and try again.',
+  aborted: 'Speech recognition was interrupted. Try again.'
+}
 const state = ref('idle')
 const message = ref('')
 const label = computed(() => {
-  if (!supported && browser) return 'Browser speech recognition requires HTTPS and a supported browser.'
-  if (!supported) return 'Dictation requires HTTPS and a browser with microphone recording support.'
+  if (unavailable.value) return unavailable.value
   if (state.value === 'recording') return 'Stop dictation and transcribe'
   if (state.value !== 'idle') return 'Cancel dictation'
   return 'Dictate message'
@@ -38,7 +54,7 @@ function cancel() {
   const run = current
   current = null
   run?.controller.abort()
-  run?.recognition?.abort()
+  try { run?.recognition?.abort() } catch { /* The browser may already have ended capture. */ }
   clearTimeout(run?.timer)
   release(run?.stream)
   state.value = 'idle'
@@ -57,13 +73,33 @@ function stop() {
   if (current.recognition) {
     const run = current
     run.timer = setTimeout(() => fail(run, 'Speech recognition timed out.'), 15000)
-    run.recognition.stop()
+    release(run.stream)
+    run.stream = null
+    try { run.recognition.stop() } catch { fail(run, 'Could not finish speech recognition. Try again.') }
     return
   }
   if (current.recorder.state !== 'inactive') current.recorder.stop()
   release(current.stream)
 }
-function recognize(run) {
+// Some browsers fail to open their default input even when the site can capture
+// a live track. Retry only that failure, once, with the same speech service.
+async function retryCapture(run) {
+  clearTimeout(run.timer)
+  state.value = 'requesting'
+  message.value = 'Speech recognition could not open the microphone. Trying site microphone access…'
+  run.timer = setTimeout(() => fail(run, 'Microphone access timed out. Check site permissions.'), 30000)
+  try {
+    run.stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (current !== run) return release(run.stream)
+    clearTimeout(run.timer)
+    const track = run.stream.getAudioTracks()[0]
+    if (!track) return fail(run, speechErrors['audio-capture'])
+    recognize(run, track)
+  } catch (error) {
+    fail(run, speechErrors[error.name === 'NotAllowedError' ? 'not-allowed' : 'audio-capture'])
+  }
+}
+function recognize(run, track) {
   const recognition = run.recognition = new Recognition()
   recognition.lang = navigator.language
   run.timer = setTimeout(() => fail(run, 'Speech recognition did not start. Try again.'), 30000)
@@ -82,14 +118,29 @@ function recognize(run) {
     cancel()
     emit('transcript', words)
   }
-  recognition.onerror = () => fail(run, 'Speech recognition failed. Check microphone permission or type your message.')
-  recognition.onend = () => fail(run, 'No speech detected. Try again.')
-  recognition.start()
+  recognition.onerror = event => {
+    if (current !== run) return
+    if (event.error === 'audio-capture' && !track && navigator.mediaDevices?.getUserMedia && state.value !== 'transcribing') {
+      // The failed recognizer still fires end. It must not cancel the retry.
+      recognition.onend = recognition.onerror = recognition.onresult = recognition.onstart = null
+      run.recognition = null
+      return retryCapture(run)
+    }
+    const reason = speechErrors[event.error] || 'Speech recognition failed. Try again or type your message.'
+    if (event.error === 'service-not-allowed') unavailable.value = reason
+    fail(run, reason)
+  }
+  recognition.onend = () => fail(run, 'Speech recognition ended without a transcript. Try again or check your browser’s speech service.')
+  if (track) recognition.start(track)
+  else recognition.start()
 }
 async function toggle() {
   if (state.value === 'recording') return stop()
   if (current) return cancel()
-  if (!consent()) return
+  if (!consent()) {
+    message.value = 'Dictation needs your consent. Select the microphone to review the notice.'
+    return
+  }
   const run = current = { controller: new AbortController() }
   state.value = 'requesting'
   message.value = 'Waiting for microphone permission…'
@@ -120,10 +171,14 @@ async function toggle() {
     state.value = 'recording'
     message.value = 'Recording up to 45 seconds. Press the microphone to finish.'
     run.timer = setTimeout(stop, 45000)
-  } catch { fail(run, 'Microphone unavailable. Check your browser permissions.') }
+  } catch (error) {
+    fail(run, error.name === 'NotAllowedError' ? speechErrors['not-allowed']
+      : browser ? 'Could not start speech recognition. Check your browser’s speech settings.'
+      : speechErrors['audio-capture'])
+  }
 }
 function hide() {
-  if (document.hidden) cancel()
+  if (document.hidden && current) cancel()
 }
 onMounted(() => document.addEventListener('visibilitychange', hide))
 onBeforeUnmount(() => {
@@ -132,19 +187,15 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <button type="button" class="voice-input" :disabled="!supported" :aria-label="label" :title="label"
+  <ComposerIconButton class="voice-input" :disabled="!!unavailable" :aria-label="label" :title="label"
     :class="{ recording: state === 'recording' }" @click="toggle" @keydown.esc.prevent="cancel">
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <rect x="9" y="2" width="6" height="12" rx="3" />
-      <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8" />
-    </svg>
-  </button>
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8" />
+  </ComposerIconButton>
   <button v-if="state === 'recording'" type="button" @click="cancel">Discard</button>
-  <span role="status">{{ supported ? message : label }}</span>
+  <span role="status">{{ unavailable || message }}</span>
 </template>
 <style scoped>
-.voice-input { display: grid; place-items: center; min-width: 36px; min-height: 36px; padding: 5px; }
 .recording { color: var(--danger, var(--danger-strong)); border-color: currentColor; }
 span:empty { display: none; }
-@media (pointer: coarse) { .voice-input { min-width: 44px; min-height: 44px; } }
 </style>

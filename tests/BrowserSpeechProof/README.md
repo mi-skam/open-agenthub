@@ -16,3 +16,18 @@ where synthetic audio may reach the browser's speech service. The browser
 generates test audio. The script observes native events without supplying
 results. A test tone is not a spoken phrase. Check the event trace and
 visible composer text alongside the capture and policy checks.
+
+Use a full browser executable for the capture assertions. Some headless shells
+expose the API but never start. Set WAV to an absolute path to a synthetic
+spoken PCM WAV with leading silence to exercise speech detection. A real
+service may return no text even after speech starts.
+
+Run `node tests/BrowserSpeechProof/access.mjs` with the same CHROME setting
+to vary role metadata, deny site access, apply a restrictive response header
+and exercise an insecure origin routed back to the local deployment. This
+checks rendering, not authorization.
+
+Set SHOTS to an existing output directory outside the checkout and run
+`node tests/BrowserSpeechProof/layout.mjs` on each build (BASELINE=1 only
+on the old build). It measures visible controls, verifies keyboard focus and
+saves screenshots in each theme. Keep these files outside version control.
