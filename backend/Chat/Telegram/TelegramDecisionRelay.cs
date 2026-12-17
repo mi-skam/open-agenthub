@@ -31,7 +31,7 @@ public sealed class TelegramDecisionRelay(TelegramOptions opts, TelegramClient t
             var binding = await bindings.GetAsync(Platform, session.Id, ct);
             var (chatId, threadId) = binding is not null && binding.ChatId == user.TelegramChatId
                 ? (binding.ChatId, binding.ThreadId)
-                : (user.TelegramChatId, (string?)null);
+                : (user.TelegramChatId, null);
 
             var mid = await tg.SendMessageAsync(chatId, Text(session.Id, session.Title, request), threadId, Keyboard(request), ct);
             if (mid is not null) await requests.AddPromptAsync(request.Id, new DecisionPrompt(Platform, chatId, mid), ct);
