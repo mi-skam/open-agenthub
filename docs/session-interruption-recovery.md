@@ -103,12 +103,29 @@ the session paused if there is none.
 ## How it is proven
 
 `tests/OutageRecoveryProof` kills a whole k3s node in the `install-smoke` workflow (dispatch input
-`prove_outage_recovery`) and checks that the sessions come back. For that run only, the workflow
-sets `kernel.apparmor_restrict_unprivileged_unconfined=0` before k3s is installed. This is a proof
-setting, not a product requirement. The hosted runner's kernel stacks an unconfined label onto some
-container processes and not onto others, and AppArmor denies signals between the two labels. The
-bundled Postgres then loses its own latch wakeups and stayed in crash recovery for longer than the
-proof waits, so without the setting the proof measured the runner's database, not the recovery.
-Production nodes with the same kernel setting are tracked separately (#642). The proof kills the
-self-failing session's CLI from the node by exact pid, for the same reason: a signal from a process
-exec'd into the pod is denied.
+`prove_outage_recovery`) and checks that the sessions come back.
+The runner must keep `kernel.apparmor_restrict_unprivileged_unconfined=1`. The proof
+waits for the replacement Postgres container to leave recovery, forces a checkpoint
+and checks both backend replicas. Injecting the independent CLI failure by exact
+host PID keeps the comparison with the old runtime possible.
+
+## Why repair the runtime profile (#642)
+
+The node applies its container profile at exec. On restricted kernels an unprivileged
+transition can produce `cri-containerd.apparmor.d//&unconfined`. The old default
+profile allowed signals to its plain name but missed this peer. In run 49978558988
+the kernel denied SIGURG from Postgres and SIGTERM from dotnet and node. Waiting for
+the backend longer cannot restore those wakeups.
+
+The Linux quickstart selects k3s with a corrected containerd profile. The profile
+names the stacked peer explicitly. This covers database workers, backend processes
+and session CLIs without changing workload privileges. Existing clusters need a
+node runtime update and a reload of the corrected policy before testing recovery.
+
+Explicit RuntimeDefault would select the same broken policy. Localhost requires
+operators to maintain and load a separate profile on every node. Unconfined drops
+confinement, and relaxing the sysctl changes policy for unrelated workloads.
+Sharing a PID namespace changes visibility without changing signal permissions.
+An entrypoint exec cannot control independently launched probes or runtime execs,
+and Postgres already execs its server. The first-start workaround in
+[Postgres startup](postgres-startup.md) remains useful on older nodes.

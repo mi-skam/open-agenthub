@@ -134,6 +134,8 @@ try {
 
   // ------------------------------------------------------------------ the outage
   for (const item of survivors) item.terminal.close();
+  const database = () => json('-n', control, 'get', 'pod', 'postgres-0').status.containerStatuses.find(c => c.name === 'postgres');
+  const previousDatabase = database().containerID;
   const outageAt = new Date();
   log('OUTAGE: killing every k3s process and container on the node');
   execFileSync('sudo', ['/usr/local/bin/k3s-killall.sh'], { stdio: 'inherit' });
@@ -149,10 +151,21 @@ try {
     const pod = podOf(item.id);
     log(item.name, 'pod after restart:', pod ? `${pod.status.phase} reason=${pod.status.reason ?? '-'} agent=${JSON.stringify(pod.status.containerStatuses?.find(c => c.name === 'agent')?.state ?? {})}` : 'gone');
   }
+  // Kubelet may still report the old container as Ready. Require a live writable server
+  // in the replacement container, then exercise the checkpointer's signal path directly.
+  assert.equal(execFileSync('sysctl', ['-n', 'kernel.apparmor_restrict_unprivileged_unconfined'], { encoding: 'utf8' }).trim(), '1');
+  await until(() => {
+    const db = database();
+    return db.ready && db.containerID && db.containerID !== previousDatabase && sql('select pg_is_in_recovery()') === 'f';
+  }, 'Postgres out of recovery', 90);
+  log('Postgres ready after k3s start (seconds):', (Date.now() - restartAt) / 1000);
+  assert.equal(sql("set statement_timeout = '15s'; checkpoint").split('\n').at(-1), 'CHECKPOINT');
+  log('Postgres CHECKPOINT passed');
   await until(async () => { await api('credentials'); return true; }, 'backend back', 600);
   kubectl('-n', control, 'rollout', 'status', 'deployment/agenthub-backend', '--timeout=600s');
   const replicas = json('-n', control, 'get', 'pods', '-l', 'app=agenthub-backend').items
     .filter(pod => pod.status.containerStatuses?.every(c => c.ready));
+  assert.equal(replicas.length, 2);
   log('ready backend replicas:', replicas.map(pod => pod.metadata.name).join(', '));
 
   const phases = Object.fromEntries(survivors.map(item => [item.name, []]));
