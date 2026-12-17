@@ -127,6 +127,14 @@ async function sharedReq(path, method = 'GET', body) {
 
 
 export const api = {
+  async transcribe(audio, signal) {
+    const language = navigator.language.split('-')[0].toLowerCase()
+    const res = await fetch(`/api/dictation?language=${encodeURIComponent(language)}`, {
+      method: 'POST', headers: await authHeaders(), body: audio, signal, redirect: 'error'
+    })
+    if (!res.ok) throw new Error('Transcription failed')
+    return (await res.json()).text
+  },
   listSessions: async () => {
     const [owned, shared] = await Promise.all([
       req('GET', '/sessions'),

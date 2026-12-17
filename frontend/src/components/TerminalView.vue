@@ -17,6 +17,7 @@ import ConvertSessionCard from './ConvertSessionCard.vue'
 import { canPause, isSessionStopped, questionTooltip, sessionStatus, statusStyle, tabLabel } from '../lib/status.js'
 import { sessionCapabilities } from '../lib/access.js'
 import { canConvert, convertedLabel } from '../lib/conversion.js'
+import { config } from '../auth.js'
 import { api, getSharedConversation } from '../api.js'
 import { repoShortName, sessionRepoUrl } from '../lib/text.js'
 import { fullMessageTime, shortMessageTime } from '../lib/message-time.js'
@@ -907,6 +908,7 @@ function interruptWorkspaceAgent() {
             :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
         </div>
         <WorkspaceComposer v-if="composerShown" v-show="modern"
+          :dictation="modern && !sharedToken && config.dictationEnabled"
           ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose" :status="statuses.agent" :agent="session.agent"
           :suggestion="canCompose && !questionMenu && agentActivity.state !== 'working' ? promptSuggestion : ''" :send="sendWorkspaceMessage" :interrupt="interruptWorkspaceAgent" @sent="onComposerSent" :load-commands="sharedToken ? undefined : loadAgentCommands"
           :attach="sharedToken ? undefined : attachWorkspaceFiles">

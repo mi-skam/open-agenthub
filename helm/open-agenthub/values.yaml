@@ -57,6 +57,12 @@ ingress:
 trustedCa:
   pem: ""
 
+# Leave endpoint empty to disable microphone input. Use a private transcription service.
+dictation:
+  endpoint: ""
+  model: "whisper-1"
+  existingSecret: "" # optional bearer token in key apiKey
+
 backend:
   # Existing ConfigMap in the release namespace with a PEM CA bundle under ca.crt.
   # Adds backend outbound TLS trust; restart the deployment after changing the bundle.
