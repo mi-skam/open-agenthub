@@ -52,10 +52,9 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
         if (user is not { SlackEnabled: true }) return;
         // A global fallback may include people with no access to the session.
         if (string.IsNullOrWhiteSpace(user.SlackChannelOverride) && string.IsNullOrWhiteSpace(user.Email)) return;
-        _resolver.Invalidate(s.Owner);
-        var channel = await _resolver.ResolveAsync(s.Owner, ct);
-        if (channel is null) return;
         var thread = await _threads.GetBySessionAsync(s.Id, ct);
+        var channel = await _resolver.ForThreadAsync(s.Owner, thread, ct);
+        if (channel is null) return;
         if (thread is null || thread.Owner != s.Owner || thread.Channel != channel) thread = null;
         _indicator.Stop(s.Id);
         if (thread?.StatusTs is { } status)
@@ -104,6 +103,10 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
             // The session progressed — stop the "working…" animation and remove the
             // status message (cross-replica via the persisted ts).
             _indicator.Stop(s.Id);
+            var channel = await _resolver.ForThreadAsync(s.Owner, thread, ct);
+            if (channel is null) return;
+            var moved = thread is not null && (thread.Owner != s.Owner || thread.Channel != channel);
+            if (moved) thread = null;
             if (thread?.StatusTs is { } statusTs)
             {
                 await _slack.DeleteMessageAsync(thread.Channel, statusTs, ct);
@@ -113,8 +116,12 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
             // An expiry is terminal like the other two: the thread learns the session is gone.
             if (eventType is "finished" or "failed" or "session-expired")
             {
-                if (thread is not null)
-                    await _slack.PostMessageAsync(thread.Channel, $":checkered_flag: *{eventType}* — {message}", thread.ThreadTs, ct);
+                if (thread is not null || moved)
+                {
+                    var ts = await _slack.PostMessageAsync(channel, $":checkered_flag: *{eventType}* — {message}", thread?.ThreadTs, ct);
+                    if (moved && ts is not null && !useSnapshot)
+                        await _threads.UpsertAsync(new SlackThread(s.Id, s.Owner, channel, ts), ct);
+                }
                 return;
             }
             if (eventType != "question") return;
@@ -123,8 +130,6 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
             // conversation (their Slack DM, an override, or the fallback channel).
             if (thread is null)
             {
-                var channel = await _resolver.ResolveAsync(s.Owner, ct);
-                if (channel is null) return; // no Slack target for this user (opted out / not found)
                 var header = $":robot_face: *Open AgentHub* · *{Escape(s.Title)}* (`{s.Mode}`)\n" +
                              $"Session `{s.Id}` — owner `{s.Owner}`\n" +
                              (string.IsNullOrEmpty(_frontendOrigin) ? "" : $"<{_frontendOrigin}/s/{s.Id}|Open the session ↗>\n") +
@@ -144,6 +149,7 @@ public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
             for (var i = 0; i < messages.Count; i++)
             {
                 if (i > 0) await Task.Delay(1100, ct); // Slack tolerates ~1 msg/s/channel
+                if (await _resolver.ForThreadAsync(s.Owner, thread, ct) != thread.Channel) return;
                 if (await _slack.PostMessageAsync(thread.Channel, messages[i], thread.ThreadTs, ct) is null)
                 {
                     _log.LogWarning("Slack chunk {Index}/{Count} failed for session {Id} — stopping to avoid silent gaps", i + 1, messages.Count, s.Id);

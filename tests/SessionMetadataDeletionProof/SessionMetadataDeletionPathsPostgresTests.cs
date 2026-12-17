@@ -93,7 +93,7 @@ public class SessionMetadataDeletionPathsPostgresTests
         var options = new SlackOptions { Enabled = true, BotToken = "proof-token" };
         var notifier = new SlackNotifier(options, new EnabledLicense(),
             new SlackClient(factory, options, NullLogger<SlackClient>.Instance), threads,
-            RuntimeProofProxy.Make<ISlackTargetResolver>(), new WorkingIndicator(), db.Configuration,
+            RuntimeProofProxy.Make<ISlackTargetResolver>((_, _) => Task.FromResult("channel")), new WorkingIndicator(), db.Configuration,
             NullLogger<SlackNotifier>.Instance);
         var tokens = new ApiTokenStore(db.Configuration);
         await tokens.InitializeAsync();
