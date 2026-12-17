@@ -1,0 +1,282 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Npgsql;
+
+namespace AgentHub.Api.Persistence;
+
+/// <summary>
+/// A decision an agent asked a person to make with <c>decision_request</c>
+/// (docs/decision-requests.md): the question, the choices it offered or free text, and — once
+/// answered — the answer with who gave it, when and through which surface. The answered row is
+/// the audit record; it is kept until its session is deleted.
+/// </summary>
+public sealed record DecisionRequest
+{
+    public const string Pending = "pending";
+    public const string Answered = "answered";
+    /// <summary>Its deadline passed before anybody answered.</summary>
+    public const string Expired = "expired";
+    /// <summary>The agent withdrew it (decision_cancel), or its session ended.</summary>
+    public const string Cancelled = "cancelled";
+
+    public required string Id { get; init; }
+    public required string SessionId { get; init; }
+    public required string Owner { get; init; }
+    public required string Question { get; init; }
+    public IReadOnlyList<string> Options { get; init; } = [];
+    /// <summary>Whether a typed answer is accepted; always true when there are no options.</summary>
+    public bool AllowText { get; init; } = true;
+    public string? Context { get; init; }
+    public string Urgency { get; init; } = DecisionUrgency.Normal;
+    public DateTime? DeadlineAt { get; init; }
+    public string Status { get; init; } = Pending;
+    public string? Answer { get; init; }
+    /// <summary>Index into <see cref="Options"/> when an option was chosen; null for a typed answer.</summary>
+    public int? AnswerOption { get; init; }
+    public string? AnsweredBy { get; init; }
+    /// <summary>"web", "telegram", "slack", …: where the answer was given.</summary>
+    public string? AnsweredVia { get; init; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime? ResolvedAt { get; init; }
+}
+
+public static class DecisionUrgency
+{
+    public const string Low = "low";
+    public const string Normal = "normal";
+    public const string High = "high";
+
+    public static bool IsValid(string value) => value is Low or Normal or High;
+}
+
+/// <summary>How a pending request was closed.</summary>
+public sealed record DecisionResolution(string Status, string? Answer = null, int? AnswerOption = null,
+    string? AnsweredBy = null, string? AnsweredVia = null);
+
+public interface IDecisionRequestStore
+{
+    Task InitializeAsync(CancellationToken ct = default);
+    Task CreateAsync(DecisionRequest request, CancellationToken ct = default);
+    Task<DecisionRequest?> GetAsync(string id, CancellationToken ct = default);
+    /// <summary>Open requests of the owner's sessions and of <paramref name="sharedSessionIds"/>,
+    /// oldest first: the one waiting longest is the one to answer next.</summary>
+    Task<IReadOnlyList<DecisionRequest>> ListPendingAsync(string owner, IReadOnlyCollection<string> sharedSessionIds,
+        CancellationToken ct = default);
+    /// <summary>One session's requests of every state, newest first — its decision history.</summary>
+    Task<IReadOnlyList<DecisionRequest>> ListBySessionAsync(string sessionId, int limit, CancellationToken ct = default);
+    /// <summary>
+    /// Closes a pending request. Null when it was no longer pending: two people, two relays, or an
+    /// answer and the deadline can race, and the first one wins on every replica.
+    /// </summary>
+    Task<DecisionRequest?> ResolveAsync(string id, DecisionResolution resolution, CancellationToken ct = default);
+    /// <summary>Closes every pending request whose deadline has passed and returns them.</summary>
+    Task<IReadOnlyList<DecisionRequest>> ExpireDueAsync(DateTime now, CancellationToken ct = default);
+    Task DeleteBySessionAsync(string sessionId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Postgres, not memory: the agent polls through one replica while the answer arrives through
+/// another — the web app, or a relay's webhook — as with secret and permission requests.
+/// </summary>
+public sealed class PostgresDecisionRequestStore(IConfiguration cfg) : IDecisionRequestStore
+{
+    private readonly NpgsqlDataSource _db = PostgresDataSources.Shared(cfg);
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        const string ddl = """
+            CREATE TABLE IF NOT EXISTS decision_requests (
+                id            TEXT PRIMARY KEY,
+                session_id    TEXT NOT NULL,
+                owner         TEXT NOT NULL,
+                question      TEXT NOT NULL,
+                options_json  TEXT NOT NULL DEFAULT '[]',
+                allow_text    BOOLEAN NOT NULL DEFAULT TRUE,
+                context       TEXT,
+                urgency       TEXT NOT NULL DEFAULT 'normal',
+                deadline_at   TIMESTAMPTZ,
+                status        TEXT NOT NULL DEFAULT 'pending',
+                answer        TEXT,
+                answer_option INT,
+                answered_by   TEXT,
+                answered_via  TEXT,
+                created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+                resolved_at   TIMESTAMPTZ
+            );
+            CREATE INDEX IF NOT EXISTS idx_decision_requests_session ON decision_requests(session_id, status);
+            CREATE INDEX IF NOT EXISTS idx_decision_requests_deadline ON decision_requests(deadline_at) WHERE status = 'pending';
+            """;
+        await SchemaScript.ApplyAsync(_db, nameof(PostgresDecisionRequestStore), ddl, ct);
+    }
+
+    public async Task CreateAsync(DecisionRequest r, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand("""
+            INSERT INTO decision_requests (id, session_id, owner, question, options_json, allow_text, context, urgency,
+                deadline_at, status, created_at)
+            VALUES (@id, @session, @owner, @question, @options, @text, @context, @urgency, @deadline, @status, @created)
+            """);
+        cmd.Parameters.AddWithValue("id", r.Id);
+        cmd.Parameters.AddWithValue("session", r.SessionId);
+        cmd.Parameters.AddWithValue("owner", r.Owner);
+        cmd.Parameters.AddWithValue("question", r.Question);
+        cmd.Parameters.AddWithValue("options", JsonSerializer.Serialize(r.Options));
+        cmd.Parameters.AddWithValue("text", r.AllowText);
+        cmd.Parameters.AddWithValue("context", (object?)r.Context ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("urgency", r.Urgency);
+        cmd.Parameters.AddWithValue("deadline", (object?)r.DeadlineAt ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("status", r.Status);
+        cmd.Parameters.AddWithValue("created", r.CreatedAt);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<DecisionRequest?> GetAsync(string id, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"{Select} WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", id);
+        return (await ReadAsync(cmd, ct)).FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<DecisionRequest>> ListPendingAsync(string owner, IReadOnlyCollection<string> sharedSessionIds,
+        CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"""
+            {Select} WHERE status = 'pending' AND (owner = @owner OR session_id = ANY(@sessions))
+            ORDER BY created_at LIMIT 500
+            """);
+        cmd.Parameters.AddWithValue("owner", owner);
+        cmd.Parameters.AddWithValue("sessions", sharedSessionIds.ToArray());
+        return await ReadAsync(cmd, ct);
+    }
+
+    public async Task<IReadOnlyList<DecisionRequest>> ListBySessionAsync(string sessionId, int limit, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"{Select} WHERE session_id = @session ORDER BY created_at DESC LIMIT @limit");
+        cmd.Parameters.AddWithValue("session", sessionId);
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 500));
+        return await ReadAsync(cmd, ct);
+    }
+
+    public async Task<DecisionRequest?> ResolveAsync(string id, DecisionResolution x, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"""
+            UPDATE decision_requests SET status = @status, answer = @answer, answer_option = @option,
+                answered_by = @by, answered_via = @via, resolved_at = now()
+            WHERE id = @id AND status = 'pending'
+            RETURNING {Columns}
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("status", x.Status);
+        cmd.Parameters.AddWithValue("answer", (object?)x.Answer ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("option", (object?)x.AnswerOption ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("by", (object?)x.AnsweredBy ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("via", (object?)x.AnsweredVia ?? DBNull.Value);
+        return (await ReadAsync(cmd, ct)).FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<DecisionRequest>> ExpireDueAsync(DateTime now, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"""
+            UPDATE decision_requests SET status = 'expired', resolved_at = now()
+            WHERE status = 'pending' AND deadline_at IS NOT NULL AND deadline_at <= @now
+            RETURNING {Columns}
+            """);
+        cmd.Parameters.AddWithValue("now", now);
+        return await ReadAsync(cmd, ct);
+    }
+
+    public async Task DeleteBySessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand("DELETE FROM decision_requests WHERE session_id = @session");
+        cmd.Parameters.AddWithValue("session", sessionId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private const string Columns = "id, session_id, owner, question, options_json, allow_text, context, urgency, deadline_at, "
+        + "status, answer, answer_option, answered_by, answered_via, created_at, resolved_at";
+    private const string Select = $"SELECT {Columns} FROM decision_requests";
+
+    private static async Task<IReadOnlyList<DecisionRequest>> ReadAsync(NpgsqlCommand cmd, CancellationToken ct)
+    {
+        var list = new List<DecisionRequest>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new DecisionRequest
+            {
+                Id = r.GetString(0),
+                SessionId = r.GetString(1),
+                Owner = r.GetString(2),
+                Question = r.GetString(3),
+                Options = JsonSerializer.Deserialize<string[]>(r.GetString(4)) ?? [],
+                AllowText = r.GetBoolean(5),
+                Context = r.IsDBNull(6) ? null : r.GetString(6),
+                Urgency = r.GetString(7),
+                DeadlineAt = r.IsDBNull(8) ? null : r.GetDateTime(8),
+                Status = r.GetString(9),
+                Answer = r.IsDBNull(10) ? null : r.GetString(10),
+                AnswerOption = r.IsDBNull(11) ? null : r.GetInt32(11),
+                AnsweredBy = r.IsDBNull(12) ? null : r.GetString(12),
+                AnsweredVia = r.IsDBNull(13) ? null : r.GetString(13),
+                CreatedAt = r.GetDateTime(14),
+                ResolvedAt = r.IsDBNull(15) ? null : r.GetDateTime(15)
+            });
+        return list;
+    }
+}
+
+/// <summary>For tests and a backend without Postgres.</summary>
+public sealed class InMemoryDecisionRequestStore : IDecisionRequestStore
+{
+    private readonly ConcurrentDictionary<string, DecisionRequest> _items = new();
+
+    public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task CreateAsync(DecisionRequest request, CancellationToken ct = default)
+    {
+        _items[request.Id] = request;
+        return Task.CompletedTask;
+    }
+
+    public Task<DecisionRequest?> GetAsync(string id, CancellationToken ct = default) =>
+        Task.FromResult(_items.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<DecisionRequest>> ListPendingAsync(string owner, IReadOnlyCollection<string> sharedSessionIds,
+        CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DecisionRequest>>(_items.Values
+            .Where(r => r.Status == DecisionRequest.Pending && (r.Owner == owner || sharedSessionIds.Contains(r.SessionId)))
+            .OrderBy(r => r.CreatedAt).ToList());
+
+    public Task<IReadOnlyList<DecisionRequest>> ListBySessionAsync(string sessionId, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DecisionRequest>>(_items.Values.Where(r => r.SessionId == sessionId)
+            .OrderByDescending(r => r.CreatedAt).Take(limit).ToList());
+
+    public Task<DecisionRequest?> ResolveAsync(string id, DecisionResolution x, CancellationToken ct = default)
+    {
+        lock (_items)
+        {
+            if (!_items.TryGetValue(id, out var current) || current.Status != DecisionRequest.Pending)
+                return Task.FromResult<DecisionRequest?>(null);
+            var closed = current with
+            {
+                Status = x.Status, Answer = x.Answer, AnswerOption = x.AnswerOption,
+                AnsweredBy = x.AnsweredBy, AnsweredVia = x.AnsweredVia, ResolvedAt = DateTime.UtcNow
+            };
+            _items[id] = closed;
+            return Task.FromResult<DecisionRequest?>(closed);
+        }
+    }
+
+    public async Task<IReadOnlyList<DecisionRequest>> ExpireDueAsync(DateTime now, CancellationToken ct = default)
+    {
+        var due = _items.Values.Where(r => r.Status == DecisionRequest.Pending && r.DeadlineAt <= now).Select(r => r.Id).ToList();
+        var closed = await Task.WhenAll(due.Select(id => ResolveAsync(id, new DecisionResolution(DecisionRequest.Expired), ct)));
+        return closed.OfType<DecisionRequest>().ToList();
+    }
+
+    public Task DeleteBySessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        foreach (var id in _items.Values.Where(r => r.SessionId == sessionId).Select(r => r.Id).ToList())
+            _items.TryRemove(id, out _);
+        return Task.CompletedTask;
+    }
+}

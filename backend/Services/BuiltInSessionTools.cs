@@ -26,6 +26,11 @@ public static class BuiltInSessionTools
         "mcp__agenthub_sessions__container_stop",
         "mcp__agenthub_sessions__secrets_list",
         "mcp__agenthub_sessions__account_status",
+        // Asking a person is what an approval would do anyway: requiring one before the agent may
+        // ask its question would put the same person in front of two prompts for one decision.
+        "mcp__agenthub_sessions__decision_request",
+        "mcp__agenthub_sessions__decision_wait",
+        "mcp__agenthub_sessions__decision_cancel",
         "mcp__agenthub_network__port_list"
     };
 

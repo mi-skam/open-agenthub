@@ -29,6 +29,11 @@ need no allow-list entry (`BuiltInSessionTools`): `agent_inbox`, `agents_list`, 
 matcher, unattended Claude sessions from the approval endpoint. The owner's MCP sharing block is
 checked first and still refuses them.
 
+`decision_request`, `decision_wait` and `decision_cancel` (#613, docs/decision-requests.md) are on
+the same list for a different reason: they ask a person, which is what an approval would do.
+Requiring an approval before the agent may ask its question would put the same person in front of
+two prompts for one decision.
+
 Tools that extend what the session can do stay under the allow list: `session_create`,
 `container_run`, `secret_request`, `port_request`, `agent_send`, `session_delete`,
 `session_convert`, `account_switch`, `context_clear` and the browser tools. The server names are
