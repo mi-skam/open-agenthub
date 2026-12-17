@@ -19,9 +19,9 @@ async function until(check, label) {
 }
 let serial = 100;
 async function chat(agent, text, reject = false) {
-  const telegram = agent === 'claude';
+  const telegram = agent !== 'codex';
   const data = telegram ? { message: { chat: { id: 5, type: reject ? 'group' : 'private' },
-    from: { id: 5 }, message_thread_id: 11, message_id: ++serial, text } } :
+    from: { id: 5 }, message_thread_id: agent === 'schedule' ? 33 : 11, message_id: ++serial, text } } :
     { event: { type: 'message', channel: 'C0PROOF', user: reject ? 'U_VICTOR' : 'U_CAROL',
       ts: '1700000001.' + (++serial), thread_ts: '1700000000.000200', text } };
   const res = await fetch(host + (telegram ? '/__tg/update' : '/__slack/envelope'), {
@@ -29,11 +29,13 @@ async function chat(agent, text, reject = false) {
   });
   assert.ok(res.ok);
 }
-async function run(agent) {
+async function run(source) {
+  const copy = source === 'schedule';
+  const agent = copy ? 'claude' : source;
   const home = fs.mkdtempSync('/tmp/chat-resume-');
   console.log(agent, home);
   const marker = crypto.randomUUID();
-  const id = 's-' + agent;
+  let id = copy ? source : 's-' + agent;
   const state = () => get('/__resume/' + id);
   const env = {
     PATH: process.env.PATH, HOME: home, CODEX_HOME: home + '/.codex', MOCK_KEY: 'proof-key',
@@ -59,7 +61,7 @@ trust_level = "trusted"
   fs.writeFileSync(home + '/.claude.json', JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark',
     autoUpdates: false, customApiKeyResponses: { approved: ['proof-key'], rejected: [] },
     projects: { [home]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }));
-  execFileSync(agent, agent === 'claude' ? ['-p', 'seed-' + marker, '--session-id', env.AGENTHUB_CLAUDE_SESSION_ID]
+  if (!copy) execFileSync(agent, agent === 'claude' ? ['-p', 'seed-' + marker, '--session-id', env.AGENTHUB_CLAUDE_SESSION_ID]
     : ['exec', '--skip-git-repo-check', 'seed-' + marker], { env, cwd: home, timeout: 35000, stdio: 'pipe' });
   if (agent === 'codex') {
     // The autonomous driver saves the exact rollout because --last can select a different thread.
@@ -72,33 +74,48 @@ trust_level = "trusted"
   } }));
   const before = (await calls()).length;
   const starts = (await state()).starts;
-  await chat(agent, 'denied', true);
-  await until(async () => (await calls()).length > before, 'refusal');
-  assert.equal((await state()).starts, starts);
-  console.log((await calls()).slice(before));
-  await chat(agent, 'first-' + marker);
-  await chat(agent, 'second-' + marker);
+  if (!copy) {
+    await chat(agent, 'denied', true);
+    await until(async () => (await calls()).slice(before).some(text =>
+      text.includes(agent === 'claude' ? 'private chat' : 'Collaborator')), 'refusal');
+    if (agent === 'claude') {
+      await fetch(host + '/__limit/1', { method: 'POST' });
+      await chat(agent, 'over limit');
+      await until(async () => (await calls()).some(text => text.includes('Running session limit')), 'quota');
+      await fetch(host + '/__limit/50', { method: 'POST' });
+    }
+    assert.equal((await state()).starts, starts);
+  }
+  await chat(source, 'first-' + marker);
+  await chat(source, 'second-' + marker);
+  if (copy) {
+    await until(async () => (await get('/__copy')).target, 'scheduled copy');
+    const result = await get('/__copy');
+    assert.equal(result.schedule, '0 6 * * *');
+    id = result.target;
+    env.AGENTHUB_SESSION_ID = id;
+  }
   await until(async () => (await state()).info.phase === 'Pending', 'conversion');
   const log = fs.openSync(home + '/runtime.log', 'w');
   const child = spawn(process.execPath, ['-e',
     'require(process.env.RUNTIME+"/common/server").createCommonServer({driver:require(process.env.RUNTIME+"/' + agent + '/driver")})'],
   { cwd: home, detached: true, stdio: ['ignore', log, log], env: { ...env,
-    AGENTHUB_CALLBACK_URL: host + '/internal/sessions/' + id, AGENTHUB_CALLBACK_TOKEN: 'proof-token-' + agent,
-    AGENTHUB_MODE: 'interactive', AGENTHUB_PORT: '18658', AGENTHUB_RESUME: '1',
-    AGENTHUB_STATE_RESTORED: '1', AGENTHUB_SKILLS_SYNC_SECONDS: '0' } });
+    AGENTHUB_CALLBACK_URL: host + '/internal/sessions/' + id, AGENTHUB_CALLBACK_TOKEN: copy ? 'proof-copy-' + id : 'proof-token-' + agent,
+    AGENTHUB_MODE: 'interactive', AGENTHUB_PORT: '18658', AGENTHUB_RESUME: copy ? '0' : '1',
+    AGENTHUB_STATE_RESTORED: copy ? '0' : '1', AGENTHUB_SKILLS_SYNC_SECONDS: '0' } });
   try {
     await until(() => fs.readdirSync(requests).some(file => {
       const body = fs.readFileSync(path.join(requests, file), 'utf8');
-      return ['seed-', 'first-', 'second-'].every(prefix => body.includes(prefix + marker));
+      return ['seed-', 'first-', 'second-'].slice(copy ? 1 : 0).every(prefix => body.includes(prefix + marker));
     }), 'model did not see saved context and both replies');
     await until(async () => (await calls()).slice(before).some(text => text.includes(' — done')), 'completion');
     assert.equal((await state()).starts, starts + 1);
     const sent = (await calls()).slice(before);
-    assert.equal(sent.filter(text => text.includes('restarted interactively')).length, 1);
-    console.log(agent, 'PASS', sent);
+    assert.equal(sent.filter(text => text.includes(copy ? 'fresh interactive copy' : 'restarted interactively')).length, 1);
+    console.log(source, 'PASS', sent);
   } finally {
     if (child.exitCode === null) process.kill(-child.pid, 'SIGTERM');
     await sleep(1500);
   }
 }
-for (const agent of process.argv.slice(3).length ? process.argv.slice(3) : ['claude', 'codex']) await run(agent);
+for (const agent of process.argv.slice(3).length ? process.argv.slice(3) : ['claude', 'codex', 'schedule']) await run(agent);

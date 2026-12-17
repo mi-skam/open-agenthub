@@ -15,5 +15,5 @@ state and locks, conversion rules, callback authentication and completion delive
 It substitutes loopback chat APIs, identity, licence and pod provisioning. The script
 creates isolated CLI homes, saves a prior turn, then starts the real interactive
 runtime on port 18658 after conversion. A model request must contain the saved turn
-and both new messages. Each burst must start once and return a completion. No cluster
-or live provider is required. Restart the host before repeating the run.
+and both new messages. Each burst must start once and return a completion. A third burst starts a fresh Claude copy and preserves the schedule. The proof also checks group, Viewer and running-session limit refusals. No cluster
+or live provider is required. Use a new empty database for each run because the scheduled copy is retained.

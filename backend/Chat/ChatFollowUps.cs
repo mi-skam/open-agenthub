@@ -128,7 +128,11 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
                     TimeSpan.FromSeconds(35), ct);
                 response.EnsureSuccessStatusCode();
                 var result = await response.Content.ReadFromJsonAsync<Delivery>(ct);
-                if (result?.Delivered == "pty") return null;
+                if (result?.Delivered == "pty")
+                {
+                    await sessions.TouchActivityAsync(source.Owner, id, ct);
+                    return null;
+                }
                 if (result?.Reason != "agent_starting")
                     return "Could not confirm submission. Check the agent prompt in the web app.";
             }

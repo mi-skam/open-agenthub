@@ -195,7 +195,7 @@ public sealed class SlackSocketModeService : BackgroundService
                 async token => _license.Enabled && (await _senders.CheckAsync(sender, thread.Owner, thread.SessionId, token)).Allowed,
                 async (message, token) =>
                 {
-                    if (sender is not null)
+                    if (sender is not null && await CurrentAsync(token))
                         await _slack.PostEphemeralAsync(thread.Channel, sender, message, threadTs, token);
                 }, ct);
             return;

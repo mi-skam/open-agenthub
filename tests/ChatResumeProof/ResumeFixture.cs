@@ -15,6 +15,20 @@ sealed class ResumeFixture(PostgresSessionStore store) : IAgentPodRequests
             Phase = row.Status, Mode = row.Mode, ConvertedFrom = row.ConvertedFrom, PodIp = "127.0.0.1" };
     }
 
+    public async Task<SessionInfo> CreateAsync(CreateSessionRequest request)
+    {
+        if (request.Mode != SessionMode.Interactive || request.AutoApprove != false ||
+            request.Schedule is not null || request.Prompt is not null) throw new InvalidOperationException();
+        Interlocked.Increment(ref Starts);
+        var id = Guid.NewGuid().ToString("N")[..12];
+        await store.UpsertAsync(new SessionRecord
+        {
+            Id = id, Title = request.Title, Owner = "alice", CallbackToken = "proof-copy-" + id,
+            Mode = request.Mode, Agent = AgentKind.Claude, Status = "Pending"
+        });
+        return await InfoAsync(id);
+    }
+
     public async Task<SessionInfo> ConvertAsync(string id, ConvertSessionRequest request)
     {
         var row = (await store.GetByIdAsync(id))!;

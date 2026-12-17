@@ -100,6 +100,11 @@ if (resume)
 {
     var fixture = app.Services.GetRequiredService<ResumeFixture>();
     ((Unused)service).Resume = fixture;
+    app.MapPost("/__limit/{max:int}", (int max) =>
+    {
+        app.Configuration["AgentHub:MaxRunningSessionsPerOwner"] = max.ToString();
+        return Results.Ok();
+    });
     app.MapGet("/__resume/{id}", async (string id) => new { info = await fixture.InfoAsync(id), fixture.Starts });
 }
 var users = app.Services.GetRequiredService<UserDirectory>();
@@ -148,6 +153,20 @@ if (completions is not null)
         {
             Id = $"job-{agent}", Owner = "alice", Title = $"{agent} job", CallbackToken = $"job-token-{agent}",
             Mode = agent == "claude" ? SessionMode.Autonomous : SessionMode.Scheduled, Status = "Running"
+        });
+    }
+    if (resume)
+    {
+        await sessions.UpsertAsync(new SessionRecord
+        {
+            Id = "schedule", Owner = "alice", Title = "Daily", CallbackToken = "proof-schedule",
+            Mode = SessionMode.Scheduled, Schedule = "0 6 * * *", Prompt = "Scheduled work", Status = "Succeeded"
+        });
+        await bindings.UpsertAsync(new ChatBinding("telegram", "schedule", "alice", "5", "33", null, false));
+        app.MapGet("/__copy", async () => new
+        {
+            target = await completions.RecentCopyAsync("schedule", default),
+            schedule = (await sessions.GetByIdAsync("schedule"))!.Schedule
         });
     }
     app.MapPost("/__enabled/{enabled:bool}", async (bool enabled) =>
@@ -337,6 +356,7 @@ public class Unused : DispatchProxy
             "GetScrollbackAsync" when Resume is not null => Task.FromResult<string?>(null),
             "OpenTranscriptFileAsync" when Resume is not null => Task.FromResult<Stream?>(null),
             "GetSessionAsync" when Resume is not null => Resume.InfoAsync((string)args![1]!),
+            "CreateSessionAsync" when Resume is not null => Resume.CreateAsync((CreateSessionRequest)args![1]!),
             "ConvertSessionAsync" when Resume is not null => Resume.ConvertAsync((string)args![1]!, (ConvertSessionRequest)args[2]!),
             "GetSessionAsync" => Task.FromResult(new SessionInfo
             {
