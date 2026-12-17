@@ -31,6 +31,7 @@ public sealed class TelegramUpdateService : BackgroundService
     private readonly string _frontendOrigin;
     private readonly ILogger<TelegramUpdateService> _log;
     private readonly DecisionRequestService? _decisions;
+    private readonly ChatCompletions? _completions;
     private readonly IDecisionRequestStore? _decisionRequests;
 
     // Failed /link attempts per chat: a guessed code would bind the attacker's chat
@@ -42,8 +43,9 @@ public sealed class TelegramUpdateService : BackgroundService
         ChatLinkCodeStore codes, UserDirectory users, PermissionStore permissions,
         ISessionService sessions, TelegramConversationFactory conversations, ChatRepoService repos,
         WorkingIndicator indicator, IAgentPodRequests pods, IConfiguration cfg, ILogger<TelegramUpdateService> log,
-        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null)
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null)
     {
+        _completions = completions;
         _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods;
         _opts = opts; _tg = tg; _bindings = bindings; _codes = codes; _users = users;
@@ -468,7 +470,8 @@ public sealed class TelegramUpdateService : BackgroundService
 
         try
         {
-            await AgentTerminal.SendInputAsync(_pods, binding.SessionId, podIp, _agentPort, text, ct);
+            await AgentTerminal.SendInputAsync(_pods, binding.SessionId, podIp, _agentPort, text, ct,
+                _completions is null ? null : () => _completions.BeginAsync(binding.SessionId, binding.Owner, "telegram", ct));
         }
         catch (AgentPodNotConfirmedException)
         {

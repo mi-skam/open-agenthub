@@ -611,7 +611,8 @@ test('a signal-killed PTY with code zero reports failure and retains its termina
   harness.terminals[0].emitExit({ exitCode: 0, signal: 9 });
   await settle(harness);
   assert.deepEqual(harness.exits, [137]);
-  assert.ok(harness.requests.some(request => request.url.endsWith('/status') && request.options.body === JSON.stringify({status:'Failed'})));
+  assert.ok(harness.requests.some(request => request.url.endsWith('/status') && request.options.body === JSON.stringify({ status: 'Failed',
+    reason: harness.writes.find(write => write.file === '/run/termination').data })));
   assert.match(harness.writes.find(write => write.file === '/run/termination').data, /signal 9/);
 });
 
@@ -1084,14 +1085,14 @@ test('chat transport wraps stderr and exit as durable agenthub events', async ()
   await tick();
 
   // Export waits for xterm's write callback before the final persistence run.
-  await waitForExport(() => harness.requests.at(-1)?.options.body === JSON.stringify({ status: 'Failed' }));
+  await waitForExport(() => harness.requests.at(-1)?.url.endsWith('/status') && JSON.parse(harness.requests.at(-1).options.body).status === 'Failed');
 
   assert.deepEqual(socket.sent, [
     JSON.stringify({ type: 'agenthub', subtype: 'stderr', text: 'boom' }) + '\n',
     JSON.stringify({ type: 'agenthub', subtype: 'exit', code: 1, signal: null }) + '\n'
   ]);
   assert.deepEqual(socket.closed, [1000]);
-  assert.equal(harness.requests.at(-1).options.body, JSON.stringify({ status: 'Failed' }));
+  assert.match(JSON.parse(harness.requests.at(-1).options.body).reason, /boom/);
   assert.deepEqual(harness.exits, [1]);
 });
 

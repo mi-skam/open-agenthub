@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentHub.Api.Chat;
 using AgentHub.Api.Library;
 using AgentHub.Api.Files;
 using AgentHub.Api.Models;
@@ -50,6 +51,7 @@ public sealed class InternalController : ControllerBase
     private readonly ISessionAccessService? _access;
     private readonly ISessionSharingService? _sharing;
     private readonly ISessionModelCatalogs? _modelCatalogs;
+    private readonly ChatCompletions? _completions;
     private readonly DecisionRequestService? _decisions;
 
     public InternalController(ISessionStore store, IEnumerable<INotifier> notifiers, ISessionService svc,
@@ -63,9 +65,10 @@ public sealed class InternalController : ControllerBase
         ISessionContextClear? contextClear = null, ISessionAccessService? access = null, ISessionSharingService? sharing = null,
         ISessionModelCatalogs? modelCatalogs = null, ISessionExecutionStore? executions = null, IProviderSwitchStore? providerSwitches = null,
         ISessionInterruptionStore? interruptions = null,
-        DecisionRequestService? decisions = null)
+        DecisionRequestService? decisions = null, ChatCompletions? completions = null)
     {
         _interruptions = interruptions;
+        _completions = completions;
         _decisions = decisions;
         _providerSwitches = providerSwitches;
         _executions = executions;
@@ -90,12 +93,13 @@ public sealed class InternalController : ControllerBase
             ?? true;
     }
 
-    private async Task NotifyAllAsync(SessionRecord rec, string ev, string message, CancellationToken ct)
+    private async Task NotifyAllAsync(SessionRecord rec, string ev, string message, CancellationToken ct, bool skipChat = false)
     {
         // Fan out in parallel: one slow platform (e.g. Telegram's ~1 msg/s chunk pacing)
         // must not delay the others or the agent hook's POST. Every notifier catches
         // its own failures internally, so WhenAll never observes an exception.
-        await Task.WhenAll(_notifiers.Select(n => n.NotifyAsync(rec, ev, message, ct)));
+        await Task.WhenAll(_notifiers.Where(n => !skipChat || n is not ICompletionObserver)
+            .Select(n => n.NotifyAsync(rec, ev, message, ct)));
     }
 
 
@@ -115,7 +119,24 @@ public sealed class InternalController : ControllerBase
         { return StatusCode(StatusCodes.Status502BadGateway, "context_clear_unavailable"); }
     }
 
-    public record StatusBody(string Status);
+    private async Task CompleteAsync(SessionRecord session, string outcome, string? summary, string? reason, CancellationToken ct)
+    {
+        if (_completions is null) return;
+        // Mask before taking a line or clipping. Otherwise a truncated secret no longer matches.
+        var title = await _svc.MaskSessionSecretsAsync(session.Id, session.Title, ct);
+        var text = $"{ChatFormatting.SessionLabel(session.Id, title)} — {outcome}";
+        foreach (var value in new[] { reason, summary })
+        {
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            var line = ChatCompletions.Line(await _svc.MaskSessionSecretsAsync(session.Id, value, ct));
+            if (line.Length > 0) text += $"\n{line}";
+        }
+        if (!string.IsNullOrEmpty(_frontendOrigin)) text += $"\n{_frontendOrigin}/s/{session.Id}";
+        foreach (var observer in _notifiers.OfType<ICompletionObserver>())
+            await _completions.QueueAsync(session, observer.Platform, text, ct);
+    }
+
+    public record StatusBody(string Status, string? Reason = null);
     /// <summary>A hook's "the agent waits" notification, relayed to the chat bridges.</summary>
     /// <param name="Message">What the relays post.</param>
     /// <param name="Event">The relay event, "question" for every hook today.</param>
@@ -151,6 +172,8 @@ public sealed class InternalController : ControllerBase
         if (rec is null) return Unauthorized();
 
         await _store.UpdateStatusAsync(id, body.Status, ct);
+        if (body.Status == "Running" && _completions is not null)
+            await _completions.ResetAsync(id, true, ct);
         if (body.Status is "Succeeded" or "Failed")
         {
             // The agent ended on its own, which is the one end the interruption recovery must
@@ -159,8 +182,17 @@ public sealed class InternalController : ControllerBase
             await _store.SetQuestionPendingAsync(id, false, ct);
             await _store.SetQuestionDialogAsync(id, false, null, ct);
             if (_browsers is not null) await _browsers.StopAsync(id, ct);
+            var unattended = _completions is not null && rec.Mode != SessionMode.Interactive;
+            if (unattended)
+            {
+                var last = NativeTranscript.Parse(await _store.GetTranscriptAsync(id, ct))
+                    .LastOrDefault(e => e.Role is "assistant" or "user" or "boundary");
+                await CompleteAsync(rec, body.Status == "Succeeded" ? "done" : "failed",
+                    last?.Role == "assistant" ? last.Text : null,
+                    body.Status == "Failed" ? body.Reason ?? rec.FailureReason ?? "Agent exited unsuccessfully." : null, ct);
+            }
             await NotifyAllAsync(rec, body.Status == "Succeeded" ? "finished" : "failed",
-                body.Status == "Succeeded" ? "Task completed." : "Session failed.", ct);
+                body.Status == "Succeeded" ? "Task completed." : "Session failed.", ct, skipChat: unattended);
         }
         return NoContent();
     }
@@ -170,6 +202,7 @@ public sealed class InternalController : ControllerBase
     {
         var rec = await AuthAsync(id, ct);
         if (rec is null) return Unauthorized();
+        if (_completions is not null) await _completions.ResetAsync(id, false, ct);
         // A reply can start another turn without reattaching the terminal. The old question
         // would otherwise keep overriding live activity until the next socket connection.
         await _store.SetQuestionPendingAsync(id, false, ct);
@@ -183,6 +216,15 @@ public sealed class InternalController : ControllerBase
         var rec = await AuthAsync(id, ct);
         if (rec is null) return Unauthorized();
 
+        var stop = body.Event == "turn-ended";
+        var completion = _completions is not null && (stop || body.Idle == true || rec.Agent == AgentKind.Cursor)
+            && await _completions.TrackedAsync(id, ct);
+        if (completion)
+            await CompleteAsync(rec, body.Message.TrimEnd().EndsWith('?') ? "waiting for you" : "done", body.Message, null, ct);
+        // Claude Stop is an early signal for chat input only. Its later idle notification
+        // still reaches the other integrations and opens threads for ordinary web turns.
+        if (stop) return NoContent();
+
         // An idle notification still opens the chat thread (the relays create one only on a
         // "question"), but it asks nothing: pending, it put "waiting on you" on every idle Claude
         // session in agents_list, the sidebar and the Workspace until the next prompt (#343).
@@ -192,7 +234,7 @@ public sealed class InternalController : ControllerBase
         await NotifyAllAsync(rec, body.Event ?? "question",
             string.IsNullOrWhiteSpace(body.Message)
                 ? "The agent is waiting for your reply."
-                : await _svc.MaskSessionSecretsAsync(id, body.Message, ct), ct);
+                : await _svc.MaskSessionSecretsAsync(id, body.Message, ct), ct, skipChat: completion);
         return NoContent();
     }
 

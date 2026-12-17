@@ -39,14 +39,16 @@ public sealed class SlackSocketModeService : BackgroundService
     private readonly string _frontendOrigin;
     private readonly ILogger<SlackSocketModeService> _log;
     private readonly DecisionRequestService? _decisions;
+    private readonly ChatCompletions? _completions;
     private readonly IDecisionRequestStore? _decisionRequests;
 
     public SlackSocketModeService(SlackOptions opts, IEnterpriseLicense license, SlackClient slack,
         SlackThreadStore threads, AgentHub.Api.Permissions.PermissionStore permissions,
         ISessionService sessions, UserDirectory users, ChatRepoService repos, WorkingIndicator indicator,
         IAgentPodRequests pods, SlackSenderGate senders, IConfiguration cfg, ILogger<SlackSocketModeService> log,
-        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null)
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null)
     {
+        _completions = completions;
         _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods; _senders = senders;
         _opts = opts; _license = license; _slack = slack; _threads = threads; _permissions = permissions;
@@ -187,7 +189,8 @@ public sealed class SlackSocketModeService : BackgroundService
 
         try
         {
-            await AgentTerminal.SendInputAsync(_pods, thread.SessionId, podIp, _agentPort, textReply, ct);
+            await AgentTerminal.SendInputAsync(_pods, thread.SessionId, podIp, _agentPort, textReply, ct,
+                _completions is null ? null : () => _completions.BeginAsync(thread.SessionId, thread.Owner, "slack", ct));
         }
         catch (AgentPodNotConfirmedException)
         {

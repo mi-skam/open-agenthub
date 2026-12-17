@@ -4,6 +4,7 @@
 // open-core. Source-available under the Open AgentHub Enterprise License
 // (see ee/LICENSE); a valid subscription is required for production use.
 // -----------------------------------------------------------------------------
+using AgentHub.Api.Chat;
 using AgentHub.Api.Licensing;
 using AgentHub.Api.Notifications;
 using AgentHub.Api.Persistence;
@@ -17,8 +18,11 @@ namespace AgentHub.Api.Ee.Slack;
 /// whole conversation accumulates in one thread. Replies are handled by
 /// <see cref="SlackSocketModeService"/>. Requires a valid enterprise license.
 /// </summary>
-public sealed class SlackNotifier : INotifier, ISessionExpiryNotifier
+public sealed class SlackNotifier : ICompletionObserver, ISessionExpiryNotifier
 {
+    public string Platform => "slack";
+    private readonly ChatCompletions? _completions;
+    private readonly UserDirectory? _users;
     private readonly SlackOptions _opts;
     private readonly IEnterpriseLicense _license;
     private readonly SlackClient _slack;
@@ -30,12 +34,37 @@ public sealed class SlackNotifier : INotifier, ISessionExpiryNotifier
 
     public SlackNotifier(SlackOptions opts, IEnterpriseLicense license, SlackClient slack,
         SlackThreadStore threads, ISlackTargetResolver resolver, AgentHub.Api.Chat.WorkingIndicator indicator,
-        IConfiguration cfg, ILogger<SlackNotifier> log)
+        IConfiguration cfg, ILogger<SlackNotifier> log, ChatCompletions? completions = null, UserDirectory? users = null)
     {
+        _completions = completions;
+        _users = users;
         _opts = opts; _license = license; _slack = slack; _threads = threads; _resolver = resolver;
         _indicator = indicator;
         _frontendOrigin = (cfg["FrontendOrigin"] ?? "").TrimEnd('/');
         _log = log;
+    }
+
+    public async Task CompleteAsync(SessionRecord s, string message, CancellationToken ct)
+    {
+        if (!_opts.CanPost || !_license.Enabled || _users is null) return;
+        var user = await _users.GetAsync(s.Owner, ct);
+        if (user is not { SlackEnabled: true }) return;
+        // A global fallback may include people with no access to the session.
+        if (string.IsNullOrWhiteSpace(user.SlackChannelOverride) && string.IsNullOrWhiteSpace(user.Email)) return;
+        _resolver.Invalidate(s.Owner);
+        var channel = await _resolver.ResolveAsync(s.Owner, ct);
+        if (channel is null) return;
+        var thread = await _threads.GetBySessionAsync(s.Id, ct);
+        if (thread?.Owner != s.Owner || thread.Channel != channel) thread = null;
+        _indicator.Stop(s.Id);
+        if (thread?.StatusTs is { } status)
+        {
+            await _slack.DeleteMessageAsync(channel, status, ct);
+            await _threads.SetStatusTsAsync(s.Id, null, ct);
+        }
+        var ts = await _slack.PostMessageAsync(channel, Escape(message), thread?.ThreadTs, ct);
+        if (ts is not null && thread is null)
+            await _threads.UpsertAsync(new SlackThread(s.Id, s.Owner, channel, ts), ct);
     }
 
     public async Task<INotifier> PrepareExpiryAsync(SessionRecord session, CancellationToken ct = default)
@@ -119,6 +148,7 @@ public sealed class SlackNotifier : INotifier, ISessionExpiryNotifier
                     _log.LogWarning("Slack chunk {Index}/{Count} failed for session {Id} — stopping to avoid silent gaps", i + 1, messages.Count, s.Id);
                     break;
                 }
+                if (i == 0 && _completions is not null) await _completions.AnsweredAsync(s, Platform, ct);
             }
         }
         catch (Exception ex) { _log.LogWarning(ex, "Slack notify failed for session {Id}", s.Id); }

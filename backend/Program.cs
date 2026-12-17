@@ -252,6 +252,8 @@ builder.Services.AddSingleton<AgentHub.Api.Persistence.IAccountPurgeStore, Agent
 builder.Services.AddSingleton<AgentHub.Api.Services.AccountDeletionService>();
 
 // Community chat integrations (Telegram/Signal): session-to-conversation bindings.
+builder.Services.AddSingleton<AgentHub.Api.Chat.ChatCompletions>();
+builder.Services.AddHostedService<AgentHub.Api.Chat.ChatCompletionWorker>();
 builder.Services.AddSingleton<AgentHub.Api.Chat.ChatBindingStore>();
 builder.Services.AddSingleton<AgentHub.Api.Chat.IChatSessionCleanup>(sp => sp.GetRequiredService<AgentHub.Api.Chat.ChatBindingStore>());
 builder.Services.AddSingleton<AgentHub.Api.Chat.WorkingIndicator>();
@@ -618,6 +620,7 @@ await AgentHub.Api.Persistence.SchemaMigrationLock.RunAsync(app.Configuration, a
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IUsageStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IExecutionUsageSnapshots>().InitializeAsync();
         // Thread deletion archives into the shared tombstone schema, so it must exist first.
+        await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Chat.ChatCompletions>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Chat.ChatBindingStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Ee.Slack.SlackThreadStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Chat.ChatLinkCodeStore>().InitializeAsync();
