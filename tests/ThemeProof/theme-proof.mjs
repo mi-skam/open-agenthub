@@ -36,8 +36,8 @@ const entries = [
   { role: 'result', text: '2 broken links found' },
   { role: 'assistant', text: 'Two links were broken; I fixed them in `docs/upgrade.md`. Waiting for approval to push.' }
 ]
-const diff = { comparison: 'worktree', files: [{ path: 'docs/upgrade.md', status: 'modified', additions: 2, deletions: 2,
-  patch: '@@ -10,4 +10,4 @@\n Upgrade steps\n-See https://example.com/old-page\n+See https://example.com/upgrade\n-Old line\n+New line\n context' }] }
+const diff = { comparison: 'base', repositories: [{ path: 'docs-site', base: 'a1b2c3d4e5f6a7b8', files: [{ path: 'docs/upgrade.md',
+  patch: '@@ -10,4 +10,4 @@\n Upgrade steps\n-See https://example.com/old-page\n+See https://example.com/upgrade\n-Old line\n+New line\n context' }] }] }
 
 function api(path, method) {
   if (path === '/api/config') return { authority: '', version: '2.4.0-proof' }
@@ -55,6 +55,7 @@ function api(path, method) {
   if (path.endsWith('/files/presentation')) return { revision: 0, fileId: null }
   if (path.endsWith('/files')) return [{ id: 'f'.repeat(32), name: 'release-notes.md', mimeType: 'text/markdown', size: 2048, state: 'Ready' }]
   if (path.endsWith('/diff')) return diff
+  if (path.endsWith('/content')) return '# Release notes 2.4\n\n- Faster uploads\n- **Light theme**'
   if (path.endsWith('/messages')) return []
   if (path === '/api/usage/summary') return { totalUsd: 12.4, sessions: 6, days: [] }
   if (path.endsWith('/browser')) return { phase: 'Running' }
@@ -70,6 +71,7 @@ async function newPage(browser, { theme, width, system = 'dark' }) {
     const url = new URL(route.request().url())
     const data = api(url.pathname, route.request().method())
     if (data === null) unknown.add(`${route.request().method()} ${url.pathname}`)
+    if (typeof data === 'string') return route.fulfill({ status: 200, contentType: 'text/markdown', body: data })
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data ?? []) })
   })
   // Every terminal socket prints the same ANSI sample, so the terminal screenshots show all
@@ -91,19 +93,26 @@ async function newPage(browser, { theme, width, system = 'dark' }) {
   return { context, page, errors }
 }
 
+// Files sits in the session's "⋯" menu, which renders its items only while open.
+async function openFiles(page) {
+  if (!await page.locator('[data-open-files]').count()) await page.locator('[data-session-menu-toggle]').first().dispatchEvent('click')
+  await page.locator('[data-open-files]').dispatchEvent('click')
+  await page.waitForTimeout(500)
+}
+
 const SCREENS = {
   'sign-in': { config: { authority: 'https://idp.example.com', clientId: 'agenthub' }, path: '/' },
   home: { path: '/' },
   sessions: { path: '/', action: async page => { await page.getByText('All sessions').dispatchEvent('click') } },
   workspace: { path: '/s/s-run', wait: '[data-approval]' },
   'workspace-question': { path: '/s/s-ask' },
-  files: { path: '/s/s-run', action: async page => { await page.click('[data-open-files]').catch(() => {}) } },
+  files: { path: '/s/s-run', action: openFiles },
   changes: { path: '/s/s-run', action: async page => {
-    await page.click('[data-open-files]').catch(() => {})
-    await page.getByRole('tab', { name: /changes/i }).click().catch(() => {})
+    await openFiles(page)
+    await page.locator('[data-files-view="changes"]').dispatchEvent('click')
   } },
   terminal: { path: '/s/s-run', action: async page => { await page.getByRole('button', { name: 'Terminal', exact: true }).dispatchEvent('click') } },
-  'new-session': { path: '/', action: async page => { await page.getByText(/give an agent a task|new session/i).first().click().catch(() => {}) } },
+  'new-session': { path: '/', action: async page => { await page.getByText(/give an agent a task/i).first().dispatchEvent('click') } },
   'settings-interface': { path: '/settings/interface' },
   'admin-users': { path: '/settings/users' }
 }
