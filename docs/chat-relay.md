@@ -129,3 +129,12 @@ do not affect matching. A bare `#` gives a usage hint and leaves the active sess
 Normalization lives in `ChatFormatting` rather than each relay, so displayed tags and
 bare prefixes follow the same uniqueness and owner checks. Status and reply routing use
 bindings or message context, not typed tags; the thread-based relay has no tag command.
+
+## Current notification settings
+
+Read the owner's notification choice before reusing a conversation. Cache only the
+email-to-DM lookup. Invalidating a local cache on save misses changes handled by
+another replica. A Slack `!new` command explicitly chooses its conversation, so record
+the override at creation and honour that conversation until the override changes.
+For older threads without that snapshot, use the current destination. Start a new
+thread there because a thread timestamp belongs to its original conversation.

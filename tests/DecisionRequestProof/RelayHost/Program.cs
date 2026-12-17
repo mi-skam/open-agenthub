@@ -237,7 +237,7 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
 
 sealed class DirectMessages : ISlackTargetResolver
 {
-    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("D0" + owner.ToUpperInvariant());
+    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("C0PROOF");
     public void Invalidate(string owner) { }
 }
 
