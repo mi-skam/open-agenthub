@@ -14,6 +14,24 @@ describe('chat attachments', () => {
       .toBe('file_too_large')
   })
 
+  it('distinguishes browser limits, ingress rejections and session quotas', async () => {
+    const image = { name: 'image.png', type: 'image/png', size: 20 * 1024 * 1024 }
+    expect(validateAttachmentBatch([image]).accepted).toHaveLength(1)
+    expect(validateAttachmentBatch([{ ...image, size: image.size + 1 }]).errors[0].message).toContain('20 MiB')
+    const queue = createAttachmentQueue({ sessionId: 's1', api: {
+      reserveSessionFile: async () => ({ file: { id: 'f1' }, upload: { kind: 'proxy', url: '/upload' } }),
+      uploadSessionFile: async () => { throw Object.assign(new Error('413 <html>Too Large</html>'), { status: 413 }) }
+    } })
+    const [item] = queue.add([image])
+    await item.promise
+    expect(item.error).toContain('too large for the server')
+    expect(item.error).not.toContain('20 MiB')
+    expect(attachmentErrorMessage({ code: 'session_file_bytes_exceeded' })).toContain('storage limit')
+    expect(attachmentErrorMessage({ code: 'session_file_count_exceeded' })).toContain('file limit')
+    expect(attachmentErrorMessage({ status: 413, message: '{"code":"attachment_bytes_exceeded"}' })).toContain('message size')
+    expect(attachmentErrorMessage({ status: 502 })).toBe('Upload failed. Try again.')
+  })
+
   it('accepts MP4 and WebM video, held to the message limit like any upload', () => {
     const video = (name, type, size = 12) => new File([new Uint8Array(size)], name, { type })
     expect(validateAttachmentBatch([video('demo.mp4', 'video/mp4'), video('demo.webm', 'video/webm')]).accepted)
