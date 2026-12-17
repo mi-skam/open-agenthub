@@ -112,7 +112,7 @@ public class TranscriptTailTests
             "current" => (whole, Lines(turns - 20, 20)),
             "frozen-overlapping" => (whole, Lines(turns - 5, 30)),
             "frozen-apart" => (whole, Lines(turns + 100, 3)),
-            _ => ((string?)null, Lines(0, 3)),
+            _ => (null, Lines(0, 3)),
         };
         var store = new RangeStore();
         if (stored is not null) store[Key] = stored;

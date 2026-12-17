@@ -1,9 +1,10 @@
 namespace AgentHub.Api.Storage;
 
-/// <summary>Reads several streams one after the other, and disposes them with itself.</summary>
-public sealed class ConcatenatedStream(IReadOnlyList<Stream> parts) : Stream
+/// <summary>Reads a stream to its end, then a block of bytes; disposes the stream with itself.</summary>
+public sealed class ConcatenatedStream(Stream head, ReadOnlyMemory<byte> tail) : Stream
 {
-    private int _current;
+    private bool _headDone;
+    private int _tailRead;
 
     public override bool CanRead => true;
     public override bool CanSeek => false;
@@ -16,13 +17,17 @@ public sealed class ConcatenatedStream(IReadOnlyList<Stream> parts) : Stream
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
     {
-        while (_current < parts.Count)
+        if (buffer.Length == 0) return 0;
+        if (!_headDone)
         {
-            var read = await parts[_current].ReadAsync(buffer, ct);
-            if (read > 0 || buffer.Length == 0) return read;
-            _current++;
+            var read = await head.ReadAsync(buffer, ct);
+            if (read > 0) return read;
+            _headDone = true;
         }
-        return 0;
+        var count = Math.Min(buffer.Length, tail.Length - _tailRead);
+        tail.Slice(_tailRead, count).CopyTo(buffer);
+        _tailRead += count;
+        return count;
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
@@ -35,13 +40,13 @@ public sealed class ConcatenatedStream(IReadOnlyList<Stream> parts) : Stream
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) foreach (var part in parts) part.Dispose();
+        if (disposing) head.Dispose();
         base.Dispose(disposing);
     }
 
     public override async ValueTask DisposeAsync()
     {
-        foreach (var part in parts) await part.DisposeAsync();
+        await head.DisposeAsync();
         await base.DisposeAsync();
     }
 }

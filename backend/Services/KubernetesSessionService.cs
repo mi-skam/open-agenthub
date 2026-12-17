@@ -2605,11 +2605,10 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         {
             var prefix = window.StartByte + Encoding.UTF8.GetByteCount(window.Text.AsSpan(0, join));
             var head = prefix == 0 ? Stream.Null : await _artifacts.OpenReadRangeAsync(sources.Key, 0, prefix, ct) ?? Stream.Null;
-            return new ConcatenatedStream([head, new MemoryStream(tailBytes, writable: false)]);
+            return new ConcatenatedStream(head, tailBytes);
         }
-        byte[] separator = window.Text.EndsWith('\n') ? [] : "\n"u8.ToArray();
-        return new ConcatenatedStream([await OpenWholeAsync(sources.Key, ct), new MemoryStream(separator, writable: false),
-            new MemoryStream(tailBytes, writable: false)]);
+        var appended = window.Text.EndsWith('\n') ? tailBytes : [(byte)'\n', .. tailBytes];
+        return new ConcatenatedStream(await OpenWholeAsync(sources.Key, ct), appended);
     }
 
     private async Task<Stream> OpenWholeAsync(string key, CancellationToken ct)
