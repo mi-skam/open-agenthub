@@ -162,6 +162,23 @@ public class TranscriptTailTests
         Assert.Equal(0, store.TextReads);
     }
 
+    // #620: a copy trimmed to the window fits it, so only its first line says it was cut.
+    [Fact]
+    public async Task A_trimmed_copy_shows_the_marker_and_resumes_without_its_line()
+    {
+        var kept = Lines(500, 20);
+        var store = new RangeStore { [Key] = TranscriptTail.TrimmedLine + kept };
+        var service = Service(store, new Sessions());
+
+        var entries = (await service.GetConversationAsync("alice", "s"))!;
+        Assert.Equal("boundary", entries[0].Role);
+        Assert.Equal(21, entries.Count);
+
+        await using var stream = (await service.OpenTranscriptFileAsync("alice", "s"))!;
+        using var reader = new StreamReader(stream);
+        Assert.Equal(kept, await reader.ReadToEndAsync());
+    }
+
     [Fact]
     public async Task An_unknown_session_has_no_resume_file()
         => Assert.Null(await Service(new RangeStore(), new Sessions()).OpenTranscriptFileAsync("alice", "other"));

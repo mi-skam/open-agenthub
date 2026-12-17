@@ -2578,7 +2578,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (await TranscriptSourcesAsync(owner, id, ct) is not { } sources) return null;
         var key = sources.Key;
         var tail = await sources.ReadTail(ct);
-        var window = await TranscriptTail.ReadAsync(_artifacts, key, TranscriptTail.MaxBytes, ct);
+        var window = await TranscriptTail.ReadAsync(_artifacts, key, TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct);
         if (window is null || (window.Text.Length == 0 && !window.Cut))
             return tail is null ? new TranscriptPlan(null, 0, null) : new TranscriptPlan(null, 0, Encoding.UTF8.GetBytes(tail));
         if (string.IsNullOrEmpty(tail) || window.Text.Contains(tail, StringComparison.Ordinal))
@@ -2619,7 +2619,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         }
         // The join lies before the window: the newest part before it, then the tail.
         var before = await TranscriptTail.ReadAsync(_artifacts, (await TranscriptSourcesAsync(owner, id, ct))!.Value.Key,
-            TranscriptTail.MaxBytes, ct, end: keep);
+            TranscriptTail.Bytes(_opts.HistoryMaxMiB), ct, end: keep);
         return new TranscriptTail((before?.Text ?? "") + tail, before?.StartByte ?? 0);
     }
 
@@ -2635,14 +2635,21 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (await PlanTranscriptAsync(owner, id, ct) is not { } plan) return null;
         if (plan.Window is null) return plan.Tail is null ? null : new MemoryStream(plan.Tail, writable: false);
         var key = (await TranscriptSourcesAsync(owner, id, ct))!.Value.Key;
-        var head = plan.Keep switch
+        // A trimmed copy's first line is ours, not the CLI's: the pod must not write it into its file.
+        var origin = await StartsWithTrimmedLineAsync(key, ct) ? TranscriptTail.TrimmedLineBytes : 0;
+        var end = plan.Keep ?? (await _artifacts.HeadAsync(key, ct))?.Size;
+        var head = end switch
         {
-            null => await OpenWholeAsync(key, ct),
-            0 => Stream.Null,
-            { } keep => await _artifacts.OpenReadRangeAsync(key, 0, keep, ct) ?? Stream.Null,
+            null when origin == 0 => await OpenWholeAsync(key, ct),
+            null => Stream.Null,
+            { } stop when stop <= origin => Stream.Null,
+            { } stop => await _artifacts.OpenReadRangeAsync(key, origin, stop - origin, ct) ?? Stream.Null,
         };
         return plan.Tail is null ? head : new ConcatenatedStream(head, plan.Tail);
     }
+
+    private async Task<bool> StartsWithTrimmedLineAsync(string key, CancellationToken ct)
+        => await ObjectHoldsAsync(key, 0, Encoding.UTF8.GetBytes(TranscriptTail.TrimmedLine), ct);
 
     private async Task<bool> ObjectHoldsAsync(string key, long at, byte[] expected, CancellationToken ct)
     {
@@ -2978,7 +2985,8 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
                 TelemetryOtlpEndpoint = _opts.TelemetryOtlpEndpoint,
                 AccountLimitThreshold = Math.Clamp(_opts.AccountLimitThreshold, 1, 100),
                 StalledTurnNoticeMinutes = Math.Clamp(_opts.StalledTurnNoticeMinutes, 0, 1440),
-                StalledTurnInterruptMinutes = Math.Clamp(_opts.StalledTurnInterruptMinutes, 0, 1440)
+                StalledTurnInterruptMinutes = Math.Clamp(_opts.StalledTurnInterruptMinutes, 0, 1440),
+                HistoryMaxBytes = TranscriptTail.Bytes(_opts.HistoryMaxMiB)
             }
         };
     }
@@ -3243,4 +3251,8 @@ public sealed class AgentHubOptions
     /// <summary>Minutes without progress after which the runtime interrupts an Autonomous or
     /// Scheduled run, which nobody watches; 0 turns it off. Never applies to Interactive sessions.</summary>
     public int StalledTurnInterruptMinutes { get; set; } = 60;
+    /// <summary>MiB of a session's transcript kept for its readable history: read from storage,
+    /// followed live and uploaded by the pod (docs/transcripts.md, #620). Clamped to
+    /// <see cref="TranscriptTail.MinMiB"/>..<see cref="TranscriptTail.MaxMiB"/>.</summary>
+    public int HistoryMaxMiB { get; set; } = TranscriptTail.DefaultMiB;
 }

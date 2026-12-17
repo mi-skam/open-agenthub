@@ -2,7 +2,7 @@
 // real Claude driver on AGENTHUB_PORT (the backend's AgentHub__AgentPort), serving the session's
 // transcript through its real /agenthub/transcript route. The CLI itself is a stand-in that
 // sleeps (no model, no login); the transcript is the generated file, placed where the driver
-// looks for it. Run: [RESTORE_FRACTION=0.9] node live.mjs <repo> <session-id> <transcript.jsonl> [port]
+// looks for it. Run: [RESTORE_FRACTION=0.9] [UPLOADS=1] node live.mjs <repo> <session-id> <transcript.jsonl> [port]
 // Needs the pod (kubelet stand-in) to be Running with podIP 127.0.0.1.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -36,6 +36,9 @@ const env = {
   AGENTHUB_SESSION_ID: id, AGENTHUB_CALLBACK_URL: podEnv.AGENTHUB_CALLBACK_URL, AGENTHUB_CALLBACK_TOKEN: podEnv.AGENTHUB_CALLBACK_TOKEN,
   AGENTHUB_CLAUDE_SESSION_ID: uuid, AGENTHUB_WORKDIR: work, AGENTHUB_SKILLS_SYNC_SECONDS: '0',
   ...(podEnv.AGENTHUB_RESUME ? { AGENTHUB_RESUME: podEnv.AGENTHUB_RESUME } : {}),
+  ...(podEnv.AGENTHUB_HISTORY_MAX_BYTES ? { AGENTHUB_HISTORY_MAX_BYTES: podEnv.AGENTHUB_HISTORY_MAX_BYTES } : {}),
+  // UPLOADS=1: the transcript also goes to object storage through the pod's own presigned url.
+  ...(process.env.UPLOADS === '1' ? { AGENTHUB_TRANSCRIPT_PUT_URL: podEnv.AGENTHUB_TRANSCRIPT_PUT_URL } : {}),
   NODE_PATH: process.env.NODE_PATH || '/opt/session-agent/node_modules'
 }
 const child = spawn('node', [path.join(repo, 'agent-runtime/common/server.js')], { cwd: work, env, stdio: ['ignore', 'pipe', 'pipe'] })

@@ -8,6 +8,7 @@ import { initials } from '../lib/text.js'
 import { isLicenseError } from '../lib/license.js'
 import LicenseGate from './LicenseGate.vue'
 import RecipientPicker from './RecipientPicker.vue'
+import { groupLabel, groupName, groupSource } from '../lib/groups.js'
 
 const props = defineProps({ project: { type: Object, required: true } })
 defineEmits(['close'])
@@ -25,7 +26,7 @@ const searched = ref(false)
 const chosen = ref(null)
 const suggestions = computed(() => kind.value === 'user'
   ? users.value.map(person => ({ value: person.username, label: person.displayName || person.username, detail: `Username: ${person.username}` }))
-  : groups.value.map(group => ({ value: group, label: group })))
+  : groups.value.map(group => ({ value: group, label: groupLabel(group) })))
 // A selection belongs to the kind it was made under; a user picked and then switched to Group
 // would otherwise be sent as a group name.
 watch(kind, () => { chosen.value = null })
@@ -119,7 +120,7 @@ onUnmounted(() => { ++generation; clearTimeout(timer) })
           <div v-for="share in [...teams, ...people]" :key="share.subjectType + ':' + share.subject" class="person"
             :data-project-share-entry="share.subjectType + ':' + share.subject">
             <span class="avatar">{{ share.subjectType === 'group' ? '#' : initials(share.subject) }}</span>
-            <span class="pname">{{ share.subject }}<small v-if="share.subjectType === 'group'"> · group</small></span>
+            <span class="pname">{{ share.subjectType === 'group' ? groupName(share.subject) : share.subject }}<small v-if="share.subjectType === 'group'"> · group · {{ groupSource(share.subject) }}</small></span>
             <select class="fit" :value="share.role" :data-project-share-entry-role="share.subjectType + ':' + share.subject" @change="setRole(share, $event.target.value)"><option>Viewer</option><option>Collaborator</option><option>Remove</option></select>
           </div>
         </section>
