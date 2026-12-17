@@ -67,3 +67,5 @@ foreach ($case in @(
 }
 
 Write-Output 'Bundled speech-to-text Helm assertions passed.'
+# The expected render failures above leave LASTEXITCODE at 1, which the runner would report.
+exit 0
