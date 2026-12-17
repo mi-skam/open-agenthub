@@ -69,6 +69,8 @@ public sealed class DecisionRequestService(
     /// forgotten request does not sit in the inbox for good.</summary>
     public const int MaxDeadlineMinutes = 7 * 24 * 60;
     public const string EventKind = "decisions";
+    /// <summary>The notifier event of a new request.</summary>
+    public const string EventType = "decision";
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly string? _origin = configuration?["FrontendOrigin"]?.TrimEnd('/');
@@ -290,11 +292,13 @@ public sealed class DecisionRequestService(
             catch (Exception e) when (e is not OperationCanceledException)
             { log?.LogWarning(e, "A decision observer failed on a new request"); }
         }
-        // The relays that do not observe decisions yet still tell the owner there is one, with a
-        // link; the answer itself is given in the web app.
+        // Telegram and Slack post the request themselves, with buttons, as observers above. The
+        // event has a type of its own so that their notifiers, which open a conversation and route
+        // its plain replies into the terminal on "question", stay out of it; the notifiers without
+        // an observer (Signal, the n8n webhook) still tell the owner, with a link to answer.
         var link = _origin is null ? "the web app" : $"{_origin}/s/{Uri.EscapeDataString(session.Id)}?decision={request.Id}";
         var options = request.Options.Count == 0 ? "" : $" Options: {string.Join(" | ", request.Options)}.";
-        await Task.WhenAll(notifiers.Select(n => n.NotifyAsync(session, "question",
+        await Task.WhenAll(notifiers.Select(n => n.NotifyAsync(session, EventType,
             $"The agent asks for a decision: {request.Question}{options} Answer in {link}", ct)));
     }
 

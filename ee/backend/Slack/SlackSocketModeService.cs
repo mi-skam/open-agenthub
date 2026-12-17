@@ -38,12 +38,16 @@ public sealed class SlackSocketModeService : BackgroundService
     private readonly int _agentPort;
     private readonly string _frontendOrigin;
     private readonly ILogger<SlackSocketModeService> _log;
+    private readonly DecisionRequestService? _decisions;
+    private readonly IDecisionRequestStore? _decisionRequests;
 
     public SlackSocketModeService(SlackOptions opts, IEnterpriseLicense license, SlackClient slack,
         SlackThreadStore threads, AgentHub.Api.Permissions.PermissionStore permissions,
         ISessionService sessions, UserDirectory users, ChatRepoService repos, WorkingIndicator indicator,
-        IAgentPodRequests pods, SlackSenderGate senders, IConfiguration cfg, ILogger<SlackSocketModeService> log)
+        IAgentPodRequests pods, SlackSenderGate senders, IConfiguration cfg, ILogger<SlackSocketModeService> log,
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null)
     {
+        _decisions = decisions; _decisionRequests = decisionRequests;
         _pods = pods; _senders = senders;
         _opts = opts; _license = license; _slack = slack; _threads = threads; _permissions = permissions;
         _sessions = sessions; _users = users; _repos = repos; _indicator = indicator;
@@ -320,10 +324,21 @@ public sealed class SlackSocketModeService : BackgroundService
     private async Task HandleInteractiveCoreAsync(JsonElement root, CancellationToken ct)
     {
         if (!root.TryGetProperty("payload", out var p)) return;
-        if (!p.TryGetProperty("type", out var pt) || pt.GetString() != "block_actions") return;
+        var payloadType = p.TryGetProperty("type", out var pt) ? pt.GetString() : null;
+        if (payloadType == "view_submission")
+        {
+            await HandleDecisionModalAsync(p, ct);
+            return;
+        }
+        if (payloadType != "block_actions") return;
         if (!p.TryGetProperty("actions", out var actions) || actions.GetArrayLength() == 0) return;
 
         var actionId = actions[0].TryGetProperty("action_id", out var a) ? a.GetString() ?? "" : "";
+        if (DecisionAction.TryParse(actionId, out var option, out var decisionId))
+        {
+            await HandleDecisionClickAsync(p, decisionId, option, ct);
+            return;
+        }
         if (!PermissionAction.TryParse(actionId, out var decision, out var reqId)) return;
 
         var u = p.TryGetProperty("user", out var userValue) && userValue.ValueKind == JsonValueKind.Object ? userValue : default;
@@ -369,6 +384,94 @@ public sealed class SlackSocketModeService : BackgroundService
         if (channel is not null && ts is not null)
             await _slack.UpdateMessageAsync(channel, ts,
                 $"{verb} — *{Escape(resolved.Tool)}*{suffix}" + (user is null ? "" : $" · by {user}"), null, ct);
+    }
+
+    /// <summary>
+    /// A decision prompt's option button, or its "Type an answer…" button, which opens the modal.
+    /// The clicker must be allowed to write to the session (owner or Collaborator) and answers as
+    /// the AgentHub account their Slack identity maps to; <see cref="DecisionRequestService"/> then
+    /// applies the same rule as the web app, and <see cref="SlackDecisionRelay"/> closes every copy.
+    /// </summary>
+    private async Task HandleDecisionClickAsync(JsonElement p, string id, int? option, CancellationToken ct)
+    {
+        if (_decisions is null || _decisionRequests is null) return;
+        if (await _decisionRequests.GetAsync(id, ct) is not { } request) return;
+        var slackUser = SlackUserId(p);
+        var (channel, threadTs) = Container(p);
+        var principal = await DecisionSenderAsync(slackUser, request, channel, threadTs, ct);
+        if (principal is null) return;
+
+        if (option is null)
+        {
+            var trigger = p.TryGetProperty("trigger_id", out var t) ? t.GetString() : null;
+            if (trigger is null) return;
+            if (request.Status != DecisionRequest.Pending)
+            {
+                await NotifyDecisionAsync(channel, slackUser, threadTs, "This request was already answered, withdrawn or expired.", ct);
+                return;
+            }
+            await _slack.OpenViewAsync(trigger, SlackDecisionRelay.TextModal(request), ct);
+            return;
+        }
+        await AnswerDecisionAsync(principal, request, new DecisionAnswerBody(option, null), channel, slackUser, threadTs, ct);
+    }
+
+    /// <summary>The "Type an answer…" modal was submitted.</summary>
+    private async Task HandleDecisionModalAsync(JsonElement p, CancellationToken ct)
+    {
+        if (_decisions is null || _decisionRequests is null) return;
+        if (!p.TryGetProperty("view", out var view)) return;
+        if (!view.TryGetProperty("callback_id", out var cb) || cb.GetString() != SlackDecisionRelay.TextModalCallback) return;
+        var id = view.TryGetProperty("private_metadata", out var meta) ? meta.GetString() : null;
+        if (id is null || await _decisionRequests.GetAsync(id, ct) is not { } request) return;
+        var text = view.TryGetProperty("state", out var state) && state.TryGetProperty("values", out var values)
+            && values.TryGetProperty("answer", out var block) && block.TryGetProperty("text", out var input)
+            && input.TryGetProperty("value", out var value) ? value.GetString() : null;
+        var slackUser = SlackUserId(p);
+        // A modal has no channel of its own; refusals and results go to the request's prompt.
+        var prompt = request.Prompts.FirstOrDefault(x => x.Platform == SlackDecisionRelay.Platform);
+        var principal = await DecisionSenderAsync(slackUser, request, prompt?.Channel, null, ct);
+        if (principal is null) return;
+        await AnswerDecisionAsync(principal, request, new DecisionAnswerBody(null, text), prompt?.Channel, slackUser, null, ct);
+    }
+
+    private async Task<string?> DecisionSenderAsync(string? slackUser, DecisionRequest request, string? channel, string? threadTs,
+        CancellationToken ct)
+    {
+        var decision = await _senders.CheckAsync(slackUser, request.Owner, request.SessionId, ct);
+        if (decision.Allowed) return decision.Principal;
+        if (decision.Notice is { } notice && channel is not null && slackUser is not null)
+            await _slack.PostEphemeralAsync(channel, slackUser, notice, threadTs, ct);
+        return null;
+    }
+
+    private async Task AnswerDecisionAsync(string principal, DecisionRequest request, DecisionAnswerBody answer, string? channel,
+        string? slackUser, string? threadTs, CancellationToken ct)
+    {
+        try { await _decisions!.AnswerAsync(principal, request.Id, answer, SlackDecisionRelay.Platform, ct); }
+        catch (DecisionRefusedException refused)
+        {
+            await NotifyDecisionAsync(channel, slackUser, threadTs, refused.Code switch
+            {
+                "decision_closed" => "This request was already answered, withdrawn or expired.",
+                "decision_not_allowed" or "not_found" => "Your account cannot decide for this session.",
+                _ => $"The answer was not accepted ({refused.Code})."
+            }, ct);
+        }
+    }
+
+    private Task NotifyDecisionAsync(string? channel, string? slackUser, string? threadTs, string text, CancellationToken ct)
+        => channel is null || slackUser is null ? Task.CompletedTask
+            : _slack.PostEphemeralAsync(channel, slackUser, $":information_source: {text}", threadTs, ct);
+
+    private static string? SlackUserId(JsonElement p) =>
+        p.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("id", out var id) ? id.GetString() : null;
+
+    private static (string? Channel, string? ThreadTs) Container(JsonElement p)
+    {
+        if (!p.TryGetProperty("container", out var c) || c.ValueKind != JsonValueKind.Object) return (null, null);
+        return (c.TryGetProperty("channel_id", out var ch) ? ch.GetString() : null,
+            c.TryGetProperty("thread_ts", out var t) ? t.GetString() : null);
     }
 
     // Refusals go to the sender alone and never repeat what they sent: the thread belongs to

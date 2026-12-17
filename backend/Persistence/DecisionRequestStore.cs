@@ -38,7 +38,12 @@ public sealed record DecisionRequest
     public string? AnsweredVia { get; init; }
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public DateTime? ResolvedAt { get; init; }
+    /// <summary>Where the chat relays posted the request, so every copy can be closed with it.</summary>
+    public IReadOnlyList<DecisionPrompt> Prompts { get; init; } = [];
 }
+
+/// <summary>One relay's copy of a request: the platform, its conversation and the message.</summary>
+public sealed record DecisionPrompt(string Platform, string Channel, string MessageRef);
 
 public static class DecisionUrgency
 {
@@ -72,6 +77,10 @@ public interface IDecisionRequestStore
     /// <summary>Closes every pending request whose deadline has passed and returns them.</summary>
     Task<IReadOnlyList<DecisionRequest>> ExpireDueAsync(DateTime now, CancellationToken ct = default);
     Task DeleteBySessionAsync(string sessionId, CancellationToken ct = default);
+    /// <summary>Records where a relay posted the request.</summary>
+    Task AddPromptAsync(string id, DecisionPrompt prompt, CancellationToken ct = default);
+    /// <summary>The request a relay message belongs to — a reply to it is a typed answer.</summary>
+    Task<DecisionRequest?> FindByPromptAsync(string platform, string channel, string messageRef, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -105,6 +114,10 @@ public sealed class PostgresDecisionRequestStore(IConfiguration cfg) : IDecision
             );
             CREATE INDEX IF NOT EXISTS idx_decision_requests_session ON decision_requests(session_id, status);
             CREATE INDEX IF NOT EXISTS idx_decision_requests_deadline ON decision_requests(deadline_at) WHERE status = 'pending';
+            -- On the row rather than in a table of their own: the copies go with the request,
+            -- which goes with its session and its owner's account.
+            ALTER TABLE decision_requests ADD COLUMN IF NOT EXISTS relay_prompts JSONB NOT NULL DEFAULT '[]';
+            CREATE INDEX IF NOT EXISTS idx_decision_requests_prompts ON decision_requests USING GIN (relay_prompts);
             """;
         await SchemaScript.ApplyAsync(_db, nameof(PostgresDecisionRequestStore), ddl, ct);
     }
@@ -192,8 +205,26 @@ public sealed class PostgresDecisionRequestStore(IConfiguration cfg) : IDecision
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    private static readonly JsonSerializerOptions PromptJson = new(JsonSerializerDefaults.Web);
+
+    public async Task AddPromptAsync(string id, DecisionPrompt prompt, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand(
+            "UPDATE decision_requests SET relay_prompts = relay_prompts || @prompt::jsonb WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("prompt", JsonSerializer.Serialize(new[] { prompt }, PromptJson));
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<DecisionRequest?> FindByPromptAsync(string platform, string channel, string messageRef, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand($"{Select} WHERE relay_prompts @> @prompt::jsonb LIMIT 1");
+        cmd.Parameters.AddWithValue("prompt", JsonSerializer.Serialize(new[] { new DecisionPrompt(platform, channel, messageRef) }, PromptJson));
+        return (await ReadAsync(cmd, ct)).FirstOrDefault();
+    }
+
     private const string Columns = "id, session_id, owner, question, options_json, allow_text, context, urgency, deadline_at, "
-        + "status, answer, answer_option, answered_by, answered_via, created_at, resolved_at";
+        + "status, answer, answer_option, answered_by, answered_via, created_at, resolved_at, relay_prompts::text";
     private const string Select = $"SELECT {Columns} FROM decision_requests";
 
     private static async Task<IReadOnlyList<DecisionRequest>> ReadAsync(NpgsqlCommand cmd, CancellationToken ct)
@@ -218,7 +249,8 @@ public sealed class PostgresDecisionRequestStore(IConfiguration cfg) : IDecision
                 AnsweredBy = r.IsDBNull(12) ? null : r.GetString(12),
                 AnsweredVia = r.IsDBNull(13) ? null : r.GetString(13),
                 CreatedAt = r.GetDateTime(14),
-                ResolvedAt = r.IsDBNull(15) ? null : r.GetDateTime(15)
+                ResolvedAt = r.IsDBNull(15) ? null : r.GetDateTime(15),
+                Prompts = JsonSerializer.Deserialize<DecisionPrompt[]>(r.GetString(16), PromptJson) ?? []
             });
         return list;
     }
@@ -279,4 +311,14 @@ public sealed class InMemoryDecisionRequestStore : IDecisionRequestStore
             _items.TryRemove(id, out _);
         return Task.CompletedTask;
     }
+
+    public Task AddPromptAsync(string id, DecisionPrompt prompt, CancellationToken ct = default)
+    {
+        lock (_items)
+            if (_items.TryGetValue(id, out var current)) _items[id] = current with { Prompts = [.. current.Prompts, prompt] };
+        return Task.CompletedTask;
+    }
+
+    public Task<DecisionRequest?> FindByPromptAsync(string platform, string channel, string messageRef, CancellationToken ct = default) =>
+        Task.FromResult(_items.Values.FirstOrDefault(r => r.Prompts.Contains(new DecisionPrompt(platform, channel, messageRef))));
 }

@@ -58,3 +58,33 @@ CDP=http://<browser pod>:9222 APP=http://<this pod>:5173 HOST=http://127.0.0.1:8
 
 `WAIT_MINUTES` (model) sets the tool's `waitMinutes`. `EXIT_WAIT_MS` (proof) sets how long the
 script waits for the CLI after the answer. The script prints one `RESULT {...}` line.
+
+## In Telegram and Slack (#613 part C)
+
+`RelayHost/` is the same host plus the real relays: `TelegramDecisionRelay` and
+`SlackDecisionRelay`, `TelegramUpdateService` long-polling `getUpdates`, and
+`SlackSocketModeService` on a Socket Mode WebSocket. The relays talk to in-process stand-ins of the
+Bot API and the Slack Web API. Outbound `https://api.telegram.org` and `https://slack.com` calls
+are redirected to the stand-ins, so nothing leaves the pod. `alice`'s account is linked to Telegram
+chat 5, and each session has a Slack thread. `POST /__tg/update` and `POST /__slack/envelope`
+inject what a person does in the chat apps. `GET /__relay/calls` returns everything that was posted.
+
+`relay.mjs` acts in the chat apps while the CLI waits (`proof.mjs` with `ANSWER_BY=browser
+ANSWERER=… ANSWER_VIA=…`). It checks:
+- both relays posted the question, context and options as buttons (Telegram adds the reply hint,
+  Slack adds "Type an answer…").
+- `VIA=slack`: a viewer's and a stranger's clicks answer nothing and are told privately; the
+  collaborator's click answers.
+- `VIA=telegram`: the owner's button answers, and a late Slack click is told the request is closed.
+- either way, both copies then say who decided and through which app, with no buttons left.
+- nothing was typed into a terminal.
+
+```sh
+dotnet build tests/DecisionRequestProof/RelayHost -o $S/relayhost
+PROOF_URL=http://127.0.0.1:8613 ConnectionStrings__Postgres="…;Database=proof613c" dotnet $S/relayhost/RelayHost.dll > $S/host.log &
+AGENT=claude … ANSWER_BY=browser ANSWERER=carol ANSWER_VIA=slack ANSWER_AFTER=0 node tests/DecisionRequestProof/proof.mjs &
+HOST=http://127.0.0.1:8613 SESSION=s-claude VIA=slack HOST_LOG=$S/host.log node tests/DecisionRequestProof/relay.mjs
+```
+
+Use a fresh host for exact notice counts. `SlackSenderGate` tells each refused sender only once
+per session, and only in memory.
