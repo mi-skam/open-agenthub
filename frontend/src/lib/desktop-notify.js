@@ -7,14 +7,19 @@ const TERMINAL = { Succeeded: 'finished', Failed: 'failed' }
 
 /**
  * Detects sessions that newly need attention between two polling snapshots.
- * Only sessions present in BOTH snapshots can alert (new sessions on page
- * load never do). Returns [{ id, title, kind: 'question'|'finished'|'failed', question? }]: a
- * question dialog that opens (#361) alerts once with its question, even when questionPending
- * turns on in the same poll.
+ * State changes alert only for sessions present in BOTH snapshots. A session that is new in
+ * `next` alerts only when someone else shared it with the caller (#601): the list is the one
+ * place a recipient learns about a share, and a tab in the background would otherwise never
+ * hear of it. The caller must not pass the empty snapshot before its first load as `prev`, or
+ * every existing share would alert on page load.
+ * Returns [{ id, title, kind: 'question'|'finished'|'failed'|'shared'|'shared-project', question?, by? }]:
+ * a question dialog that opens (#361) alerts once with its question, even when questionPending
+ * turns on in the same poll; a share alert carries who shared it as `by`, and for a project the
+ * project's name as `title`.
  */
 export function detectAlerts(prev, next) {
   const before = new Map(prev.map(s => [s.id, s]))
-  const alerts = []
+  const alerts = [...detectShares(prev, next)]
   for (const s of next) {
     const old = before.get(s.id)
     if (!old) continue
@@ -23,6 +28,33 @@ export function detectAlerts(prev, next) {
     if (!old.questionOpen && s.questionOpen) alerts.push({ id: s.id, title: s.title, kind: 'question', ...(s.questionTitle ? { question: s.questionTitle } : {}) })
     else if (!old.questionPending && s.questionPending && !s.questionOpen) alerts.push({ id: s.id, title: s.title, kind: 'question' })
     else if (old.phase !== s.phase && Object.hasOwn(TERMINAL, s.phase)) alerts.push({ id: s.id, title: s.title, kind: TERMINAL[s.phase] })
+  }
+  return alerts
+}
+
+const isShared = s => !!s.accessRole && s.accessRole !== 'Owner'
+const projectKey = s => `${s.sharedBy || ''}\u0000${s.sharedViaProject}`
+
+/**
+ * Shares that are new in `next`. A project share opens every session in the project at once, so
+ * it alerts once per project rather than once per session, and a new session in a project that
+ * was already shared does not alert at all. A child reached through its parent's share
+ * (`inheritedFrom`) is covered by the parent's alert, or arrived later under a known share.
+ */
+function detectShares(prev, next) {
+  const known = new Set(prev.map(s => s.id))
+  const knownProjects = new Set(prev.filter(s => isShared(s) && s.sharedViaProject).map(projectKey))
+  const alerts = []
+  for (const s of next) {
+    if (known.has(s.id) || !isShared(s) || s.inheritedFrom) continue
+    if (s.sharedViaProject) {
+      const key = projectKey(s)
+      if (knownProjects.has(key)) continue
+      knownProjects.add(key)
+      alerts.push({ id: s.id, title: s.sharedViaProject, kind: 'shared-project', ...(s.sharedBy ? { by: s.sharedBy } : {}) })
+    } else {
+      alerts.push({ id: s.id, title: s.title, kind: 'shared', ...(s.sharedBy ? { by: s.sharedBy } : {}) })
+    }
   }
   return alerts
 }
@@ -56,14 +88,20 @@ export function showAlert(alert, onOpen) {
   const body = {
     question: 'is waiting for your reply',
     finished: 'finished',
-    failed: 'failed'
+    failed: 'failed',
+    shared: 'shared',
+    'shared-project': 'shared'
   }[alert.kind]
   if (!body) return
+  const sharer = alert.by || 'Someone'
   // Never throw: on some platforms (Chrome on Android, webviews) the page-context
   // constructor throws despite granted permission — the poll loop must survive that.
   try {
     // tag dedupes per session: a newer notification replaces the older one.
-    const n = new Notification('Open AgentHub', { body: alert.question ? `Session ${alert.title || alert.id} asks: ${alert.question}` : `Session ${alert.title || alert.id} ${body}.`, tag: `agenthub-${alert.id}` })
+    const text = alert.kind === 'shared' ? `${sharer} shared session ${alert.title || alert.id} with you.`
+      : alert.kind === 'shared-project' ? `${sharer} shared project ${alert.title} with you.`
+        : alert.question ? `Session ${alert.title || alert.id} asks: ${alert.question}` : `Session ${alert.title || alert.id} ${body}.`
+    const n = new Notification('Open AgentHub', { body: text, tag: `agenthub-${alert.id}` })
     n.onclick = () => { window.focus(); onOpen?.(alert.id); n.close() }
   } catch { /* notifications unavailable here — skip silently */ }
 }

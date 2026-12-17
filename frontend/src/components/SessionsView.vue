@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import ConvertSessionCard from './ConvertSessionCard.vue'
 import { QUESTION_OPEN, canPause, needsYou, questionTooltip, sessionStatus, statusStyle } from '../lib/status.js'
 import { sessionCapabilities } from '../lib/access.js'
-import { repoShortName, sessionMatches } from '../lib/text.js'
+import { repoShortName, sessionMatches, sessionRepoUrl } from '../lib/text.js'
 import { authLabel } from '../lib/agent.js'
 import { formatRemaining, isExpiringSoon } from '../lib/expiry.js'
 import { canConvert } from '../lib/conversion.js'
@@ -33,7 +33,7 @@ const projectName = computed(() => Object.fromEntries(props.projects.map(p => [p
 
 function groupKey(s) {
   switch (groupBy.value) {
-    case 'Repository': return repoShortName(s.repoUrl || s.repos?.[0]?.url || '') || 'No repository'
+    case 'Repository': return repoShortName(sessionRepoUrl(s)) || 'No repository'
     case 'Status': return sessionStatus(s)
     case 'None': return 'All sessions'
     default:
@@ -61,7 +61,7 @@ const counts = computed(() => ({
 }))
 
 function repoLine(s) {
-  const repo = repoShortName(s.repoUrl || s.repos?.[0]?.url || '')
+  const repo = repoShortName(sessionRepoUrl(s))
   return [repo, s.schedule].filter(Boolean).join(' · ')
 }
 </script>
