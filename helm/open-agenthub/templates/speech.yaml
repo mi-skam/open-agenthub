@@ -1,0 +1,202 @@
+{{- $speech := dig "dictation" "bundled" dict .Values.AsMap -}}
+{{- if $speech.enabled }}
+{{- if (dig "dictation" "endpoint" "" .Values.AsMap) }}
+{{- fail "dictation.endpoint and dictation.bundled.enabled exclude each other: the bundled service would run unused, or the endpoint would be silently ignored" }}
+{{- end }}
+{{- $known := dict
+  "small" "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
+  "base" "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" }}
+{{- $model := $speech.model | default "small" }}
+{{- $sha := $speech.modelSha256 | default (get $known $model) }}
+{{- if not (regexMatch "^[0-9a-f]{64}$" ($sha | default "")) }}
+{{- fail (printf "dictation.bundled.modelSha256 must be a sha256 hex digest for model %q" $model) }}
+{{- end }}
+{{- if not (regexMatch "^[A-Za-z0-9._-]+$" $model) }}
+{{- fail "dictation.bundled.model must be a plain file name" }}
+{{- end }}
+{{- $url := $speech.modelUrl | default (printf "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-%s.bin" $model) }}
+{{- if and (not $speech.modelUrl) (not (hasKey $known $model)) $speech.downloadModel }}
+{{- fail (printf "dictation.bundled.modelUrl is required for model %q" $model) }}
+{{- end }}
+{{- $cpu := toString (dig "resources" "limits" "cpu" "2" $speech) }}
+{{- $threads := int ($speech.threads | default 0) }}
+{{- if lt $threads 1 }}
+{{- $threads = hasSuffix "m" $cpu | ternary (div (atoi (trimSuffix "m" $cpu)) 1000) (int (float64 $cpu)) | int }}
+{{- if lt $threads 1 }}{{ $threads = 1 }}{{ end }}
+{{- end }}
+{{- $persist := dig "persistence" "enabled" true $speech }}
+{{- $access := dig "persistence" "accessMode" "ReadWriteOnce" $speech }}
+{{- if and $persist (eq $access "ReadWriteOnce") (gt (int ($speech.replicas | default 1)) 1) }}
+{{- fail "dictation.bundled.replicas > 1 needs persistence.accessMode ReadWriteMany or persistence.enabled=false: replicas on other nodes cannot mount a ReadWriteOnce volume" }}
+{{- end }}
+{{- if $persist }}
+# Holds only the model file; recordings are never written here (see the tmp volume below).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agenthub-speech-models
+  labels: {{ include "agenthub.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ $access }}]
+  {{- with dig "persistence" "storageClass" "" $speech }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources: { requests: { storage: {{ dig "persistence" "size" "2Gi" $speech }} } }
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agenthub-speech
+  labels: {{ include "agenthub.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $speech.replicas | default 1 }}
+  {{- if and $persist (eq $access "ReadWriteOnce") }}
+  # A ReadWriteOnce volume: the old pod has to release it before the new one mounts it.
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels: { app: agenthub-speech }
+  template:
+    metadata:
+      labels: { app: agenthub-speech }
+    spec:
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets: [{ name: {{ .Values.image.pullSecret }} }]
+      {{- end }}
+      automountServiceAccountToken: false
+      # The image runs as root by default but needs no privileges: verified as uid 1000 with a
+      # read-only root filesystem.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $speech.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $speech.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # A truncated or substituted download must never be loaded: the file is checked against
+        # a pinned digest on every start, and replaced only when it does not match.
+        - name: model
+          image: {{ $speech.image | quote }}
+          imagePullPolicy: {{ $speech.imagePullPolicy | default "IfNotPresent" }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              file=/models/ggml-$MODEL.bin
+              if [ -f "$file" ] && echo "$SHA256  $file" | sha256sum -c --status; then exit 0; fi
+              if [ "$DOWNLOAD" != true ]; then
+                echo "$file is missing or does not match dictation.bundled.modelSha256, and downloadModel is false" >&2
+                exit 1
+              fi
+              curl -fsSL --retry 3 -o "$file.part" "$URL"
+              echo "$SHA256  $file.part" | sha256sum -c -
+              mv "$file.part" "$file"
+          env:
+            - { name: MODEL, value: {{ $model | quote }} }
+            - { name: URL, value: {{ $url | quote }} }
+            - { name: SHA256, value: {{ $sha | quote }} }
+            - { name: DOWNLOAD, value: {{ $speech.downloadModel | toString | quote }} }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          volumeMounts:
+            - { name: models, mountPath: /models }
+      containers:
+        - name: speech
+          image: {{ $speech.image | quote }}
+          imagePullPolicy: {{ $speech.imagePullPolicy | default "IfNotPresent" }}
+          command: ["whisper-server"]
+          # --tmp-dir: the server's default is its working directory, which is read-only here;
+          # /tmp is in memory, so the transcoded recording never reaches a disk.
+          args:
+            - -m
+            - /models/ggml-{{ $model }}.bin
+            - --threads
+            - {{ $threads | quote }}
+            - --beam-size
+            - {{ $speech.beamSize | default 5 | quote }}
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --inference-path
+            - /v1/audio/transcriptions
+            - --convert
+            - --tmp-dir
+            - /tmp
+          ports: [{ containerPort: 8080 }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml $speech.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            initialDelaySeconds: 30
+            # A transcription occupies the server; a long recording must not get it restarted.
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - { name: models, mountPath: /models, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: models
+          {{- if $persist }}
+          persistentVolumeClaim: { claimName: agenthub-speech-models }
+          {{- else }}
+          emptyDir: { sizeLimit: {{ dig "persistence" "size" "2Gi" $speech }} }
+          {{- end }}
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ $speech.tmpSizeLimit | default "64Mi" }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agenthub-speech
+  labels: {{ include "agenthub.labels" . | nindent 4 }}
+spec:
+  selector: { app: agenthub-speech }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+# The server has no authentication and answers anyone who can connect, so only the backend
+# pods may: a session pod (untrusted code) could otherwise use it, or flood it so that
+# dictation times out for everyone. Egress exists only for the model download.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agenthub-speech
+  labels: {{ include "agenthub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: agenthub-speech }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: agenthub-backend }
+      ports:
+        - { protocol: TCP, port: 8080 }
+  {{- if $speech.downloadModel }}
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+        - { protocol: TCP, port: 443 }
+  {{- else }}
+  egress: []
+  {{- end }}
+{{- end }}

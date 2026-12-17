@@ -189,6 +189,9 @@ jobs:
       - name: Verify session file and renderer values
         shell: pwsh
         run: ./tests/helm/files-values.ps1
+      - name: Verify bundled speech-to-text values
+        shell: pwsh
+        run: ./tests/helm/speech-values.ps1
       - name: Verify the Postgres pool size value
         shell: pwsh
         run: ./tests/helm/database-values.ps1

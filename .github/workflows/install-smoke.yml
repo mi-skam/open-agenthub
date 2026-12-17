@@ -5,10 +5,10 @@ name: Quickstart install
 # The scripts themselves are tested in the open-agenthub.github.io repository.
 on:
   pull_request:
-    paths: ["backend/**", "ee/backend/**", "helm/**", ".github/workflows/install-smoke.yml", "tests/InstallSmokeProof/**", "scripts/support-bundle.py", "tests/SupportBundleProof/**"]
+    paths: ["backend/**", "ee/backend/**", "helm/**", ".github/workflows/install-smoke.yml", "tests/InstallSmokeProof/**", "tests/BundledSpeechProof/**", "scripts/support-bundle.py", "tests/SupportBundleProof/**"]
   push:
     branches: [main]
-    paths: ["backend/**", "ee/backend/**", "helm/**", ".github/workflows/install-smoke.yml", "tests/InstallSmokeProof/**", "scripts/support-bundle.py", "tests/SupportBundleProof/**"]
+    paths: ["backend/**", "ee/backend/**", "helm/**", ".github/workflows/install-smoke.yml", "tests/InstallSmokeProof/**", "tests/BundledSpeechProof/**", "scripts/support-bundle.py", "tests/SupportBundleProof/**"]
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -56,6 +56,10 @@ on:
         default: ""
       block_k3s_channel:
         description: "Proof: block update.k3s.io during installation"
+        type: boolean
+        default: false
+      prove_bundled_speech:
+        description: "Bundled speech-to-text: real German dictation through the backend (#651)"
         type: boolean
         default: false
       inject_startup_failure:
@@ -189,6 +193,13 @@ jobs:
         env:
           KUBECONFIG: /etc/rancher/k3s/k3s.yaml
         run: bash /tmp/install-smoke.sh default
+
+      - name: Prove bundled speech-to-text
+        if: github.event_name == 'workflow_dispatch' && inputs.prove_bundled_speech
+        timeout-minutes: 30
+        env:
+          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+        run: bash tests/BundledSpeechProof/prove.sh
 
       - name: Prove support bundle excludes secrets and customer content
         timeout-minutes: 10

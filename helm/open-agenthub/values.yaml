@@ -64,6 +64,39 @@ dictation:
   endpoint: ""
   model: "whisper-1"
   existingSecret: "" # optional bearer token in key apiKey
+  # In-cluster speech-to-text (whisper.cpp server, docs/bundled-speech.md). When enabled and
+  # endpoint is empty, the backend is pointed at it; audio then never leaves the cluster.
+  bundled:
+    enabled: false
+    # v1.9.6 build, pinned by index digest: upstream publishes only "main" and per-commit tags.
+    image: "ghcr.io/ggml-org/whisper.cpp:main-96ec4d9823e9d0211944172da35f9f29134af990@sha256:4dfb768b5c2bbdffb327ef4cd9cb49e7e93e15762309c0fdc57c8bf387401deb"
+    imagePullPolicy: IfNotPresent
+    # small: good German and English. base: half the memory and faster, but about one German
+    # word in five wrong. Any other ggml model needs modelUrl and modelSha256.
+    model: small
+    # Empty takes the pinned upstream file for small/base. For clusters without internet egress
+    # point it at a mirror, or set downloadModel=false and pre-load <model>.bin into the volume.
+    modelUrl: ""
+    modelSha256: ""
+    downloadModel: true
+    beamSize: 5
+    # 0 = the CPU limit; more threads than CPUs only adds throttling.
+    threads: 0
+    # Each replica transcribes one recording at a time. More than one replica needs
+    # persistence.accessMode ReadWriteMany or persistence.enabled=false.
+    replicas: 1
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { cpu: "2", memory: 1Gi }
+    persistence:
+      enabled: true
+      size: 2Gi
+      storageClass: ""
+      accessMode: ReadWriteOnce
+    # In-memory scratch space for the transcoded recording; counts against the memory limit.
+    tmpSizeLimit: 64Mi
+    nodeSelector: {}
+    tolerations: []
 
 backend:
   # Existing ConfigMap in the release namespace with a PEM CA bundle under ca.crt.
