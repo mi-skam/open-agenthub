@@ -1,11 +1,16 @@
 <script setup>
 import { computed } from 'vue'
 import { sessionCapabilities } from '../../lib/access.js'
-import { isSessionStopped } from '../../lib/status.js'
+import { interruptionText, isSessionStopped } from '../../lib/status.js'
 const props = defineProps({ session: { type: Object, required: true }, sharedToken: { type: String, default: null } })
 defineEmits(['resume'])
-const stopped = computed(() => isSessionStopped(props.session))
-const title = computed(() => props.session.failureReason ? 'Session could not start' :
+// A restart after an interruption (#621) is announced here too: the session is not usable yet,
+// and its phase alone would not say why.
+const stopped = computed(() => isSessionStopped(props.session) || props.session.interruption?.state === 'restarting')
+const interruption = computed(() => interruptionText(props.session))
+const title = computed(() => props.session.interruption?.state === 'restarting' ? 'Restarting after an interruption'
+  : props.session.interruption?.state === 'gaveUp' ? 'Paused after an interruption'
+  : props.session.failureReason ? 'Session could not start' :
   ({ Paused: 'Session is paused', Succeeded: 'Session has finished', Failed: 'Session has failed',
     Scheduled: 'Session is waiting for its schedule' }[props.session.phase] || 'Session is stopped'))
 const canResume = computed(() => !props.sharedToken && sessionCapabilities(props.session).canManage && props.session.canResume)
@@ -15,9 +20,11 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
     <span class="stopped-icon" aria-hidden="true">■</span>
     <div class="stopped-text">
       <strong>{{ title }}</strong>
-      <a v-if="session.failureReason" href="#startup-failure-title">View startup failure details</a>
+      <span v-if="interruption" data-session-interruption>{{ interruption }}</span>
+      <a v-if="session.failureReason && !session.interruption" href="#startup-failure-title">View startup failure details</a>
       <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run (UTC): {{ new Date(session.nextRunAt).toISOString().replace('T', ' ').replace('.000Z', '') }}. A previous Job may delay it.</span>
-      <span>The agent is not running. Your conversation stays readable above.</span>
+      <span v-if="session.interruption?.state === 'restarting'">Your conversation stays readable above and continues once the agent is back.</span>
+      <span v-else>The agent is not running. Your conversation stays readable above.</span>
     </div>
     <button v-if="canResume" type="button" class="primary" data-stopped-resume @click="$emit('resume', session.id)"><span aria-hidden="true">▶</span> Resume</button>
   </section>

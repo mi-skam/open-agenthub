@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { phaseColor, canPause, tabLabel, PHASE_COLORS } from './status.js'
+import { phaseColor, canPause, tabLabel, PHASE_COLORS, sessionStatus, statusStyle } from './status.js'
 
 describe('phaseColor', () => {
   it('maps known phases', () => {
@@ -77,4 +77,15 @@ describe('statusStyle', () => {
   })
   it('falls back for unknown status', () =>
     expect(statusStyle({ phase: 'Weird' }).color).toBe('var(--muted)'))
+})
+
+describe('interruption status (#621)', () => {
+  it('shows a restart in progress whatever the pod phase says', () => {
+    for (const phase of ['Pending', 'Failed', 'Running'])
+      expect(sessionStatus({ phase, interruption: { state: 'restarting', attempts: 1 } })).toBe('Restarting')
+    expect(statusStyle({ phase: 'Pending', interruption: { state: 'restarting' } }).color).toBe('var(--warn)')
+  })
+  it('leaves a session given up on as Paused', () => {
+    expect(sessionStatus({ phase: 'Paused', interruption: { state: 'gaveUp' } })).toBe('Paused')
+  })
 })
