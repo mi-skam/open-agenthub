@@ -33,7 +33,7 @@ public sealed class N8nNotifier : INotifier
 
         var payload = new
         {
-            @event = eventType,           // question | finished | failed
+            @event = eventType,           // question | decision | finished | failed
             sessionId = s.Id,
             title = s.Title,
             owner = s.Owner,

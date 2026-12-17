@@ -55,6 +55,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     private readonly IAgentPodRequests? _podRequests;
     private readonly Containers.ISessionContainerCleanup? _containerCleanup;
     private readonly ISecretRequestStore? _secretRequests;
+    private readonly IDecisionRequestStore? _decisionRequests;
     private readonly Chat.IChatSessionCleanup? _chatCleanup;
     private readonly ILogger<KubernetesSessionService> _log;
     private readonly AgentHubOptions _opts;
@@ -89,9 +90,11 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         IProviderSwitchStore? providerSwitches = null, IModelCatalogStore? switchCatalogs = null,
         AgentHub.Api.Permissions.PermissionStore? switchPermissions = null, IExecutionUsageSnapshots? executionUsage = null, ISessionMessageStore? switchMessages = null, SessionMessageDelivery? switchDelivery = null,
         Ee.Sharing.ISessionMcpPolicyReader? mcpPolicies = null, SessionDefaultsStore? defaults = null,
-        ISessionInterruptionStore? interruptions = null)
+        ISessionInterruptionStore? interruptions = null,
+        IDecisionRequestStore? decisionRequests = null)
     {
         _interruptions = interruptions;
+        _decisionRequests = decisionRequests;
         _defaults = defaults;
         _switchMessages = switchMessages; _switchDelivery = switchDelivery;
         _executionUsage = executionUsage;
@@ -2849,6 +2852,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         await DeleteSecretIfPresentAsync(SessionSecretDeliveryFactory.FilesSecretName(id), ct);
         await DeleteSecretIfPresentAsync(SessionSecretDeliveryFactory.EnvSecretName(id), ct);
         if (_secretRequests is not null) await _secretRequests.DeleteBySessionAsync(id, ct);
+        if (_decisionRequests is not null) await _decisionRequests.DeleteBySessionAsync(id, ct);
         await _ephemeralApiMcps.DeleteBySessionAsync(id, ct);
         // Every delete path (UI, API, MCP, child cleanup, expiry, account deletion) ends here.
         // Left behind, the bindings listed every deleted session as "Unknown" in /sessions and

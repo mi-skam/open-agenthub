@@ -1,0 +1,106 @@
+// -----------------------------------------------------------------------------
+// Open AgentHub Enterprise Edition — Slack integration.
+// Part of the Enterprise Edition; NOT covered by the AGPL-3.0 license of the
+// open-core. Source-available under the Open AgentHub Enterprise License
+// (see ee/LICENSE); a valid subscription is required for production use.
+// -----------------------------------------------------------------------------
+using AgentHub.Api.Licensing;
+using AgentHub.Api.Persistence;
+using AgentHub.Api.Services;
+
+namespace AgentHub.Api.Ee.Slack;
+
+/// <summary>
+/// Posts a decision request (docs/decision-requests.md) into the session's Slack thread, or the
+/// owner's DM, with one button per option and, when typed answers are allowed, a "Type an answer"
+/// button that opens a modal. <see cref="SlackSocketModeService"/> takes clicks and the modal to
+/// <see cref="DecisionRequestService"/>, the same path as the web app. Once the request is closed
+/// anywhere, the message says how and its buttons go.
+/// </summary>
+public sealed class SlackDecisionRelay(SlackOptions opts, IEnterpriseLicense license, SlackClient slack,
+    ISlackTargetResolver resolver, SlackThreadStore threads, IDecisionRequestStore requests,
+    ILogger<SlackDecisionRelay> log) : IDecisionObserver
+{
+    public const string Platform = "slack";
+    public const string TextModalCallback = "decision_text";
+
+    public async Task OpenedAsync(SessionRecord session, DecisionRequest request, CancellationToken ct = default)
+    {
+        if (!opts.CanPost || !license.Enabled) return;
+        try
+        {
+            // The same target as a tool approval: the session's thread, else the owner's DM.
+            var thread = await threads.GetBySessionAsync(session.Id, ct);
+            var channel = thread?.Channel ?? await resolver.ResolveAsync(session.Owner, ct);
+            if (channel is null) return;
+            var ts = await slack.PostBlocksAsync(channel, $"Decision needed: {request.Question}", Blocks(session.Title, request),
+                thread?.ThreadTs, ct);
+            if (ts is not null) await requests.AddPromptAsync(request.Id, new DecisionPrompt(Platform, channel, ts), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        { log.LogWarning(e, "Slack decision prompt failed for session {Id}", session.Id); }
+    }
+
+    public async Task ResolvedAsync(DecisionRequest request, CancellationToken ct = default)
+    {
+        if (!opts.CanPost) return;
+        foreach (var prompt in request.Prompts.Where(p => p.Platform == Platform))
+        {
+            try { await slack.UpdateMessageAsync(prompt.Channel, prompt.MessageRef, ClosedText(request), null, ct); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            { log.LogWarning(e, "Could not close the Slack decision prompt of {Id}", request.Id); }
+        }
+    }
+
+    public static string ClosedText(DecisionRequest r) =>
+        $":grey_question: {Escape(r.Question)}\n{Escape(DecisionRelayText.Closed(r))}";
+
+    public static object[] Blocks(string? title, DecisionRequest r)
+    {
+        var text = $":grey_question: *{(DecisionRelayText.Urgency(r) == "" ? "" : "Urgent — ")}Decision needed* "
+            + $"{(string.IsNullOrWhiteSpace(title) ? "" : $"· _{Escape(title)}_")}\n*{Escape(r.Question)}*";
+        if (DecisionRelayText.Context(r) is { } context) text += "\n" + Escape(context);
+        var buttons = r.Options.Select((option, i) => (object)new
+        {
+            type = "button", text = new { type = "plain_text", text = Label(option) },
+            action_id = DecisionAction.Option(i, r.Id), value = r.Id
+        }).ToList();
+        if (r.AllowText)
+            buttons.Add(new
+            {
+                type = "button", text = new { type = "plain_text", text = "Type an answer…" },
+                action_id = DecisionAction.Text(r.Id), value = r.Id
+            });
+        return
+        [
+            new { type = "section", text = new { type = "mrkdwn", text } },
+            new { type = "actions", block_id = $"dec:{r.Id}", elements = buttons }
+        ];
+    }
+
+    /// <summary>The modal a "Type an answer…" click opens; the request id travels as private_metadata.</summary>
+    public static object TextModal(DecisionRequest r) => new
+    {
+        type = "modal",
+        callback_id = TextModalCallback,
+        private_metadata = r.Id,
+        title = new { type = "plain_text", text = "Answer the agent" },
+        submit = new { type = "plain_text", text = "Send" },
+        close = new { type = "plain_text", text = "Cancel" },
+        blocks = new object[]
+        {
+            new { type = "section", text = new { type = "mrkdwn", text = $"*{Escape(r.Question)}*" } },
+            new
+            {
+                type = "input", block_id = "answer",
+                label = new { type = "plain_text", text = "Your answer" },
+                element = new { type = "plain_text_input", action_id = "text", multiline = true, max_length = DecisionRequestService.MaxText }
+            }
+        }
+    };
+
+    // Slack refuses a button label over 75 characters; the full option is in the request.
+    private static string Label(string option) => option.Length <= 75 ? option : option[..74] + "…";
+
+    private static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+}

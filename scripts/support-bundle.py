@@ -41,6 +41,7 @@ SCHEMA_NAMES = frozenset((
     'PermissionStore',
     'PortGrantStore',
     'PostgresBrowserLeaseStore',
+    'PostgresDecisionRequestStore',
     'PostgresExecutionUsageSnapshots',
     'PostgresKeyRepository',
     'PostgresModelCatalogStore',

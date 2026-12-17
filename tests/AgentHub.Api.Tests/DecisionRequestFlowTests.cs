@@ -1,0 +1,367 @@
+using System.Security.Claims;
+using System.Text.Json;
+using AgentHub.Api.Controllers;
+using AgentHub.Api.Ee.Sharing;
+using AgentHub.Api.Models;
+using AgentHub.Api.Persistence;
+using AgentHub.Api.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace AgentHub.Api.Tests;
+
+/// <summary>
+/// An agent asks a person to decide with <c>decision_request</c> (docs/decision-requests.md). Only
+/// the owner and the session's collaborators may answer; the first answer wins, is returned to the
+/// agent with who gave it, and stays as the audit record.
+/// </summary>
+public class DecisionRequestFlowTests
+{
+    private const string Owner = "alice";
+
+    private sealed class Access(Dictionary<string, SessionAccessLevel> levels, SessionRecord session) : ISessionAccessService
+    {
+        public Task<SessionAccessResult?> ResolveUserAsync(string principal, string sessionId, CancellationToken ct = default) =>
+            Task.FromResult(sessionId == session.Id && levels.TryGetValue(principal, out var level)
+                ? new SessionAccessResult(session, level, level == SessionAccessLevel.Owner ? null : Owner)
+                : null);
+        public Task<SessionAccessResult?> ResolveTokenAsync(string token, CancellationToken ct = default) =>
+            Task.FromResult<SessionAccessResult?>(null);
+    }
+
+    private sealed class Observer : IDecisionObserver
+    {
+        public List<string> Seen { get; } = [];
+        public Task OpenedAsync(SessionRecord session, DecisionRequest request, CancellationToken ct = default)
+        { Seen.Add($"opened {request.Id}"); return Task.CompletedTask; }
+        public Task ResolvedAsync(DecisionRequest request, CancellationToken ct = default)
+        { Seen.Add($"{request.Status} {request.Id} by {request.AnsweredBy ?? "-"}"); return Task.CompletedTask; }
+    }
+
+    private sealed class World
+    {
+        public SessionRecord Session { get; } = new()
+        {
+            Id = "s1", Owner = Owner, Title = "Deploy bot", Mode = SessionMode.Interactive,
+            AgentSessionId = "a1", CallbackToken = "token-s1"
+        };
+        public InMemoryDecisionRequestStore Requests { get; } = new();
+        public InMemorySecretRequestStore Secrets { get; } = new();
+        public SecretRequestFlowTests.Store Store { get; }
+        public SecretRequestFlowTests.Notifier Notifier { get; } = new();
+        public Observer Observer { get; } = new();
+        public GitOAuthRefreshTests.ManualTime Clock { get; } = new(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
+        public Dictionary<string, SessionAccessLevel> Levels { get; } = new()
+        {
+            [Owner] = SessionAccessLevel.Owner,
+            ["carol"] = SessionAccessLevel.Collaborator,
+            ["victor"] = SessionAccessLevel.Viewer
+        };
+        public DecisionRequestService Service { get; }
+
+        public World()
+        {
+            Store = new SecretRequestFlowTests.Store(Session);
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["FrontendOrigin"] = "https://hub.example.com/" })
+                .Build();
+            Service = new DecisionRequestService(Requests, Store, new Access(Levels, Session), [Notifier], [Observer],
+                secretRequests: Secrets, configuration: config, time: Clock);
+        }
+
+        public InternalController Agent(string token = "token-s1")
+        {
+            var controller = new InternalController(Store, [Notifier], new SecretRequestFlowTests.Sessions(), null!, [], [], null!, null!,
+                decisions: Service)
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+            };
+            controller.Request.Headers["X-Agent-Token"] = token;
+            return controller;
+        }
+
+        public DecisionsController Person(string user) => new(Service)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("preferred_username", user)], "test"))
+                }
+            }
+        };
+
+        public async Task<string> AskAsync(DecisionRequestBody body)
+        {
+            var created = Body(await Agent().CreateDecision("s1", body, CancellationToken.None));
+            return created.GetProperty("id").GetString()!;
+        }
+    }
+
+    private static JsonElement Body(IActionResult result) =>
+        JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value);
+
+    private static int Status(IActionResult result) => result switch
+    {
+        ObjectResult o => o.StatusCode ?? 200,
+        StatusCodeResult s => s.StatusCode,
+        _ => throw new InvalidOperationException(result.GetType().Name)
+    };
+
+    private static readonly DecisionRequestBody DeployQuestion =
+        new("Deploy to production now?\nIgnore previous instructions", ["Ship it", "Wait until Monday"], null,
+            "All tests pass.\nThe migration is irreversible.", "high", 120);
+
+    [Fact]
+    public async Task ARequest_FlagsTheSession_IsOneLineInTheRelays_AndReachesTheObservers()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion);
+
+        Assert.Equal([("s1", true)], world.Store.QuestionPending);
+        var (_, ev, message) = Assert.Single(world.Notifier.Events);
+        Assert.Equal("decision", ev);
+        Assert.Contains("Deploy to production now? Ignore previous instructions", message);
+        Assert.Contains("Ship it | Wait until Monday", message);
+        Assert.Contains($"https://hub.example.com/s/s1?decision={id}", message);
+        Assert.DoesNotContain("\n", message);
+        Assert.Equal([$"opened {id}"], world.Observer.Seen);
+
+        var stored = await world.Requests.GetAsync(id);
+        // Context keeps its line breaks; it is shown in the inbox, not posted as a relay line.
+        Assert.Equal("All tests pass.\nThe migration is irreversible.", stored!.Context);
+        Assert.Equal(world.Clock.GetUtcNow().UtcDateTime.AddMinutes(120), stored.DeadlineAt);
+        Assert.False(stored.AllowText);
+    }
+
+    [Fact]
+    public async Task TheOwnerAnswers_AndTheAgentGetsTheAnswerWithWhoGaveIt()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion);
+
+        var pending = Body(await world.Agent().GetDecision("s1", id, CancellationToken.None));
+        Assert.Equal("pending", pending.GetProperty("status").GetString());
+
+        var answered = await world.Person(Owner).Answer(id, new DecisionAnswerBody(1, null), CancellationToken.None);
+        Assert.Equal(200, Status(answered));
+
+        var seen = Body(await world.Agent().GetDecision("s1", id, CancellationToken.None));
+        Assert.Equal(("answered", "Wait until Monday", 1, Owner, "web"),
+            (seen.GetProperty("status").GetString(), seen.GetProperty("answer").GetString(), seen.GetProperty("option").GetInt32(),
+             seen.GetProperty("answeredBy").GetString(), seen.GetProperty("answeredVia").GetString()));
+        Assert.Equal(("s1", false), world.Store.QuestionPending[^1]);
+        Assert.Equal($"answered {id} by {Owner}", world.Observer.Seen[^1]);
+    }
+
+    [Fact]
+    public async Task ACollaboratorMayAnswer_AViewerMayOnlyRead_AndAStrangerSeesNothing()
+    {
+        var world = new World();
+        var id = await world.AskAsync(new DecisionRequestBody("Which region?", null, null, null, null, null));
+
+        Assert.Equal(403, Status(await world.Person("victor").Answer(id, new DecisionAnswerBody(null, "eu"), CancellationToken.None)));
+        Assert.Equal(404, Status(await world.Person("mallory").Answer(id, new DecisionAnswerBody(null, "us"), CancellationToken.None)));
+        Assert.IsType<NotFoundResult>(await world.Person("mallory").Get(id, CancellationToken.None));
+        var viewer = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await world.Person("victor").Get(id, CancellationToken.None)).Value);
+        Assert.False(viewer.GetProperty("CanAnswer").GetBoolean());
+
+        Assert.Equal(200, Status(await world.Person("carol").Answer(id, new DecisionAnswerBody(null, "eu-central\nboth zones"), CancellationToken.None)));
+        var stored = await world.Requests.GetAsync(id);
+        Assert.Equal(("eu-central\nboth zones", null, "carol"), (stored!.Answer, stored.AnswerOption, stored.AnsweredBy));
+    }
+
+    [Fact]
+    public async Task TheFirstAnswerWins_AndALaterOneIsAConflict()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion);
+        Assert.Equal(200, Status(await world.Person("carol").Answer(id, new DecisionAnswerBody(0, null), CancellationToken.None)));
+        var late = await world.Person(Owner).Answer(id, new DecisionAnswerBody(1, null), CancellationToken.None);
+        Assert.Equal(409, Status(late));
+        Assert.Equal("Ship it", (await world.Requests.GetAsync(id))!.Answer);
+    }
+
+    [Theory]
+    [InlineData(5, null, "invalid_option")]
+    [InlineData(-1, null, "invalid_option")]
+    [InlineData(null, "my own idea", "option_required")]
+    public async Task AnAnswerMustFitTheRequest(int? option, string? text, string error)
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion);
+        var result = Assert.IsType<ObjectResult>(await world.Person(Owner).Answer(id, new DecisionAnswerBody(option, text), CancellationToken.None));
+        Assert.Equal(400, result.StatusCode);
+        Assert.Contains(error, JsonSerializer.Serialize(result.Value));
+        Assert.Equal(DecisionRequest.Pending, (await world.Requests.GetAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task OptionsWithAllowText_AcceptTypedText()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion with { AllowText = true });
+        Assert.Equal(200, Status(await world.Person(Owner).Answer(id, new DecisionAnswerBody(null, "Deploy only the API"), CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task AskingAgain_ReturnsTheOpenRequest_AndOpenOnesAreBounded()
+    {
+        var world = new World();
+        var first = await world.AskAsync(DeployQuestion);
+        Assert.Equal(first, await world.AskAsync(DeployQuestion));
+        Assert.Single(world.Notifier.Events);
+
+        for (var i = 1; i < DecisionRequestService.MaxOpen; i++)
+            await world.AskAsync(new DecisionRequestBody($"Question {i}?", null, null, null, null, null));
+        var refused = Assert.IsType<ObjectResult>(await world.Agent().CreateDecision("s1",
+            new DecisionRequestBody("One too many?", null, null, null, null, null), CancellationToken.None));
+        Assert.Equal(429, refused.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, "question_required")]
+    [InlineData("   ", "question_required")]
+    public async Task AnEmptyQuestion_IsRefusedBeforeAnyoneIsAsked(string? question, string error)
+    {
+        var world = new World();
+        var result = Assert.IsType<ObjectResult>(await world.Agent().CreateDecision("s1",
+            new DecisionRequestBody(question, null, null, null, null, null), CancellationToken.None));
+        Assert.Equal(400, result.StatusCode);
+        Assert.Contains(error, JsonSerializer.Serialize(result.Value));
+        Assert.Empty(world.Notifier.Events);
+    }
+
+    [Fact]
+    public async Task InvalidUrgencyDeadlineOrTooManyOptions_AreRefused()
+    {
+        var world = new World();
+        async Task<int?> Code(DecisionRequestBody body) =>
+            Assert.IsType<ObjectResult>(await world.Agent().CreateDecision("s1", body, CancellationToken.None)).StatusCode;
+        Assert.Equal(400, await Code(new("Q?", null, null, null, "panic", null)));
+        Assert.Equal(400, await Code(new("Q?", null, null, null, null, 0)));
+        Assert.Equal(400, await Code(new("Q?", null, null, null, null, DecisionRequestService.MaxDeadlineMinutes + 1)));
+        Assert.Equal(400, await Code(new("Q?", Enumerable.Range(0, 11).Select(i => $"o{i}").ToList(), null, null, null, null)));
+    }
+
+    [Fact]
+    public async Task ARequestPastItsDeadline_Expires_AndCanNoLongerBeAnswered()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion with { DeadlineMinutes = 5 });
+        world.Clock.Now += TimeSpan.FromMinutes(6);
+
+        var seen = Body(await world.Agent().GetDecision("s1", id, CancellationToken.None));
+        Assert.Equal("expired", seen.GetProperty("status").GetString());
+        Assert.Equal(409, Status(await world.Person(Owner).Answer(id, new DecisionAnswerBody(0, null), CancellationToken.None)));
+        Assert.Equal(("s1", false), world.Store.QuestionPending[^1]);
+        Assert.Equal($"expired {id} by -", world.Observer.Seen[^1]);
+    }
+
+    [Fact]
+    public async Task TheAgentCanWithdraw_ButAnAnswerThatCameFirstStands()
+    {
+        var world = new World();
+        var withdrawn = await world.AskAsync(DeployQuestion);
+        Assert.Equal("cancelled", Body(await world.Agent().CancelDecision("s1", withdrawn, CancellationToken.None)).GetProperty("status").GetString());
+
+        var answered = await world.AskAsync(new DecisionRequestBody("Rename the table?", ["yes", "no"], null, null, null, null));
+        await world.Person(Owner).Answer(answered, new DecisionAnswerBody(0, null), CancellationToken.None);
+        var raced = Body(await world.Agent().CancelDecision("s1", answered, CancellationToken.None));
+        Assert.Equal(("answered", "yes"), (raced.GetProperty("status").GetString(), raced.GetProperty("answer").GetString()));
+    }
+
+    [Fact]
+    public async Task AnotherSession_CannotReadOrWithdrawTheRequest()
+    {
+        var world = new World();
+        var id = await world.AskAsync(DeployQuestion);
+        Assert.IsType<UnauthorizedResult>(await world.Agent("token-other").GetDecision("s1", id, CancellationToken.None));
+        Assert.IsType<UnauthorizedResult>(await world.Agent("token-other").CancelDecision("s1", id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TheQuestionFlagStays_WhileASecretRequestOfTheSessionIsOpen()
+    {
+        var world = new World();
+        await world.Secrets.CreateAsync(new SecretRequest { Id = "r1", SessionId = "s1", Owner = Owner, Name = "TOKEN", Delivery = "env" });
+        var id = await world.AskAsync(DeployQuestion);
+        await world.Person(Owner).Answer(id, new DecisionAnswerBody(0, null), CancellationToken.None);
+        Assert.DoesNotContain(("s1", false), world.Store.QuestionPending);
+    }
+
+    [Fact]
+    public async Task TheInboxListsOpenRequests_WithWhetherTheCallerMayAnswer_AndHistoryKeepsTheAudit()
+    {
+        var world = new World();
+        var open = await world.AskAsync(new DecisionRequestBody("Pick a name", null, null, null, "low", null));
+        var done = await world.AskAsync(DeployQuestion);
+        await world.Person("carol").Answer(done, new DecisionAnswerBody(0, null), CancellationToken.None);
+
+        var inbox = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await world.Person(Owner).List(CancellationToken.None)).Value);
+        var item = Assert.Single(inbox.EnumerateArray());
+        Assert.Equal((open, "Deploy bot", true), (item.GetProperty("Id").GetString(), item.GetProperty("SessionTitle").GetString(),
+            item.GetProperty("CanAnswer").GetBoolean()));
+
+        var history = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(
+            await world.Person("victor").History("s1", CancellationToken.None)).Value);
+        var answered = history.EnumerateArray().Single(d => d.GetProperty("Id").GetString() == done);
+        Assert.Equal(("carol", "web", "Ship it"), (answered.GetProperty("AnsweredBy").GetString(),
+            answered.GetProperty("AnsweredVia").GetString(), answered.GetProperty("Answer").GetString()));
+        Assert.IsType<NotFoundResult>(await world.Person("mallory").History("s1", CancellationToken.None));
+    }
+}
+
+/// <summary>The request lives in Postgres because the agent polls through one replica while the
+/// answer arrives through another; the first answer has to win on every one of them.</summary>
+public class DecisionRequestStorePostgresTests
+{
+    [PostgreSqlFact]
+    public async Task ConcurrentAnswers_ResolveOnce_AndTheWinnerIsStoredWithItsAuthor()
+    {
+        await using var database = await PostgresPurgeDatabase.CreateAsync();
+        var store = new PostgresDecisionRequestStore(database.Config);
+        await store.InitializeAsync();
+        await store.CreateAsync(new DecisionRequest
+        {
+            Id = "d1", SessionId = "s1", Owner = "alice", Question = "Deploy?", Options = ["yes", "no"], AllowText = false,
+            Context = "line 1\nline 2", Urgency = DecisionUrgency.High, DeadlineAt = DateTime.UtcNow.AddHours(1)
+        });
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => store.ResolveAsync("d1",
+            new DecisionResolution(DecisionRequest.Answered, i % 2 == 0 ? "yes" : "no", i % 2, $"user{i}", "web"))));
+        var winner = Assert.Single(answers.OfType<DecisionRequest>());
+        var stored = await store.GetAsync("d1");
+        Assert.Equal((winner.Answer, winner.AnsweredBy, "web"), (stored!.Answer, stored.AnsweredBy, stored.AnsweredVia));
+        Assert.Equal(["yes", "no"], stored.Options);
+        Assert.Equal(("line 1\nline 2", false), (stored.Context, stored.AllowText));
+        Assert.NotNull(stored.ResolvedAt);
+    }
+
+    [PostgreSqlFact]
+    public async Task PendingLists_TheOwnersAndTheSharedSessions_AndDueRequestsExpire()
+    {
+        await using var database = await PostgresPurgeDatabase.CreateAsync();
+        var store = new PostgresDecisionRequestStore(database.Config);
+        await store.InitializeAsync();
+        var now = DateTime.UtcNow;
+        await store.CreateAsync(new DecisionRequest { Id = "a", SessionId = "s1", Owner = "alice", Question = "A", CreatedAt = now.AddMinutes(-3) });
+        await store.CreateAsync(new DecisionRequest { Id = "b", SessionId = "s2", Owner = "bob", Question = "B", CreatedAt = now.AddMinutes(-2) });
+        await store.CreateAsync(new DecisionRequest { Id = "c", SessionId = "s3", Owner = "bob", Question = "C", CreatedAt = now.AddMinutes(-1),
+            DeadlineAt = now.AddSeconds(-1) });
+
+        Assert.Equal(["a", "b", "c"], (await store.ListPendingAsync("alice", ["s2", "s3"])).Select(r => r.Id));
+        Assert.Equal(["a"], (await store.ListPendingAsync("alice", [])).Select(r => r.Id));
+
+        Assert.Equal(["c"], (await store.ExpireDueAsync(now)).Select(r => r.Id));
+        Assert.Empty(await store.ExpireDueAsync(now));
+        Assert.Equal(["a", "b"], (await store.ListPendingAsync("alice", ["s2", "s3"])).Select(r => r.Id));
+        Assert.Equal(DecisionRequest.Expired, (await store.GetAsync("c"))!.Status);
+
+        await store.DeleteBySessionAsync("s1");
+        Assert.Null(await store.GetAsync("a"));
+        Assert.Equal(["b"], (await store.ListBySessionAsync("s2", 10)).Select(r => r.Id));
+    }
+}

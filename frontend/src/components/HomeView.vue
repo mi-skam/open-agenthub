@@ -1,12 +1,17 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import NeedsYouInbox from './NeedsYouInbox.vue'
+import { inboxItems } from '../lib/needs-you.js'
 import { api } from '../api.js'
 import { needsYou, sessionStatus, statusStyle } from '../lib/status.js'
 import { formatCost, formatTokens, sessionBilling, totalTokens } from '../lib/usage.js'
 import { repoShortName, sessionRepoUrl } from '../lib/text.js'
 
-const props = defineProps({ sessions: { type: Array, default: () => [] } })
-const emit = defineEmits(['select', 'sessions', 'usage', 'new', 'resume'])
+const props = defineProps({
+  sessions: { type: Array, default: () => [] },
+  needsYou: { type: Object, default: () => ({ decisions: [], approvals: [] }) }
+})
+const emit = defineEmits(['select', 'sessions', 'usage', 'new', 'resume', 'changed'])
 
 const summary = ref(null)
 const usageRows = ref([])
@@ -17,16 +22,17 @@ onMounted(async () => {
   } catch { /* usage telemetry may be disabled — the dashboard still works */ }
 })
 
-const waiting = computed(() => props.sessions.filter(needsYou))
+const waiting = computed(() => inboxItems({ sessions: props.sessions, ...props.needsYou }))
+const waitingSessions = computed(() => new Set(props.sessions.filter(needsYou).map(s => s.id)))
 const running = computed(() => props.sessions.filter(s => ['Running', 'Pending'].includes(s.phase)))
 const shared = computed(() => props.sessions.filter(isShared))
-const listed = computed(() => props.sessions.filter(s => !isShared(s) && !needsYou(s)).slice(0, 6))
+const listed = computed(() => props.sessions.filter(s => !isShared(s) && !waitingSessions.value.has(s.id)).slice(0, 6))
 function isShared(s) { return s.accessRole && s.accessRole !== 'Owner' }
 const paused = computed(() => props.sessions.filter(s => s.phase === 'Paused'))
 const headline = computed(() => {
   const n = waiting.value.length
-  if (n === 1) return 'One agent wants a word with you.'
-  if (n > 1) return `${n} agents want a word with you.`
+  if (n === 1) return 'One thing needs you.'
+  if (n > 1) return `${n} things need you.`
   if (running.value.length) return 'All quiet — your agents are working.'
   return 'Give an agent a task.'
 })
@@ -57,20 +63,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
       <div class="subline">{{ subline }}</div>
     </div>
     <div class="grid">
-      <div v-if="waiting.length" class="needs-you">
-        <div class="ny-head"><span class="dot"></span>NEEDS YOU</div>
-        <div v-for="s in waiting" :key="s.id" class="ny-card">
-          <div class="ny-title">{{ s.title }}</div>
-          <div v-if="isShared(s)" class="ny-sub">{{ s.accessRole }} · shared by {{ s.sharedBy }}</div>
-          <div class="ny-sub" :title="s.questionOpen ? s.questionTitle : null"><template v-if="s.questionOpen">Question open<template v-if="s.questionTitle">: {{ s.questionTitle }}</template></template><template v-else>The agent is waiting for your reply</template><template v-if="repoLabel(s)"> · <code>{{ repoLabel(s) }}</code></template></div>
-          <div class="ny-actions"><button class="primary sm" @click="$emit('select', s.id)">Reply</button></div>
-        </div>
-      </div>
-      <div v-else class="needs-you idle">
-        <div class="ny-head calm"><span class="dot calm"></span>NOTHING NEEDS YOU</div>
-        <p class="idle-text">No agent is waiting for a reply. Enjoy the silence — or hand out the next task.</p>
-        <button class="sm" @click="$emit('new')">+ Give an agent a task</button>
-      </div>
+      <NeedsYouInbox :sessions="sessions" :needs-you="props.needsYou" @select="$emit('select', $event)" @changed="$emit('changed')" @new="$emit('new')" />
       <div class="stats-col">
         <div class="stat-row">
           <div class="stat card"><div class="stat-label">Running now</div><div class="stat-value">{{ running.length }}</div></div>
@@ -114,19 +107,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .headline { font-size: 30px; font-weight: 700; margin: 0; }
 .subline { font-size: 14px; color: var(--muted-2); margin-top: 5px; }
 .grid { display: flex; gap: 14px; flex-wrap: wrap; }
-.needs-you { flex: 1.2; min-width: 340px; background: #1f1b12; border: 1px solid #4a3e1e; border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; }
-.needs-you.idle { background: var(--panel); border-color: var(--border-2); align-items: flex-start; }
-.ny-head { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--warn); font-size: 13px; }
-.ny-head.calm { color: var(--running); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-.dot.calm { background: var(--running); }
 .idle-text { color: var(--muted); font-size: 13px; margin: 0; }
-.ny-card { background: #161511; border: 1px solid var(--border-2); border-radius: 12px; padding: 12px 14px; }
-.ny-title { font-weight: 600; }
-.ny-sub { font-size: 13px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
-.ny-sub code { font-family: var(--mono); font-size: 12px; }
-.ny-actions { margin-top: 10px; }
-.sm { font-size: 12px; padding: 6px 13px; border-radius: 9px; }
 .stats-col { flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 14px; }
 .stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .stat { padding: 15px 17px; }
