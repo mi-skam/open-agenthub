@@ -60,12 +60,15 @@ public enum SessionAccessLevel
 /// share, a link and a share on the session's own project.</param>
 /// <param name="SharedViaProject">The name of the project whose share grants this access (#409);
 /// null when a share on a session does.</param>
+/// <param name="SharedViaGroup">The group key whose session share grants this access (#630); null
+/// when a share for the principal itself, a link or a project does.</param>
 public sealed record SessionAccessResult(
     SessionRecord Session,
     SessionAccessLevel Level,
     string? SharedBy,
     string? InheritedFrom = null,
-    string? SharedViaProject = null);
+    string? SharedViaProject = null,
+    string? SharedViaGroup = null);
 
 /// <summary>What a grant is attached to. Ordered from the most to the least specific: when two
 /// grants give the same role, the more specific one is reported as the reason.</summary>
@@ -87,13 +90,16 @@ public enum ShareGrantScope
 /// <param name="ProjectId">For <see cref="ShareGrantScope.Project"/>: the project the grant is
 /// stored on, which is the project of <paramref name="SessionId"/>.</param>
 /// <param name="ProjectName">That project's name, so a recipient can be told where access comes from.</param>
+/// <param name="Group">For a session share made for a group (#630): the group key it names. Same
+/// scope as a share for a person; between the two, the person's own share is reported.</param>
 public sealed record ShareGrant(
     ShareRole Role,
     ShareGrantScope Scope,
     string SessionId,
     int Depth = 0,
     string? ProjectId = null,
-    string? ProjectName = null);
+    string? ProjectName = null,
+    string? Group = null);
 
 public sealed record SessionAccessDecision(SessionAccessLevel Level, ShareGrant? Via);
 
@@ -133,7 +139,8 @@ public static class SessionAccessRules
         var bestLevel = SessionAccessLevel.None;
         foreach (var grant in grants
                      .OrderBy(grant => grant.Scope)
-                     .ThenBy(grant => grant.Depth))
+                     .ThenBy(grant => grant.Depth)
+                     .ThenBy(grant => grant.Group is not null))
         {
             var level = Resolve(false, grant.Role);
             if (level > bestLevel)
@@ -156,7 +163,7 @@ public static class SessionAccessRules
         // session share on it would; one found on the session itself is inherited from nobody.
         var inheritedFrom = via.Scope != ShareGrantScope.Session && via.Depth > 0 ? via.SessionId : null;
         var project = via.Scope == ShareGrantScope.Project ? via.ProjectName : null;
-        return new SessionAccessResult(session, decision.Level, session.Owner, inheritedFrom, project);
+        return new SessionAccessResult(session, decision.Level, session.Owner, inheritedFrom, project, via.Group);
     }
 
     public static bool CanWriteTerminal(SessionAccessLevel level)
@@ -234,6 +241,15 @@ public sealed record DirectSessionShare(
     DateTime CreatedAt,
     DateTime UpdatedAt);
 
+/// <summary>A session share for every member of one group (#630). <paramref name="Group"/> is the
+/// group key: <c>agenthub:&lt;name&gt;</c> for a group created in the admin area, the plain name
+/// for an identity-provider group.</summary>
+public sealed record GroupSessionShare(
+    string Group,
+    [property: JsonConverter(typeof(ShareRoleJsonConverter))] ShareRole Role,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
+
 public sealed record SessionShareLink(
     string Id,
     ShareRole Role,
@@ -268,11 +284,13 @@ public interface ISessionShareStatus
 /// <param name="ProjectShares">The shares on the session's project (#409). They open the session
 /// as well, and a share on the session can only add to them, so the dialog lists them beside its
 /// own.</param>
+/// <param name="Groups">The session's own group shares (#630).</param>
 public sealed record SessionSharingOverview(
     IReadOnlyList<DirectSessionShare> Users,
     IReadOnlyList<SessionShareLink> Links,
     SessionMcpPolicy? McpPolicy,
-    IReadOnlyList<ProjectShare>? ProjectShares = null);
+    IReadOnlyList<ProjectShare>? ProjectShares = null,
+    IReadOnlyList<GroupSessionShare>? Groups = null);
 
 /// <summary>Who a project share is for: one signed-in user, or every member of an IdP group.</summary>
 public enum ProjectShareSubjectType
@@ -348,6 +366,9 @@ public sealed record UpsertProjectShareRequest(
 public sealed record CreateUserShareRequest(
     string Recipient,
     [property: JsonConverter(typeof(ShareRoleJsonConverter))] ShareRole Role);
+public sealed record CreateGroupShareRequest(
+    string Group,
+    [property: JsonConverter(typeof(ShareRoleJsonConverter))] ShareRole Role);
 public sealed record UpdateShareRoleRequest(
     [property: JsonConverter(typeof(ShareRoleJsonConverter))] ShareRole Role);
 public sealed record CreateShareLinkRequest(
@@ -389,6 +410,8 @@ public sealed record SharedSessionInfo
     public string? InheritedFrom { get; init; }
     /// <summary>The project whose share opens this session (#409); null when a session share does.</summary>
     public string? SharedViaProject { get; init; }
+    /// <summary>The group key whose session share opens this session (#630); null otherwise.</summary>
+    public string? SharedViaGroup { get; init; }
     public bool CanWrite { get; init; }
     public bool CanManage { get; init; }
     public bool CanShell { get; init; }
@@ -422,6 +445,7 @@ public static class SharedSessionSanitizer
             ParentSessionId = access.InheritedFrom is null ? null : session.ParentSessionId,
             InheritedFrom = access.InheritedFrom,
             SharedViaProject = access.SharedViaProject,
+            SharedViaGroup = access.SharedViaGroup,
             CanWrite = SessionAccessRules.CanWriteTerminal(access.Level),
             CanManage = access.Level == SessionAccessLevel.Owner,
             CanShell = access.Level == SessionAccessLevel.Owner,

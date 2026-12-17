@@ -159,6 +159,53 @@ public sealed class SharingController(ISessionSharingService sharing) : Controll
         }
     }
 
+    /// <summary>
+    /// The groups the owner can share this session with (#630): their own, from both sources, as
+    /// group keys. The same set a project can be shared with, so no other group name is ever
+    /// disclosed. Small and fixed per owner, so the dialog fetches it once and filters as the
+    /// owner types instead of spending the recipient-search rate limit on every keystroke.
+    /// </summary>
+    [HttpGet("shares/groups")]
+    public async Task<IActionResult> ListGroups(string sessionId,
+        [FromServices] AgentHub.Api.Ee.Identity.UserGroupStore groups, CancellationToken ct)
+    {
+        try
+        {
+            await sharing.ListAsync(Owner, sessionId, ct);
+            return Ok(await groups.GetGroupsAsync(Owner, ct));
+        }
+        catch (LicenseRequiredException exception) { return SharingResponses.LicenseRequired(this, exception); }
+        catch (KeyNotFoundException) { return NotFound(); }
+    }
+
+    /// <summary>Adds a group share or changes its role; one call for both, keyed by group.</summary>
+    [HttpPut("shares/groups")]
+    public async Task<IActionResult> UpsertGroup(
+        string sessionId,
+        [FromBody] CreateGroupShareRequest request,
+        CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await sharing.ShareWithGroupAsync(Owner, sessionId, request.Group, request.Role, ct));
+        }
+        catch (LicenseRequiredException exception) { return SharingResponses.LicenseRequired(this, exception); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (ArgumentException exception) { return SharingResponses.BadRequest(this, exception); }
+    }
+
+    [HttpDelete("shares/groups/{group}")]
+    public async Task<IActionResult> DeleteGroup(string sessionId, string group, CancellationToken ct)
+    {
+        try
+        {
+            await sharing.UnshareGroupAsync(Owner, sessionId, group, ct);
+            return NoContent();
+        }
+        catch (LicenseRequiredException exception) { return SharingResponses.LicenseRequired(this, exception); }
+        catch (KeyNotFoundException) { return NotFound(); }
+    }
+
     [HttpPost("shares/links")]
     public async Task<IActionResult> CreateLink(
         string sessionId,
