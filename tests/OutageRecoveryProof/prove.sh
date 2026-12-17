@@ -82,8 +82,29 @@ kubectl -n agenthub set env deployment/agenthub-backend \
   AgentHub__InterruptionRecovery__BaseDelaySeconds=10 AgentHub__InterruptionRecovery__MaxDelaySeconds=30
 kubectl -n agenthub scale deployment/agenthub-backend --replicas=2
 kubectl -n agenthub rollout status deployment/agenthub-backend --timeout=240s
+# The workflow's next step upgrades the release in place with Helm's server-side apply, which
+# refuses a field another manager owns: `kubectl scale` takes .spec.replicas (run 49988701316,
+# "conflict with kubectl with subresource scale"). Scaling back keeps that owner, so the cleanup
+# drops the scale subresource's managedFields entry and Helm owns the field again. The env the
+# proof set is removed for the same reason: later steps must run the chart's own backend.
+release_replicas() {
+  local entries
+  entries=$(kubectl -n agenthub get deployment/agenthub-backend -o json \
+    | jq -r '[.metadata.managedFields | to_entries[] | select(.value.subresource == "scale") | .key] | reverse | .[]')
+  for entry in $entries; do
+    kubectl -n agenthub patch deployment/agenthub-backend --type=json \
+      -p "[{\"op\":\"remove\",\"path\":\"/metadata/managedFields/$entry\"}]"
+  done
+}
 cleanup() {
   kubectl -n agenthub scale deployment/agenthub-backend --replicas=1 || true
+  release_replicas || true
+  kubectl -n agenthub set env deployment/agenthub-backend AgentHub__ClaudeAgentImage- AgentHub__CodexAgentImage- \
+    AgentHub__AgentImagePullPolicy- AgentHub__InterruptionRecovery__BaseDelaySeconds- \
+    AgentHub__InterruptionRecovery__MaxDelaySeconds- || true
+  kubectl -n agenthub get deployment/agenthub-backend -o json \
+    | jq -c '[.metadata.managedFields[] | {manager, operation, subresource}]' || true
+  kubectl -n agenthub rollout status deployment/agenthub-backend --timeout=300s || true
   kubectl -n agenthub delete deployment/provider-switch-model service/provider-switch-model --ignore-not-found --wait=false || true
   kubectl -n agenthub-sessions delete networkpolicy/provider-switch-model-egress --ignore-not-found || true
 }
