@@ -1047,6 +1047,8 @@ function interruptWorkspaceAgent() {
 .bar-btn { font-size: 12px; padding: 5px 12px; border-radius: 9px; white-space: nowrap; }
 .acct-note { color: var(--accent-2); background: var(--info-surface); border-bottom: 1px solid var(--info-line); }
 .readonly { font-size: 12px; }
+/* The same height as the bar's buttons, so the row lines up and the chip clears 24 px (#654). */
+.session-bar :deep(.auto-approve .badge) { min-height: 26px; box-sizing: border-box; }
 .status { color: var(--muted-3); font: 11px var(--mono); }
 .share-pop { position: absolute; bottom: 100%; right: 16px; margin-bottom: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); z-index: 50; }
 .share-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 0; font-family: var(--display); font-weight: 700; color: var(--strong); }
@@ -1132,7 +1134,8 @@ function interruptWorkspaceAgent() {
 }
 /* Touch targets on a phone are 44 px (#654); the bar is a row of them. */
 @media (max-width: 760px) and (pointer: coarse), (max-width: 520px) {
-  .nav-toggle, .tabs button, .bar-btn, .session-bar :deep(.menu-btn) { min-height: 44px; min-width: 44px; }
+  .nav-toggle, .tabs button, .bar-btn, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge) { min-height: 44px; min-width: 44px; }
+  .session-bar :deep(.auto-approve .badge) { justify-content: center; }
   .menu-item { min-height: 44px; }
   .tabs { align-items: stretch; }
 }
@@ -1156,6 +1159,10 @@ function interruptWorkspaceAgent() {
   .wide-only { display: none; }
   .menu-item.narrow-only { display: flex; }
   .session-bar { flex-wrap: wrap; row-gap: 6px; }
-  .bar-title { flex: 1 1 0; }
+  /* The title can give way down to its status dot: the name is in the menu and the sidebar, and a
+     Viewer's "Read-only" must stay in the row rather than push the menu onto a second line. */
+  .bar-title { flex: 1 1 0; min-width: 12px; }
+  .readonly { padding: 3px 7px; }
+  .session-bar :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 </style>

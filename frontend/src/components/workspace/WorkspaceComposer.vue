@@ -340,7 +340,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         <ComposerIconButton :disabled="!enabled || pending" aria-label="Interrupt agent" title="Stop the agent" data-composer-stop @click="stop">
           <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />
         </ComposerIconButton>
-        <button type="submit" class="primary" :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled">{{ pending ? 'Sending…' : enabled ? '↑ Send' : '↑ Queue' }}</button>
+        <button type="submit" class="primary send" :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled"><template v-if="pending">Sending…</template><template v-else><span aria-hidden="true">↑</span><span class="send-text"> {{ enabled ? 'Send' : 'Queue' }}</span></template></button>
       </div>
     </div>
     <p v-if="disabledHint" class="composer-hint">{{ disabledHint }}</p>
@@ -392,6 +392,14 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
   .composer-card { padding: 6px 8px; border-radius: 14px; }
   textarea { min-height: 24px; }
   .composer-controls { gap: 4px; margin-top: 4px; }
+  /* One row of 44 px targets on a 390 px phone (#648): with their words the controls took two rows.
+     The words stay in the accessible name and in the title; only their width goes. */
+  .send-text, .composer-controls :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .composer-controls :deep(.auto-approve .badge) { justify-content: center; }
+  /* Never a second row for one missing pixel (or a microphone): the model and account chips
+     shrink and truncate instead, and both name themselves in full in their title. */
+  .composer-controls { flex-wrap: nowrap; }
+  .composer-controls :deep([data-session-account]) { flex: 0 1 auto; min-width: var(--composer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
 /* Let send actions wrap before the account and model collapse to empty arrows. */
