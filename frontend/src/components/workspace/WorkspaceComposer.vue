@@ -13,6 +13,13 @@ import ChatAttachments from '../ChatAttachments.vue'
 // (an older runtime, a shared link), the composer offers no completion and still sends.
 // attach: resolves uploaded file ids to the paths the session agent materialized them at, which
 // send then pastes ahead of the text (#148); absent (a shared link), files cannot be attached.
+// A phone gets the short placeholder (council S6): the long one wrapped inside a one-line field and
+// showed a scrollbar in an empty composer.
+const phoneQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 640px)') : null
+const phone = ref(!!phoneQuery?.matches)
+const onPhoneChange = event => { phone.value = event.matches }
+phoneQuery?.addEventListener?.('change', onPhoneChange)
+onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', onPhoneChange))
 const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
 // sent: a message reached the agent's terminal; the view follows it until the agent takes it (#153).
 const emit = defineEmits(['sent'])
@@ -317,7 +324,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
       <div class="composer-input">
       <span v-if="ghost" class="composer-ghost" aria-hidden="true" data-composer-suggestion>{{ ghost }}</span>
       <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="1" aria-label="Message the agent"
-        :placeholder="ghost ? '' : 'Give your agent a task… / for commands · Shift+Enter for a new line'" aria-autocomplete="list" :aria-expanded="menuOpen"
+        :placeholder="ghost ? '' : phone ? 'Message the agent…' : 'Give your agent a task… / for commands · Shift+Enter for a new line'" aria-autocomplete="list" :aria-expanded="menuOpen"
         :aria-controls="menuOpen ? `slash-menu-${sessionId}` : undefined"
         :aria-activedescendant="menuOpen ? `slash-${sessionId}-${menuIndex}` : undefined"
         @keydown="keydown" @input="trackCaret" @click="trackCaret" @keyup="trackCaret" @paste="pasteFiles"></textarea>
@@ -337,9 +344,11 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         <!-- No connection text here (#648): cut to "Claude · di…" on a phone it said nothing. The
              session bar's dot carries the state, and the hint under the composer says what to do. -->
         <span class="controls-gap"></span>
-        <ComposerIconButton :disabled="!enabled || pending" aria-label="Interrupt agent" title="Stop the agent" data-composer-stop @click="stop">
-          <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />
-        </ComposerIconButton>
+        <!-- A word next to the mark like Send/Queue (council S12); a bare square, greyed out, read as
+             an empty checkbox. The phone keeps the mark only, as for Send. -->
+        <button type="button" class="stop" :disabled="!enabled || pending" aria-label="Stop the agent" title="Stop the agent" data-composer-stop @click="stop">
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" /></svg><span class="send-text"> Stop</span>
+        </button>
         <button type="submit" class="primary send" :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled"><template v-if="pending">Sending…</template><template v-else><span aria-hidden="true">↑</span><span class="send-text"> {{ enabled ? 'Send' : 'Queue' }}</span></template></button>
       </div>
     </div>
@@ -368,6 +377,9 @@ textarea:focus { outline: none; }
 .composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
 .composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: var(--composer-target); padding: 4px 8px; }
 button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
+.stop { display: inline-flex; align-items: center; gap: 5px; }
+.stop:disabled { border-color: transparent; background: none; color: var(--muted-3); }
+.send { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
 .file-input { display: none; }
@@ -396,10 +408,16 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
      The words stay in the accessible name and in the title; only their width goes. */
   .send-text, .composer-controls :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .composer-controls :deep(.auto-approve .badge) { justify-content: center; }
+  .composer-controls :deep(.auto-approve .short) { display: inline; }
   /* Never a second row for one missing pixel (or a microphone): the model and account chips
      shrink and truncate instead, and both name themselves in full in their title. */
   .composer-controls { flex-wrap: nowrap; }
-  .composer-controls :deep([data-session-account]) { flex: 0 1 auto; min-width: var(--composer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The account is in the ⋯ menu (switch) and its details (billing); here it cost the model chip
+     its name ("CLI defa…", council S5). */
+  .composer-controls :deep([data-session-account]) { display: none; }
+  /* The whole field is a 44 px target, one line high. */
+  textarea { min-height: 44px; padding-block: 11px; box-sizing: border-box; }
+  textarea:placeholder-shown { overflow-y: hidden; }
 }
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
 /* Let send actions wrap before the account and model collapse to empty arrows. */

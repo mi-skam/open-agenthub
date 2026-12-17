@@ -45,9 +45,26 @@ layout viewport shrinks, `interactive-widget=resizes-content`) and iOS style (on
 `visualViewport` shrinks, which `lib/viewport-keyboard.js` turns into `--keyboard-inset`). It
 passes when the composer and the bar end above the keyboard and the conversation keeps a height.
 
+`menu-keys.cjs` opens the ⋯ menu from the keyboard for the owner, a Viewer and the share link at
+both widths and in both themes. It checks that Tab, Shift+Tab and the arrow keys only reach rendered
+items inside the panel, that Escape gives focus back to the ⋯ button, and runs axe `color-contrast`
+on the open panel (`AXE=<path to axe.min.js>`, from `npm pack axe-core`).
+
+`terminal-keys.cjs` needs a live session agent for SESSION (the skill's `live.mjs`). On a 390 px
+touch screen it types into the Shell and taps the key row: ↑ recalls the command, Ctrl-C cancels
+the line, Tab completes `ech`. In the agent terminal it taps Esc, ↑, ↓ and Tab, and checks after
+each tap that focus is still in the terminal and that the page sent the key's bytes.
+
+```bash
+CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> AXE=…/axe.min.js node menu-keys.cjs
+CDP=… UI_HOST=… SESSION=<id> OUT=<dir> node terminal-keys.cjs
+```
+
 ## Pitfalls
 
 - Clear storage from a page of the app's own origin (the script uses `/__identity/keys`): a 404
   renders Chromium's error page, whose storage is not the app's, and the previous user stays
   signed in.
 - A background tab never paints, so `page.screenshot` waits forever: keep one tab and raise it.
+- Playwright's `touchscreen` needs a context created with `hasTouch`, which the session browser's
+  one default context is not; send `Input.dispatchTouchEvent` over CDP instead.

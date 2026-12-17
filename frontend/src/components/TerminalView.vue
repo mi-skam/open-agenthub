@@ -36,6 +36,8 @@ import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
 import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
+import ComposerIconButton from './workspace/ComposerIconButton.vue'
+import { notify } from '../lib/toasts.js'
 import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.js'
 import { busyReason } from '../lib/model-switch.js'
 import { focusableIn, trapKeydown } from '../lib/focus-trap.js'
@@ -220,6 +222,10 @@ const connectionText = computed(() => (modern.value ? statuses.agent : statuses[
 const connectionTone = computed(() => connectionText.value === 'connected' ? 'ok'
   : /^connecting|^reconnecting/.test(connectionText.value) ? 'pending'
   : ['', 'history'].includes(connectionText.value) ? 'none' : 'down')
+// Words, not a colour (WCAG 1.4.1, council S3): a healthy connection shows nothing at all, and only
+// a lost or pending one takes space in the bar, as an icon on a phone and with its word elsewhere.
+const connectionWord = computed(() => connectionTone.value === 'pending' ? (/^reconnecting/.test(connectionText.value) ? 'Reconnecting…' : 'Connecting…')
+  : connectionTone.value === 'down' ? 'Disconnected' : '')
 const connectionLabel = computed(() => `${activeTab.value === 'shell' && !modern.value ? 'Shell' : 'Agent'}: ${connectionText.value || 'not connected'}`)
 // What the closed "⋯" menu must still signal, else open messages or an outdated image go unseen.
 const menuAttention = computed(() => [
@@ -676,6 +682,21 @@ function closePopover(which) {
 // A file picked here takes the path a pasted image takes (#649): uploaded, materialized in the pod,
 // and its path pasted into the CLI's input without Enter, so the person adds their words to it.
 const attachInput = ref(null)
+const shellTerminal = ref(null)
+// A phone keyboard has no Esc, Tab, Ctrl or arrow keys, and the terminal has no input line of its
+// own any more (#649), so without this row a person on a phone could not leave a CLI menu, complete
+// a path, interrupt a command or walk the history (council S11). Sent as the bytes a keyboard sends.
+const TERMINAL_KEYS = [
+  { label: 'Esc', name: 'Escape', bytes: '\x1b' },
+  { label: 'Tab', name: 'Tab', bytes: '\t' },
+  { label: 'Ctrl-C', name: 'Control C, interrupt', bytes: '\x03' },
+  { label: '↑', name: 'Arrow up', bytes: '\x1b[A' },
+  { label: '↓', name: 'Arrow down', bytes: '\x1b[B' }
+]
+const keyTarget = computed(() => activeTab.value === 'shell' ? shellTerminal.value : activeTab.value === 'agent' ? agentTerminal.value : null)
+const terminalKeys = computed(() => isLive.value && !props.sharedToken && (
+  (activeTab.value === 'agent' && !isChat.value && capabilities.value.canWrite) || (activeTab.value === 'shell' && capabilities.value.canShell)))
+function sendTerminalKey(key) { void keyTarget.value?.sendKeys([key.bytes]).catch(error => notify({ text: error?.message || 'The terminal is not connected.', key: 'terminal-key' })) }
 const terminalAttach = computed(() => activeTab.value === 'agent' && !isChat.value && !props.sharedToken && capabilities.value.canWrite && isLive.value)
 function attachToTerminal(fileList) {
   const files = [...(fileList || [])]
@@ -865,7 +886,7 @@ function interruptWorkspaceAgent() {
             :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent"
             :active="activeTab === 'agent' || (modern && terminalOpened && drawerKind === 'agent')" @status="statuses.agent = $event"
             @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="stateWithheld = $event.withheld" @handover="handoverProblem = $event.failed ? $event : null" />
-          <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
+          <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" ref="shellTerminal" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
             :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
         </div>
         <WorkspaceComposer v-if="composerShown" v-show="modern"
@@ -889,13 +910,31 @@ function interruptWorkspaceAgent() {
     <!-- The session bar sits under the conversation (#648): the controls are where the composer is,
          and the whole height above goes to the conversation or the terminal. It spans the Files and
          Browser panes too, so nothing in it hides when a phone shows one of them instead of the agent. -->
+    <!-- pointerdown is prevented so a tap does not take focus from the terminal: on a phone that
+         closed the on-screen keyboard after every key. -->
+    <div v-if="terminalKeys" class="term-keys" role="toolbar" aria-label="Terminal keys" data-terminal-keys>
+      <button v-for="key in TERMINAL_KEYS" :key="key.label" type="button" class="term-key" :aria-label="key.name" :title="key.name"
+        :data-terminal-key="key.name" @pointerdown.prevent @click="sendTerminalKey(key)">{{ key.label }}</button>
+      <span class="bar-gap"></span>
+      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" class="narrow-only-inline" :on="autoApprove" :busy="autoApproveBusy"
+        :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+      <ComposerIconButton v-if="terminalAttach" class="narrow-only-inline" data-terminal-attach-narrow aria-label="Attach files"
+        title="Attach files — or paste an image into the terminal" @click="attachInput?.click()" />
+    </div>
     <div class="session-bar" role="region" aria-label="Session controls" data-session-bar>
+      <!-- On a phone the navigation button carries the session's name (council S1): a ☰ of its own
+           and a title next to it did not both fit, and the title was cut to "R…". -->
       <button v-if="!sharedToken" type="button" class="nav-toggle" data-navigation-toggle aria-controls="app-sidebar"
-        :aria-expanded="navigationOpen ? 'true' : 'false'" aria-label="Sessions and navigation" title="Sessions and navigation" @click="emit('navigation')">☰</button>
-      <!-- The sidebar lists the session's title and state; the bar repeats them only where no sidebar
-           is in view: collapsed to its rail, on a phone, or behind a share link. -->
-      <div class="bar-title" :class="{ shown: showTitle || sharedToken }" data-bar-title>
+        :aria-expanded="navigationOpen ? 'true' : 'false'" :aria-label="`${session.title} — sessions and navigation`" title="Sessions and navigation" @click="emit('navigation')">
+        <span class="nav-icon" aria-hidden="true">☰</span><svg v-if="connectionWord" class="nav-conn" :class="connectionTone" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4-2.4M19 12.9a10 10 0 0 0-2-1.5M12 20h.01" /></svg>
+        <span v-else class="mdot" :style="{ background: statusStyle(session).color }" aria-hidden="true"></span><span class="title">{{ session.title }}</span></button>
+      <!-- The sidebar lists the session's title and state; the bar repeats them where no sidebar is
+           in view (collapsed to its rail, behind a share link) and on a wide view, where there is room
+           to say which session the controls act on. -->
+      <div class="bar-title" :class="{ shown: showTitle || sharedToken, link: sharedToken }" data-bar-title>
         <span class="mdot" :style="{ background: statusStyle(session).color }" aria-hidden="true"></span>
+        <span class="bar-status" :style="{ color: statusStyle(session).color }" data-bar-status>{{ sessionStatus(session) }}</span><span class="bar-status sep" aria-hidden="true">·</span>
         <span class="title" :title="session.title">{{ session.title }}</span>
       </div>
       <nav class="tabs" aria-label="View">
@@ -904,17 +943,21 @@ function interruptWorkspaceAgent() {
         <button v-if="isLive && capabilities.canShell" :class="{ on: activeTab === 'shell' }" :aria-pressed="activeTab === 'shell' ? 'true' : 'false'" @click="selectTab('shell')">{{ tabLabel('shell') }}</button>
       </nav>
       <span class="conn" :class="connectionTone" role="status" :aria-label="connectionLabel" :title="connectionLabel" data-connection-status
-        :data-state="connectionText || null"><span class="conn-dot" aria-hidden="true"></span></span>
-      <span v-if="!capabilities.canWrite" class="readonly">Read-only</span>
-      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" :on="autoApprove" :busy="autoApproveBusy"
+        :data-state="connectionText || null"><template v-if="connectionWord"><svg class="conn-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path v-if="connectionTone === 'down'" d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4-2.4M19 12.9a10 10 0 0 0-2-1.5M12 20h.01" />
+          <path v-else d="M12 3a9 9 0 1 0 9 9" /></svg><span class="conn-text">{{ connectionWord }}</span></template></span>
+      <span v-if="!capabilities.canWrite" class="readonly" :aria-label="sharedToken ? 'Shared session, read-only' : null"><span v-if="sharedToken" class="link-cue" aria-hidden="true">↗ </span>Read-only</span>
+      <!-- Who shared it and as what, where there is room (council S4); the menu has it always. -->
+      <span v-if="sharedToken && (session.accessRole || session.sharedBy)" class="share-attrib wide-only" data-share-attribution>{{ [session.accessRole, session.sharedBy && `shared by ${session.sharedBy}`].filter(Boolean).join(' · ') }}</span>
+      <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" class="wide-only" :on="autoApprove" :busy="autoApproveBusy"
         :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
       <!-- The terminal has no composer (#649): the person types into the CLI itself. Pasting an image
            there attaches it; this is the same path for a file picked from disk. -->
       <template v-if="terminalAttach">
         <input ref="attachInput" class="file-input" type="file" multiple tabindex="-1" aria-hidden="true" data-terminal-attach-input
           @change="attachToTerminal($event.target.files); $event.target.value = ''">
-        <button type="button" class="bar-btn icon-btn" data-terminal-attach aria-label="Attach files" title="Attach files — or paste an image into the terminal"
-          @click="attachInput?.click()"><span aria-hidden="true">＋</span><span class="btn-text"> Attach</span></button>
+        <ComposerIconButton class="bar-attach wide-only" data-terminal-attach aria-label="Attach files" title="Attach files — or paste an image into the terminal"
+          @click="attachInput?.click()" />
       </template>
       <span class="bar-gap"></span>
       <!-- Files and Browser in one click on a wide view (#648); the menu has them where the bar is narrow. -->
@@ -931,7 +974,7 @@ function interruptWorkspaceAgent() {
       <SessionMenu ref="sessionMenu" placement="up" :attention="menuAttention">
         <!-- What the old header said about the session next to its title (#648). -->
         <div class="menu-info" data-session-info>
-          <strong class="menu-title">{{ session.title }}</strong>
+          <strong class="menu-title" role="heading" aria-level="2">{{ session.title }}</strong>
           <span class="menu-meta">
             <span class="st" :style="{ color: statusStyle(session).color }" :title="questionTooltip(session) || null" data-session-status>{{ sessionStatus(session) }}</span>
             <span v-if="session.mode"> · {{ session.mode }}</span>
@@ -950,6 +993,8 @@ function interruptWorkspaceAgent() {
         <template v-if="capabilities.canManage">
           <button v-if="canPause(session)" type="button" class="menu-item narrow-only" data-menu-closes data-menu-pause @click="$emit('pause', session.id)">❚❚ Pause</button>
           <button v-if="session.canResume" type="button" class="menu-item narrow-only" data-menu-closes data-menu-resume @click="$emit('resume', session.id)">▶ Resume</button>
+          <!-- In the menu on a phone: as a 44 px icon in the bar it left the session's name "R…"
+               (council S1 over S9). -->
           <button type="button" class="menu-item narrow-only" data-menu-closes data-menu-share :aria-expanded="shareOpen ? 'true' : 'false'" @click="shareOpen = !shareOpen; localOpen = false">↗ Share</button>
         </template>
         <div v-if="showAccountSwitch" class="menu-acct" data-account-switch>
@@ -1002,14 +1047,28 @@ function interruptWorkspaceAgent() {
 .session-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px calc(5px + max(0px, env(safe-area-inset-bottom, 0px) - var(--keyboard-inset, 0px))); border-top: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; min-width: 0; }
 .session-bar > * { flex-shrink: 0; }
 .bar-gap { flex: 1 1 0; min-width: 0; }
-.conn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
-.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-3); }
-.conn.ok .conn-dot { background: var(--ok); }
-.conn.pending .conn-dot { background: var(--warn); }
-.conn.down .conn-dot { background: var(--danger); }
-.conn.none .conn-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-3); }
-.nav-toggle { display: none; width: 30px; height: 30px; padding: 0; align-items: center; justify-content: center; border: none; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }
+.conn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.conn.pending { color: var(--warn); }
+.conn.down { color: var(--danger); }
+/* Healthy or idle takes no room, but stays a live region so a lost connection is announced. */
+.conn.ok, .conn.none { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nav-toggle { display: none; min-width: 22%; max-width: 50%; flex: 0 1 auto; height: 30px; padding: 0 8px; gap: 7px; align-items: center; justify-content: flex-start; overflow: hidden; border: none; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }
 .nav-toggle:hover, .nav-toggle[aria-expanded='true'] { background: var(--panel-2); color: var(--text); }
+.nav-icon, .nav-conn { flex: none; }
+.nav-conn.pending { color: var(--warn); }
+.nav-conn.down { color: var(--danger); }
+/* The provider switch is only the anchor of its panel here; as a box it took a slot (and a gap) in
+   a row that has none to spare on a phone. */
+.session-bar > :deep(.provider-switch.bare) { display: contents; }
+.bar-status { display: none; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.bar-status.sep { color: var(--muted-3); font-weight: 400; }
+.share-attrib { color: var(--muted-2); font-size: 12px; white-space: nowrap; }
+.term-keys { display: none; flex: none; align-items: center; gap: 6px; padding: 4px 12px; border-top: 1px solid var(--border); background: var(--bg); overflow-x: auto; }
+.term-key { min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 9px; font: 600 13px var(--mono); }
+/* .term-wrap raises these above a child component's own display rule (the icon button's grid). */
+.term-wrap .narrow-only-inline { display: none; }
+/* The composer's icon button, reused for Attach, takes its size from the place it sits in. */
+.session-bar, .term-keys { --composer-target: 30px; }
 /* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
    session name to its first letter. */
 .bar-title { display: none; align-items: center; gap: 7px; min-width: 48px; flex: 0 100 auto; overflow: hidden; }
@@ -1130,16 +1189,27 @@ function interruptWorkspaceAgent() {
    way to it and says which session this is. */
 @media (max-width: 760px) {
   .nav-toggle { display: inline-flex; }
-  .bar-title { display: flex; }
+  .bar-title:not(.link) { display: none; }
+  /* The ☰ button shows a lost connection in place of its status dot; the live region stays. */
+  .nav-toggle ~ .conn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bar-title.link { display: flex; min-width: 25%; }
 }
+/* A touch screen has no keyboard of its own for these. */
+@media (pointer: coarse) { .term-keys { display: flex; } }
 /* Touch targets on a phone are 44 px (#654); the bar is a row of them. */
 @media (max-width: 760px) and (pointer: coarse), (max-width: 520px) {
-  .nav-toggle, .tabs button, .bar-btn, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge) { min-height: 44px; min-width: 44px; }
-  .session-bar :deep(.auto-approve .badge) { justify-content: center; }
+  .nav-toggle, .tabs button, .bar-btn, .term-key, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge), .term-keys :deep(.auto-approve .badge) { min-height: 44px; min-width: 44px; }
+  .session-bar :deep(.auto-approve .badge), .term-keys :deep(.auto-approve .badge) { justify-content: center; }
+  .term-keys { padding-inline: 8px; }
+  .session-bar, .term-keys { --composer-target: 44px; }
+  .share-pop :deep(:is(button, input, select)), .share-head .ghost { min-height: 44px; min-width: 44px; }
   .menu-item { min-height: 44px; }
   .tabs { align-items: stretch; }
 }
 /* Last in the sheet: these override the bar rules above at equal specificity. */
+@container session-view (max-width: 760px) {
+  .conn-text { display: none; }
+}
 @container session-view (max-width: 860px) {
   .btn-text { display: none; }
   .icon-btn { padding: 5px 10px; }
@@ -1158,11 +1228,22 @@ function interruptWorkspaceAgent() {
 @container session-view (max-width: 520px) {
   .wide-only { display: none; }
   .menu-item.narrow-only { display: flex; }
-  .session-bar { flex-wrap: wrap; row-gap: 6px; }
-  /* The title can give way down to its status dot: the name is in the menu and the sidebar, and a
-     Viewer's "Read-only" must stay in the row rather than push the menu onto a second line. */
-  .bar-title { flex: 1 1 0; min-width: 12px; }
+  .session-bar { flex-wrap: wrap; row-gap: 6px; gap: 4px; }
+  /* The title keeps a floor of about a fifth of the row (council S1): below it the name read "R…". */
+  .bar-title, .nav-toggle { flex: 1 1 0; min-width: 30%; }
+  .tabs button { padding-inline: 4px; }
   .readonly { padding: 3px 7px; }
-  .session-bar :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Auto approve and Attach move from the bar into the terminal's key row, which keeps the bar in
+     one row (council S2). */
+  .term-keys { display: flex; }
+  .term-wrap .narrow-only-inline { display: inline-flex; align-items: center; justify-content: center; }
+  .term-wrap .wide-only { display: none; }
+  .term-keys :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .term-keys :deep(.auto-approve .short) { display: inline; }
+}
+/* Wide enough to say which session the bar acts on and in what state, sidebar or not (council S1). */
+@container session-view (min-width: 1100px) {
+  .bar-title { display: flex; }
+  .bar-status { display: inline; }
 }
 </style>

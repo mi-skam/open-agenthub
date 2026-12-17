@@ -118,7 +118,7 @@ describe('session bar (#551)', () => {
       operation: { request: { target: { agent: 'Codex' } }, progress: { phase: 'requested' } } })
     wrapper = mountTerminal()
     await flushPromises()
-    expect(wrapper.get('[data-session-menu-toggle]').attributes('aria-label')).toBe('Session menu — provider replacement running')
+    expect(wrapper.get('[data-session-menu-toggle]').attributes('aria-label')).toBe('Session details and actions — provider replacement running')
     expect(wrapper.get('[data-provider-switch-open]').text()).toBe('Provider replacement…')
     mocks.api.providerSwitchStatus.mockResolvedValue({ available: false, reason: 'Not now.' })
   })
@@ -173,7 +173,7 @@ describe('session bar (#551)', () => {
     wrapper = mountTerminal()
     await flushPromises()
     const toggle = wrapper.get('[data-session-menu-toggle]')
-    expect(toggle.attributes('aria-label')).toBe('Session menu — 1 open message')
+    expect(toggle.attributes('aria-label')).toBe('Session details and actions — 1 open message')
     expect(wrapper.find('[data-session-menu-attention]').exists()).toBe(true)
   })
 
@@ -244,7 +244,8 @@ describe('SessionMenu keyboard', () => {
 describe('session bar at the bottom (#648) and the terminal without a composer (#649)', () => {
   let wrapper
   const attachFiles = vi.fn().mockResolvedValue()
-  const TerminalPaneStub = { props: ['kind'], setup(_, { expose }) { expose({ attachFiles }); return () => null } }
+  const sendKeys = vi.fn().mockResolvedValue()
+  const TerminalPaneStub = { props: ['kind'], setup(_, { expose }) { expose({ attachFiles, sendKeys }); return () => null } }
   const mountView = (props = {}) => mount(TerminalView, {
     props: { session: session(), ...props },
     attachTo: document.body,
@@ -268,7 +269,8 @@ describe('session bar at the bottom (#648) and the terminal without a composer (
     expect(wrapper.get('[data-bar-title]').classes()).not.toContain('shown')
     await wrapper.setProps({ showTitle: true })
     expect(wrapper.get('[data-bar-title]').classes()).toContain('shown')
-    expect(wrapper.get('[data-bar-title]').text()).toBe('Coder')
+    expect(wrapper.get('[data-bar-title] .title').text()).toBe('Coder')
+    expect(wrapper.get('[data-bar-status]').text()).toBe('Running')
   })
 
   it('opens the navigation from the bar, except behind a share link', async () => {
@@ -325,6 +327,51 @@ describe('session bar at the bottom (#648) and the terminal without a composer (
     await wrapper.get('[data-open-workspace]').trigger('click')
     expect(wrapper.find('[data-terminal-attach]').exists()).toBe(false)
     expect(wrapper.get('[data-workspace-composer]').find('[data-composer-attach]').exists()).toBe(true)
+  })
+
+  it('gives the terminal a key row for the keys a phone keyboard lacks, and keeps focus where it is (S11)', async () => {
+    wrapper = mountView({ initialUi: 'terminal' })
+    await flushPromises()
+    const row = wrapper.get('[data-terminal-keys]')
+    expect(row.attributes('role')).toBe('toolbar')
+    expect(row.findAll('[data-terminal-key]').map(b => b.text())).toEqual(['Esc', 'Tab', 'Ctrl-C', '↑', '↓'])
+    const sent = []
+    for (const b of row.findAll('[data-terminal-key]')) { await b.trigger('click'); sent.push(sendKeys.mock.calls.at(-1)[0][0]) }
+    expect(sent).toEqual(['\x1b', '\t', '\x03', '\x1b[A', '\x1b[B'])
+    const down = new Event('pointerdown', { cancelable: true })
+    row.get('[data-terminal-key]').element.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    // Not in the Workspace, and not for someone who cannot type into the terminal.
+    await wrapper.get('[data-open-workspace]').trigger('click')
+    expect(wrapper.find('[data-terminal-keys]').exists()).toBe(false)
+    wrapper.unmount()
+    wrapper = mountView({ initialUi: 'terminal', session: session({ accessRole: 'Viewer' }) })
+    await flushPromises()
+    expect(wrapper.find('[data-terminal-keys]').exists()).toBe(false)
+  })
+
+  it('says a lost connection in words and shows nothing while it is healthy (S3)', async () => {
+    wrapper = mountView({ initialUi: 'terminal' })
+    await flushPromises()
+    const pane = wrapper.findComponent(TerminalPaneStub)
+    pane.vm.$emit('status', 'connected')
+    await flushPromises()
+    expect(wrapper.get('[data-connection-status]').text()).toBe('')
+    expect(wrapper.get('[data-connection-status]').classes()).toContain('ok')
+    pane.vm.$emit('status', 'disconnected')
+    await flushPromises()
+    expect(wrapper.get('[data-connection-status]').text()).toBe('Disconnected')
+    expect(wrapper.get('[data-connection-status]').attributes('role')).toBe('status')
+    pane.vm.$emit('status', 'reconnecting in 2s')
+    await flushPromises()
+    expect(wrapper.get('[data-connection-status]').text()).toBe('Reconnecting…')
+  })
+
+  it('names who shared a share link and as what next to Read-only (S4)', async () => {
+    wrapper = mountView({ sharedToken: 'tok', session: session({ accessRole: 'Viewer', sharedBy: 'alice' }) })
+    await flushPromises()
+    expect(wrapper.get('[data-share-attribution]').text()).toBe('Viewer · shared by alice')
+    expect(wrapper.get('.readonly').attributes('aria-label')).toBe('Shared session, read-only')
   })
 
   it('offers no attach button to a viewer, a share link or a stopped session', async () => {
@@ -394,7 +441,7 @@ describe('composer row on the bottom bar layout (#648)', () => {
     const composer = wrapper.get('[data-workspace-composer]')
     expect(composer.find('[data-composer-status]').exists()).toBe(false)
     expect(composer.text()).not.toContain('connecting')
-    expect(composer.get('[data-composer-stop]').classes()).toContain('composer-icon')
+    expect(composer.get('[data-composer-stop]').text()).toBe('Stop')
     expect(wrapper.get('[data-session-bar] [data-connection-status]').attributes('aria-label')).toBe('Agent: connecting…')
   })
 })

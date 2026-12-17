@@ -47,6 +47,32 @@ agent…") took another row, although the person types into the CLI itself.
   messages — and toasts (#614) sit at the top right, 12 px from the edge instead of under the
   removed bar, above every pane and popover so the Files or Browser pane never covers one.
 
+## After the UX council (#655)
+
+A multi-model UX review of the first version changed these:
+
+- **The ⋯ menu's keyboard uses one list**: whatever is rendered and enabled right now. Phone-only
+  items are `display:none` on a desktop. Counted as first or last, they let Shift+Tab leave the
+  menu and sent the arrow keys to an item nobody could see. A menu with nothing to focus (a
+  Viewer's details) focuses its labelled panel instead.
+- **A key row for the terminal on touch screens** (Esc, Tab, Ctrl-C, ↑, ↓). A phone keyboard has
+  none of these. Without the input line (#649) a person on a phone could not leave a CLI menu,
+  complete a path or interrupt a command. The buttons prevent `pointerdown`, so a tap does not
+  take focus from the terminal and close the keyboard. Below 520 px the row also holds Auto approve
+  and Attach, which keeps the bar in one row.
+- **The connection state is words, not a colour.** A healthy connection shows nothing.
+  "Connecting…" and "Disconnected" show with an icon, which on a phone replaces the status dot in
+  the ☰ button. The element stays a live region either way.
+- **Which session:** at 1100 px and wider the bar starts with "● Running · title". On a phone the
+  ☰ button carries the title, with a 30 % floor. Share moves into ⋯ there: as a 44 px icon in the
+  bar it cut the name to "R…", and the name is what tells the person which session the controls act on.
+- **The phone's navigation is a drawer on every page.** Stacked above Home or Settings it left the
+  sessions list about one row high. Pages without a session get a bottom bar with the same ☰.
+- **Short labels on a phone:** Auto approve reads "Auto"; Send, Queue and Stop show their mark;
+  the placeholder is "Message the agent…". The full words stay in each accessible name. The
+  account chip lives in ⋯, which has the switch and the billing line. Stop keeps its word wherever
+  Send does: a bare grey square read as an empty checkbox.
+
 ## Rejected alternatives
 
 - *Hide the header only while a session is open, keep the top bar elsewhere.* Search would then
@@ -61,10 +87,22 @@ agent…") took another row, although the person types into the CLI itself.
   width would mean two ways to type that behave differently (the line had no bracketed paste,
   attachments or queue).
 - *Show the title in the bar always.* With the sidebar open it duplicates the highlighted entry
-  next to it and costs the bar the room it needs at 1024 px with the Files pane open.
+  next to it and costs the bar the room it needs at 1024 px with the Files pane open. From
+  1100 px the room is there, and the bar shows it.
+- *Keep Share as an icon in the phone bar.* It is a primary action, but with it the title fell to
+  its first letter (see above). One tap into ⋯ was the smaller cost.
+- *A terminal key row on every device.* With a hardware keyboard it is a row of buttons for keys
+  the person already has. It shows on a touch screen and where the view is narrower than 520 px.
 
 ## Verification
 
-Vitest pins the positions per role (`session-header.test.js`, `workspace-frame.test.js`). The
-Chromium screenshots against the real backend (1440 and 390 px, light and dark, Workspace and
-Terminal, owner, viewer and share link) are linked from the pull request.
+Vitest pins the positions per role (`session-header.test.js`, `workspace-frame.test.js`,
+`session-menu-focus.test.js`). `tests/WorkspaceFrameProof` runs against the real backend in
+Chromium:
+
+- the screenshots and target measurements (1440 and 390 px, light and dark, every role);
+- the on-screen keyboard check (Android and iOS behaviour);
+- the ⋯ menu keyboard and contrast check;
+- typing into the terminal on a touch screen through a live session agent.
+
+The numbers are in the pull request.

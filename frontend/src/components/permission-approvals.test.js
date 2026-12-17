@@ -66,7 +66,7 @@ describe('in-app permission approvals', () => {
     // No banner (#579): the composer's badge shows the state, in the warning colour.
     const state = wrapper.get('[data-workspace-composer] [data-auto-approve-state]')
     expect(state.attributes('data-on')).toBe('true')
-    expect(state.text()).toBe('⚠Auto-approve on')
+    expect(state.get('.text').text()).toBe('Auto-approve on')
     expect(wrapper.find('.perm').exists()).toBe(false)
     expect(wrapper.get('[data-decided-approval]').text()).toContain('Auto approve turned on · 1 open request allowed')
   })

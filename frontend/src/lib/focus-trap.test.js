@@ -23,6 +23,26 @@ describe('popover focus trap', () => {
     expect(trapKeydown(key('Tab'), p, () => {})).toBe(false)
   })
 
+  it('ignores controls that are not rendered, so Shift+Tab from the first visible one wraps (B1)', () => {
+    document.body.innerHTML = '<div id="p"><button id="hidden" style="display:none">phone only</button><span style="display:none"><button id="nested">x</button></span><button id="a">A</button><button id="z">Z</button></div>'
+    const p = document.getElementById('p')
+    document.getElementById('a').focus()
+    expect(trapKeydown(key('Tab', true), p, () => {})).toBe(true)
+    expect(document.activeElement.id).toBe('z')
+    expect(trapKeydown(key('Tab'), p, () => {})).toBe(true)
+    expect(document.activeElement.id).toBe('a')
+  })
+
+  it('keeps focus on a panel that has nothing focusable instead of letting Tab out', () => {
+    document.body.innerHTML = '<div id="p" tabindex="-1"><p>details only</p></div><button id="out">out</button>'
+    const p = document.getElementById('p')
+    p.focus()
+    const tab = key('Tab')
+    expect(trapKeydown(tab, p, () => {})).toBe(true)
+    expect(tab.preventDefault).toHaveBeenCalled()
+    expect(document.activeElement).toBe(p)
+  })
+
   it('closes on Escape', () => {
     const close = vi.fn()
     const esc = key('Escape')

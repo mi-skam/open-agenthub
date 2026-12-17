@@ -16,7 +16,7 @@ fs.mkdirSync(out, { recursive: true })
 // The session browser closes extra contexts and windows, so everything runs in its one page and
 // one port: start the main Vite on PORT for SIDE=before, then the branch Vite for SIDE=after.
 const sides = [[process.env.SIDE || 'after', Number(process.env.PORT || 5173)]]
-const widths = [[1440, 900], [390, 844]]
+const widths = [1440, 390]
 const schemes = ['light', 'dark']
 const results = []
 const side = () => sides[0][0]
@@ -47,10 +47,12 @@ async function signIn(page, origin, user) {
 async function measure(page, width) {
   return page.evaluate(min => {
     const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' }
-    const scope = document.querySelectorAll('.workspace-composer, [data-session-bar], .term-bar, .topbar')
+    // Everything a person taps on these screens: composer, bar, key row, sidebar or its drawer, the
+    // phone bar, the rail and any open menu or popover.
+    const scope = document.querySelectorAll('.workspace-composer, [data-session-bar], [data-terminal-keys], .term-bar, .topbar, .side, .rail, [data-phone-bar], [data-session-menu-panel], .share-pop')
     const small = []
     let count = 0
-    for (const root of scope) for (const el of root.querySelectorAll('button, a[href], [role="button"], select, input:not([type="hidden"]):not([type="file"]), [data-session-account]')) {
+    for (const root of scope) for (const el of root.querySelectorAll('button, a[href], [role="button"], select, textarea, input:not([type="hidden"]):not([type="file"]), [data-session-account]')) {
       if (!visible(el)) continue
       count++
       const r = el.getBoundingClientRect()
@@ -90,6 +92,13 @@ async function capture(page, cdp, origin, side, width, scheme, who, views) {
   }
 }
 
+const click = selector => async page => { await page.locator(selector).filter({ visible: true }).first().click({ timeout: 4000 }); await page.waitForTimeout(400) }
+const openMenu = click('[data-session-menu-toggle]')
+const openShare = async page => {
+  const bar = page.locator('[data-share-toggle]').filter({ visible: true })
+  if (await bar.count()) await bar.first().click()
+  else { await openMenu(page); await click('[data-menu-share]')(page) }
+}
 const terminalTab = async page => {
   const tab = page.locator('[data-open-terminal]').or(page.getByRole('button', { name: /^Terminal$/ })).first()
   await tab.click({ timeout: 4000 })
@@ -106,12 +115,14 @@ const terminalTab = async page => {
   await cdp.send('Security.setIgnoreCertificateErrors', { ignore: true })
   for (const [side, port] of sides) {
     const origin = `https://${host}:${port}`
-    for (const [width, height] of widths) for (const scheme of schemes) {
+    for (const width of widths) for (const scheme of schemes) {
       for (const who of ['alice', 'bob', 'share']) {
+        const s = `/s/${session}`
         const views = who === 'alice'
-          ? [['home', '/'], ['settings', '/settings/profile'], ['workspace', `/s/${session}`], ['terminal', `/s/${session}`, terminalTab]]
-          : who === 'bob' ? [['workspace', `/s/${session}`], ['terminal', `/s/${session}`, terminalTab]]
-          : [['workspace', share]]
+          ? [['home', '/'], ['settings', '/settings/profile'], ['workspace', s], ['terminal', s, terminalTab], ['menu', s, openMenu], ['share', s, openShare],
+            width < 500 ? ['drawer', '/', click('[data-navigation-toggle]')] : ['rail', s, click('[data-sidebar-collapse]')]]
+          : who === 'bob' ? [['workspace', s], ['terminal', s, terminalTab], ['menu', s, openMenu]]
+          : [['workspace', share], ['menu', share, openMenu]]
         await capture(page, cdp, origin, side, width, scheme, who, views).catch(e => results.push({ side, width, scheme, who, error: String(e).slice(0, 300) }))
       }
     }
