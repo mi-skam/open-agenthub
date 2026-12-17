@@ -451,6 +451,22 @@ ee:
   # admin by default, and until someone is designated the admin area is closed to everyone.
   # The API-key owner is always an admin. See docs/admin-bootstrap.md.
   admins: ""
+  # Enterprise groups (docs/enterprise-groups.md). Where a user's identity-provider groups
+  # are read from: "accessToken" (the bearer token the app sends; the default), "idToken"
+  # (the app then also sends its ID token, checked against the issuer and oidc.clientId) or
+  # "userinfo" (the provider's OIDC userinfo endpoint, called with the user's access token).
+  # Groups created in Admin → Usage limits & groups work with every source.
+  groups:
+    source: accessToken
+    claim: groups
+    # Per user, the source is read again at most this often; it doubles as the userinfo cache.
+    refreshSeconds: 300
+    userinfoTimeoutSeconds: 5
+    # Empty: the userinfo_endpoint of the provider's discovery document.
+    userinfoEndpoint: ""
+    # While the source cannot be read, the last synced IdP groups stay in force this long,
+    # then they are dropped until it answers again (groups created in Admin are unaffected).
+    maxStaleMinutes: 60
   # Optional link to the billing portal (customer portal via the license service),
   # surfaced in the Admin area for subscription/invoice management.
   billingPortalUrl: ""

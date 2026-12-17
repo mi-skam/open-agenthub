@@ -14,7 +14,7 @@ which alternatives were turned down.
 |---|---|---|---|
 | 1 | `values` — the owner is listed in `Ee:Admins` | admin | No. Shown as a break-glass admin. |
 | 2 | `user` — a role set for this user in *Users & seats* | admin or user | Yes (Community Edition). |
-| 3 | `group` — an OIDC group mapped to `admin` (Enterprise, licence-gated) | admin | Yes, in *Usage limits & groups*. |
+| 3 | `group` — a group mapped to `admin` (Enterprise, licence-gated; an IdP group or one created in the admin area, see `docs/enterprise-groups.md`) | admin | Yes, in *Usage limits & groups*. |
 | 4 | `group` — an OIDC group mapped to `user` | user | Label only. |
 | 5 | `default` | user | — |
 
