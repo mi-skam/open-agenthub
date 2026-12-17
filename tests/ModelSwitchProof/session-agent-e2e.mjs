@@ -56,6 +56,8 @@ await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve))
 const home = fs.mkdtempSync(path.join(out, 'home-'))
 const work = fs.mkdtempSync(path.join(out, 'work-'))
 const sessionId = crypto.randomUUID()
+// Exercise the same two config roots as the entrypoint, including the session state directory.
+if (agent === 'opencode') require(path.join(RUNTIME, 'opencode/config-dependencies.js')).prepareConfigDirectories(home)
 const prepared = prepareAgent(agent, { home, work, port: mock.port, clis: CLIS, sessionId })
 const token = 'proof-' + crypto.randomBytes(8).toString('hex')
 const agentPort = await new Promise(resolve => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
