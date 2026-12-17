@@ -1110,6 +1110,7 @@ function interruptWorkspaceAgent() {
 .session-bar :deep(.auto-approve .badge) { min-height: 26px; box-sizing: border-box; }
 .status { color: var(--muted-3); font: 11px var(--mono); }
 .share-pop { position: absolute; bottom: 100%; right: 16px; margin-bottom: 8px; width: min(560px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-3); border-radius: var(--radius-lg); box-shadow: 0 16px 48px var(--shadow-lg); z-index: 50; }
+.share-head .ghost { min-width: 24px; min-height: 24px; }
 .share-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 0; font-family: var(--display); font-weight: 700; color: var(--strong); }
 /* The provider panel opens below its trigger, which was the header; from the bar it opens upwards. */
 .session-bar :deep(.provider-panel) { inset: auto 12px calc(100% + 8px) auto; }

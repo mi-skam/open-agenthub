@@ -66,11 +66,13 @@ defineEmits(['select', 'remove', 'resume', 'pause', 'edit', 'duplicate', 'share'
 .acts { position: absolute; top: 7px; right: 6px; display: flex; gap: 1px; padding-left: 14px; background: linear-gradient(to right, transparent, var(--row-bg) 12px); opacity: 0; pointer-events: none; transition: opacity .12s; }
 li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; }
 /* Without hover (touch) the selected row is the only way to reach them. */
-@media (hover: none) { li.active .acts { opacity: 1; pointer-events: auto; } .act { width: 44px; height: 44px; font-size: 13px; } }
+@media (hover: none) { li.active .acts { opacity: 1; pointer-events: auto; } }
 /* 24 px, the pointer target minimum (#654); 44 px where the row is touched (below). */
 .act { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 10px; border-radius: 6px; border: none; background: none; color: var(--muted-3); padding: 0; font-weight: 400; }
 .act:hover { background: var(--border-2); color: var(--text); }
 .act.del:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+/* A touch screen, or the phone's navigation drawer: these are tapped, not pointed at. */
+@media (hover: none), (max-width: 760px) { .act { width: 44px; height: 44px; font-size: 13px; } }
 .none { color: var(--muted-3); font-size: 12px; padding: 8px; cursor: default; }
 .none:hover { background: none; }
 </style>

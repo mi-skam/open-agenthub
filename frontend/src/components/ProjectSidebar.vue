@@ -131,9 +131,9 @@ small { font-family: var(--mono); font-weight: 400; color: var(--faint); }
 /* Target sizes (#654): 24 px with a pointer, 44 px on a phone, where this list is the drawer. */
 .group-title, .new-project, .group-controls button { min-height: 24px; min-width: 24px; }
 @media (max-width: 760px) { .group-title, .new-project { min-height: 44px; } }
-/* Without hover the project's controls never appeared on a touch screen. There they show as a row
-   of full-size targets under the project's name. */
-@media (hover: none) {
+/* Without hover the project's controls never appeared on a touch screen. There, and in the phone's
+   drawer, they show as a row of full-size targets under the project's name. */
+@media (hover: none), (max-width: 760px) {
   .group-head { flex-wrap: wrap; }
   .group-controls { opacity: .8; flex-wrap: wrap; width: 100%; position: static; transform: none; pointer-events: auto; }
   .group-controls button { min-width: 44px; min-height: 44px; font-size: 14px; }
