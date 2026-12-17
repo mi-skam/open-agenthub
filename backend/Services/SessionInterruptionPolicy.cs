@@ -99,6 +99,10 @@ public static class SessionInterruptionPolicy
         return delay;
     }
 
+    /// <summary>
+    /// What the recovery pass does with one session: nothing, wait for its backoff, restart it,
+    /// record the agent's own out-of-memory end, mark it recovered, or leave it paused.
+    /// </summary>
     /// <param name="record">The session, read under its lock.</param>
     /// <param name="row">Its interruption, null when none is recorded.</param>
     public static RecoveryDecision Decide(SessionRecord record, SessionInterruption? row, PodCondition pod,
