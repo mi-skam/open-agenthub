@@ -308,6 +308,7 @@ function createCommonServer(options = {}) {
   function conversationHistory() {
     try { return fs.readFileSync(conversationHistoryFile, 'utf8').toString(); } catch { return ''; }
   }
+  let transcriptAccepted = false;
   let transcriptUploaded = { size: -1, mtimeMs: -1 };
   // False while a resumed session's transcript may still be behind the hub's copy: until
   // catchUpTranscript has settled, the file is neither served to the hub nor uploaded over it.
@@ -854,7 +855,8 @@ function createCommonServer(options = {}) {
         method: 'PUT',
         headers: { 'Content-Type': 'application/x-ndjson', 'X-Agent-Token': token },
         body: tailLines(text, MAX_BUFFER)
-      }).catch(() => {}).finally(() => done && done());
+      }).then(response => { transcriptAccepted = response.ok && text.length > 0; })
+        .catch(() => { transcriptAccepted = false; }).finally(() => done && done());
     };
     if (!transcriptPut) return toHub();
     // A file past the history window goes up as its newest part only (#620); so does a file that
@@ -1238,12 +1240,14 @@ function createCommonServer(options = {}) {
       .catch(() => { if (required) failure = new Error('native_usage_not_acknowledged'); }).finally(() => done(failure));
   }
 
-  function postStatus(status, done) {
+  function postStatus(status, done, reason) {
     if (!callback) return done && done();
     fetchImpl(callback + '/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Agent-Token': token },
-      body: JSON.stringify({ status })
+      // The stored transcript can still belong to yesterday's scheduled run.
+      body: JSON.stringify({ status, reason, ...(status !== 'Running' && mode !== 'interactive' && !transcriptAccepted
+        ? { hasTranscript: false } : {}) })
     }).catch(() => {}).finally(() => done && done());
   }
 
@@ -1368,8 +1372,9 @@ function createCommonServer(options = {}) {
     }
     beforeExit(() => {
       if (shuttingDown) return;
+      let failureReason;
       const report = () => postStatus(exitCode === 0 ? 'Succeeded' : 'Failed', () =>
-        setTimeoutImpl(() => processLike.exit(exitCode || 0), mode === 'interactive' ? 1500 : 200));
+        setTimeoutImpl(() => processLike.exit(exitCode || 0), mode === 'interactive' ? 1500 : 200), failureReason);
       if (exitCode === 0) return report();
       // Whoever can read the session list must see nothing a scrollback reader could not. The
       // sign-in filter is flushed first, so a code drawn just before the exit is already known;
@@ -1383,6 +1388,7 @@ function createCommonServer(options = {}) {
           .filter(line => !line.includes(removed)).join('\n');
         secretMask.refresh();
         const reason = exitReason(driver.name, exitCode, signal, shown, text => secretMask.mask(text));
+        failureReason = stallInterruption || reason;
         fs.writeFileSync(env.TERMINATION_MESSAGE_PATH || '/dev/termination-log',
           stallInterruption ? stallInterruption + ' ' + reason : reason);
       }).catch(() => { /* not in a pod */ }).finally(report);

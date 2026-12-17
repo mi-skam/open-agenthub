@@ -41,6 +41,34 @@ describe('WorkspaceStream', () => {
     globalThis.WebSocket = MockSocket
   })
 
+  it('keeps chat dictation editable and excludes viewers and share links', async () => {
+    const session = { id: 'speech', phase: 'Running' }
+    let recognition
+    vi.stubGlobal('isSecureContext', true)
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('SpeechRecognition', class {
+      start() { recognition = this }
+      abort() {}
+    })
+    const wrapper = mount(WorkspaceStream, { props: { session, dictation: 'browser' } })
+    await flushPromises()
+    const field = wrapper.get('[data-chat-input]')
+    await field.setValue('draft')
+    await wrapper.get('.voice-input').trigger('click')
+    await field.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.get('[data-chat-send]').element.disabled).toBe(true)
+    recognition.onresult({ results: [{ isFinal: true, 0: { transcript: 'words' } }] })
+    await flushPromises()
+    expect(field.element.value).toBe('draft words')
+    expect(mocks.sockets[0].sent).toEqual([])
+    await wrapper.setProps({ readonly: true })
+    expect(wrapper.find('.voice-input').exists()).toBe(false)
+    await wrapper.setProps({ readonly: false, sharedToken: 'link' })
+    expect(wrapper.find('.voice-input').exists()).toBe(false)
+    wrapper.unmount()
+    sessionStorage.clear()
+  })
+
   it('restores text when switching away from and back to a keyed chat session', async () => {
     const session = { id: 'draft-session', phase: 'Running' }
     const first = mount(WorkspaceStream, { props: { session } })

@@ -191,6 +191,19 @@ public class DecisionRelayPostgresTests
     [InlineData("dec:1:abc:extra")]
     public void CraftedDecisionActions_AreRefused(string value) => Assert.False(DecisionAction.TryParse(value, out _, out _));
 
+    [PostgreSqlFact]
+    public async Task DecisionUpdatesFollowCurrentSettings()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var request = await rig.AskAsync(Deploy);
+        var users = new UserDirectory(rig.Db.Configuration);
+        await users.SetSlackPrefsAsync("alice", false, SlackChannel);
+        await users.SetTelegramEnabledAsync("alice", false);
+        await rig.Decisions.AnswerAsync("alice", request.Id, new DecisionAnswerBody(0, null), "web");
+        Assert.DoesNotContain(rig.Telegram.Calls, c => c.Method == "editMessageText");
+        Assert.DoesNotContain(rig.Slack.Posts, c => c.Method == "chat.update");
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         public required PostgresSharingDatabase Db { get; init; }
@@ -211,6 +224,7 @@ public class DecisionRelayPostgresTests
             var cfg = db.Configuration;
             var users = new UserDirectory(cfg);
             await users.SetTelegramLinkAsync("alice", TelegramChat, false);
+            await users.SetSlackPrefsAsync("alice", true, SlackChannel);
             var bindings = new ChatBindingStore(cfg);
             await bindings.InitializeAsync();
             var threads = new SlackThreadStore(cfg);
@@ -240,7 +254,7 @@ public class DecisionRelayPostgresTests
             var observers = new IDecisionObserver[]
             {
                 new TelegramDecisionRelay(tgOpts, tg, bindings, users, requests, db.Sessions, NullLogger<TelegramDecisionRelay>.Instance),
-                new SlackDecisionRelay(slackOpts, license, slackClient, new DirectMessage(), threads, requests, NullLogger<SlackDecisionRelay>.Instance)
+                new SlackDecisionRelay(slackOpts, license, slackClient, new SlackTargetResolver(users, slackClient, slackOpts), threads, requests, NullLogger<SlackDecisionRelay>.Instance)
             };
             var decisions = new DecisionRequestService(requests, db.Sessions, access, [notifier], observers);
 
@@ -290,12 +304,6 @@ public class DecisionRelayPostgresTests
         }
 
         public async ValueTask DisposeAsync() => await Db.DisposeAsync();
-    }
-
-    private sealed class DirectMessage : ISlackTargetResolver
-    {
-        public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("D0" + owner);
-        public void Invalidate(string owner) { }
     }
 
     public sealed record TelegramCall(string Method, string Body)

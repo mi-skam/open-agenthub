@@ -32,6 +32,18 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+var completionProof = Environment.GetEnvironmentVariable("COMPLETION_PROOF") == "1";
+if (completionProof)
+{
+    builder.Configuration["FrontendOrigin"] = "https://example.com";
+    builder.Configuration["AgentHub:AgentPort"] = "18656";
+    builder.Services.AddSingleton<WorkingIndicator>();
+    builder.Services.AddSingleton<TelegramConversationFactory>();
+    builder.Services.AddSingleton<ChatCompletions>();
+    builder.Services.AddSingleton<INotifier, TelegramNotifier>();
+    builder.Services.AddSingleton<INotifier, SlackNotifier>();
+    builder.Services.AddHostedService<ChatCompletionWorker>();
+}
 var service = DispatchProxy.Create<ISessionService, Unused>();
 builder.Services.AddAuthentication("proof").AddScheme<AuthenticationSchemeOptions, ProofAuth>("proof", null);
 builder.Services.AddAuthorization();
@@ -69,7 +81,7 @@ builder.Services.AddSingleton<IDecisionObserver, TelegramDecisionRelay>();
 builder.Services.AddSingleton<IDecisionObserver, SlackDecisionRelay>();
 builder.Services.AddTransient<InternalController>(s => new InternalController(
     s.GetRequiredService<ISessionStore>(), s.GetServices<INotifier>(), service, null!, [], [], null!, null!,
-    configuration: s.GetRequiredService<IConfiguration>(), decisions: s.GetRequiredService<DecisionRequestService>()));
+    configuration: s.GetRequiredService<IConfiguration>(), decisions: s.GetRequiredService<DecisionRequestService>(), completions: s.GetService<ChatCompletions>()));
 var app = builder.Build();
 
 var sessions = app.Services.GetRequiredService<PostgresSessionStore>();
@@ -102,6 +114,29 @@ foreach (var agent in new[] { "claude", "codex" })
     await shares.UpsertDirectAsync("alice", $"s-{agent}", "carol", ShareRole.Collaborator);
     await shares.UpsertDirectAsync("alice", $"s-{agent}", "victor", ShareRole.Viewer);
     await threads.UpsertAsync(new SlackThread($"s-{agent}", "alice", "C0PROOF", agent == "claude" ? "1700000000.000100" : "1700000000.000200"));
+}
+var completions = app.Services.GetService<ChatCompletions>();
+if (completions is not null)
+{
+    await completions.InitializeAsync();
+    await users.SetSlackPrefsAsync("alice", true, "C0PROOF");
+    await users.SetTelegramEnabledAsync("alice", true);
+    foreach (var agent in new[] { "claude", "codex" })
+    {
+        await completions.ResetAsync($"s-{agent}", true, default);
+        await bindings.UpsertAsync(new ChatBinding("telegram", $"s-{agent}", "alice", "5",
+            agent == "claude" ? "11" : "22", null, false));
+        await sessions.UpsertAsync(new SessionRecord
+        {
+            Id = $"job-{agent}", Owner = "alice", Title = $"{agent} job", CallbackToken = $"job-token-{agent}",
+            Mode = agent == "claude" ? SessionMode.Autonomous : SessionMode.Scheduled, Status = "Running"
+        });
+    }
+    app.MapPost("/__enabled/{enabled:bool}", async (bool enabled) =>
+    {
+        await users.SetTelegramEnabledAsync("alice", enabled);
+        await users.SetSlackPrefsAsync("alice", enabled, "C0PROOF");
+    });
 }
 app.UseWebSockets();
 app.UseAuthentication();
@@ -142,7 +177,7 @@ app.MapPost("/__slack/envelope", async (HttpRequest request) =>
     var socket = standIns.Socket ?? throw new InvalidOperationException("Socket Mode not connected");
     var id = $"env-{standIns.Next()}";
     using var doc = JsonDocument.Parse(await new StreamReader(request.Body).ReadToEndAsync());
-    var envelope = JsonSerializer.Serialize(new { type = "interactive", envelope_id = id, payload = doc.RootElement });
+    var envelope = JsonSerializer.Serialize(new { type = doc.RootElement.TryGetProperty("event", out _) ? "events_api" : "interactive", envelope_id = id, payload = doc.RootElement });
     await socket.SendAsync(Encoding.UTF8.GetBytes(envelope), WebSocketMessageType.Text, true, CancellationToken.None);
     var fence = $"fence-{id}";
     await socket.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "noop", envelope_id = fence })),
@@ -181,18 +216,18 @@ await app.StartAsync();
 // The inbound services as Program.cs runs them: hosted, polling and listening on their own.
 var decisionsService = app.Services.GetRequiredService<DecisionRequestService>();
 var decisionStore = app.Services.GetRequiredService<IDecisionRequestStore>();
-var noPods = new NoPods();
+var noPods = new NoPods(completionProof);
 var tgOpts = app.Services.GetRequiredService<TelegramOptions>();
 var tgClient = app.Services.GetRequiredService<TelegramClient>();
 var telegram = new TelegramUpdateService(tgOpts, tgClient, bindings, codes, users, permissions, service,
     new TelegramConversationFactory(tgClient, bindings, users, app.Configuration, NullLogger<TelegramConversationFactory>.Instance),
-    new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance), new WorkingIndicator(), noPods, app.Configuration,
-    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore);
+    new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance), app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, app.Configuration,
+    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore, completions);
 var slackClient = app.Services.GetRequiredService<SlackClient>();
 var slackService = new SlackSocketModeService(app.Services.GetRequiredService<SlackOptions>(), app.Services.GetRequiredService<IEnterpriseLicense>(),
     slackClient, threads, permissions, service, users, new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance),
-    new WorkingIndicator(), noPods, new SlackSenderGate(slackClient, users, app.Services.GetRequiredService<ISessionAccessService>()),
-    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore);
+    app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, new SlackSenderGate(slackClient, users, app.Services.GetRequiredService<ISessionAccessService>()),
+    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore, completions);
 await telegram.StartAsync(CancellationToken.None);
 await slackService.StartAsync(CancellationToken.None);
 await app.WaitForShutdownAsync();
@@ -237,17 +272,17 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
 
 sealed class DirectMessages : ISlackTargetResolver
 {
-    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("D0" + owner.ToUpperInvariant());
+    public Task<string?> ResolveAsync(string owner, CancellationToken ct = default) => Task.FromResult<string?>("C0PROOF");
     public void Invalidate(string owner) { }
 }
 
 /// <summary>No session pod: a decision answer never reaches a terminal, and the proof shows it.</summary>
-sealed class NoPods : IAgentPodRequests
+sealed class NoPods(bool completionProof) : IAgentPodRequests
 {
     public Task<HttpResponseMessage> SendAsync(string sessionId, HttpRequestMessage request, HttpCompletionOption completion,
         TimeSpan timeout, CancellationToken ct) => throw new InvalidOperationException($"terminal input for {sessionId}");
     public Task ConfirmAsync(string sessionId, string? podIp, CancellationToken ct)
-        => throw new InvalidOperationException($"terminal input for {sessionId}");
+        => completionProof ? Task.CompletedTask : throw new InvalidOperationException($"terminal input for {sessionId}");
 }
 
 sealed class ProofAuth(IOptionsMonitor<AuthenticationSchemeOptions> o, ILoggerFactory l, UrlEncoder e)
@@ -276,7 +311,18 @@ sealed class RecordingRelay : INotifier, IDecisionObserver
 public class Unused : DispatchProxy
 {
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-        throw new InvalidOperationException($"Unexpected service call: {method?.Name}");
+        method?.Name switch
+        {
+            "MaskSessionSecretsAsync" => Task.FromResult(SecretMask.Apply((string)args![1]!,
+                SecretMask.SessionCredentials("proof-hidden-value", null))),
+            "GetSessionAsync" => Task.FromResult(new SessionInfo
+            {
+                Id = (string)args![1]!, Owner = "alice", Title = "Proof", Phase = "Running",
+                Mode = SessionMode.Interactive, PodIp = "127.0.0.1"
+            }),
+            "TouchActivityAsync" => Task.CompletedTask,
+            _ => throw new InvalidOperationException($"Unexpected service call: {method?.Name}")
+        };
 }
 
 sealed class ProofLicense : IEnterpriseLicense

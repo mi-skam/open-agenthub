@@ -24,3 +24,23 @@ leaving the composer so they cannot land in another session.
 
 The chart can run that private service itself (`dictation.bundled.enabled`); measurements,
 model choice and isolation are in `bundled-speech.md`.
+
+## Capture and recognition can fail independently
+
+A browser can expose a recognizer and grant site access to a working microphone,
+yet fail to open the recognizer’s default input. Start with the native prompt
+so browsers without track input still work. Only after an audio capture error,
+try once with a live site track and the same recognizer service. Opening two
+inputs up front adds a permission prompt and risks contention. Retrying after
+permission denial would disregard the user’s choice. Stop the track on every
+exit and ignore the first recognizer’s trailing end event.
+
+A failed connection can be temporary. Keep network errors retryable and disable
+the control when the page policy, missing API or a service refusal prevents
+recognition. A browser name or the presence of the API cannot establish that
+a remote service is usable. Show the failure in the composer without changing
+the processing destination.
+
+Both interactive session types have editable drafts but use different delivery
+paths. Share the capture control and button sizing while leaving each composer
+in charge of its draft and submit guard. Raw terminal input would bypass review.

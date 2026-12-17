@@ -9,8 +9,11 @@ namespace AgentHub.Api.Chat.Telegram;
 /// long), on finished/failed a closing line. Replies are handled by the
 /// Telegram poll service. Community feature — no license required.
 /// </summary>
-public sealed class TelegramNotifier : INotifier
+public sealed class TelegramNotifier : ICompletionObserver
 {
+    public bool Enabled => _opts.CanRun;
+    public string Platform => "telegram";
+    private readonly ChatCompletions? _completions;
     private readonly TelegramOptions _opts;
     private readonly TelegramClient _tg;
     private readonly ChatBindingStore _bindings;
@@ -21,11 +24,39 @@ public sealed class TelegramNotifier : INotifier
 
     public TelegramNotifier(TelegramOptions opts, TelegramClient tg, ChatBindingStore bindings,
         UserDirectory users, TelegramConversationFactory conversations, WorkingIndicator indicator,
-        ILogger<TelegramNotifier> log)
+        ILogger<TelegramNotifier> log, ChatCompletions? completions = null)
     {
+        _completions = completions;
         _opts = opts; _tg = tg; _bindings = bindings; _users = users; _conversations = conversations;
         _indicator = indicator;
         _log = log;
+    }
+
+    public async Task CompleteAsync(SessionRecord s, string message, CancellationToken ct)
+    {
+        if (!_opts.CanRun) return;
+        var user = await _users.GetAsync(s.Owner, ct);
+        if (user is not { TelegramEnabled: true, TelegramChatId: { } chat }) return;
+        var binding = await _bindings.GetAsync(Platform, s.Id, ct);
+        if (binding is null || binding.Owner != s.Owner || binding.ChatId != chat) binding = null;
+        _indicator.Stop(s.Id);
+        if (binding?.StatusRef is { } status)
+        {
+            await _tg.DeleteMessageAsync(chat, status, ct);
+            await _bindings.SetStatusRefAsync(Platform, s.Id, null, ct);
+        }
+        // The completion itself is the first message for a job that never asked a question.
+        if (binding is null)
+        {
+            var topic = user.TelegramForum
+                ? await _tg.CreateForumTopicAsync(chat, ChatFormatting.SessionLabel(s.Id, message.Split('\n')[0]), ct)
+                : null;
+            binding = new ChatBinding(Platform, s.Id, s.Owner, chat, topic, null, false);
+            await _bindings.UpsertAsync(binding, ct);
+        }
+        var mid = await _tg.SendMessageAsync(chat, message, binding.ThreadId, null, ct);
+        if (mid is not null)
+            await _bindings.RecordMessageAsync(Platform, chat, mid, s.Id, ct);
     }
 
     public async Task NotifyAsync(SessionRecord s, string eventType, string message, CancellationToken ct = default)
@@ -40,7 +71,7 @@ public sealed class TelegramNotifier : INotifier
 
             // Chats get re-linked and users opt out: the stored binding is only a hint —
             // the user row decides where (and whether) to send.
-            if (binding is not null && !await IsTargetCurrentAsync(binding.Owner, binding.ChatId, ct))
+            if (binding is not null && (binding.Owner != s.Owner || !await _users.IsTelegramTargetAsync(s.Owner, binding.ChatId, ct)))
             {
                 if (eventType != "question") return; // never send to a stale/opted-out target
                 binding = null; // the create path re-validates and re-binds at the current chat
@@ -58,7 +89,7 @@ public sealed class TelegramNotifier : INotifier
                 var (chatId, threadId) = (binding?.ChatId, binding?.ThreadId);
                 // The expiry sweep notifies after the delete, which already removed the binding.
                 if (binding is null && await _bindings.GetDeletedAsync("telegram", s.Id, ct) is { } gone
-                    && await IsTargetCurrentAsync(gone.Owner, gone.ChatId, ct))
+                    && gone.Owner == s.Owner && await _users.IsTelegramTargetAsync(s.Owner, gone.ChatId, ct))
                     (chatId, threadId) = (gone.ChatId, gone.ThreadId);
                 if (chatId is not null)
                     foreach (var chunk in ChatFormatting.SessionMessages(s.Id, s.Title, $"🏁 {eventType} — {message}"))
@@ -82,24 +113,18 @@ public sealed class TelegramNotifier : INotifier
             for (var i = 0; i < messages.Count; i++)
             {
                 if (i > 0) await Task.Delay(1100, ct); // Telegram tolerates ~1 msg/s per chat
+                if (i > 0 && !await _users.IsTelegramTargetAsync(s.Owner, binding.ChatId, ct)) return;
                 var mid = await _tg.SendMessageAsync(binding.ChatId, messages[i], binding.ThreadId, null, ct);
                 if (mid is null)
                 {
                     _log.LogWarning("Telegram chunk {Index}/{Count} failed for session {Id} — stopping to avoid silent gaps", i + 1, messages.Count, s.Id);
                     break;
                 }
+                if (i == 0 && _completions is not null) await _completions.AnsweredAsync(s, Platform, ct);
                 await _bindings.RecordMessageAsync("telegram", binding.ChatId, mid, s.Id, ct);
             }
         }
         catch (Exception ex) { _log.LogWarning(ex, "Telegram notify failed for session {Id}", s.Id); }
-    }
-
-    /// <summary>True when the chat still is the owner's currently linked, enabled Telegram
-    /// chat — a stale target must never receive session content.</summary>
-    private async Task<bool> IsTargetCurrentAsync(string owner, string chatId, CancellationToken ct)
-    {
-        var user = await _users.GetAsync(owner, ct);
-        return user is { TelegramEnabled: true } && user.TelegramChatId == chatId;
     }
 
     /// <summary>

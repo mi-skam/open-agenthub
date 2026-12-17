@@ -253,6 +253,40 @@ public class SlackThreadSenderPostgresTests
         Assert.Equal(2, rig.Slack.Ephemerals.Count);
     }
 
+    [PostgreSqlFact]
+    public async Task ExistingThreadFollowsOwnerSettingsAcrossReplicas()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var opts = new SlackOptions { Enabled = true, BotToken = "xoxb-test" };
+        var client = new SlackClient(new Factory(rig.Slack), opts, NullLogger<SlackClient>.Instance);
+        var resolver = new SlackTargetResolver(rig.Users, client, opts);
+        var license = new FakeEnterpriseLicense(true);
+        var notifier = new SlackNotifier(opts, license, client, rig.Threads, resolver,
+            new WorkingIndicator(), rig.Db.Configuration, NullLogger<SlackNotifier>.Instance);
+        var approvals = new SlackPermissionNotifier(opts, license, client, resolver, rig.Permissions, rig.Threads);
+        var session = (await rig.Db.Sessions.GetByIdAsync("s1"))!;
+        await rig.Users.SetSlackPrefsAsync("alice", true, Channel);
+        Assert.Equal(Channel, await resolver.ResolveAsync("alice"));
+
+        // A settings change on another replica cannot invalidate this resolver's local cache.
+        await rig.Users.SetSlackPrefsAsync("alice", false, Channel);
+        await notifier.NotifyAsync(session, "question", "First");
+        await notifier.NotifyAsync(session, "finished", "Done");
+        Assert.Empty(rig.Slack.Posts);
+        Assert.False(await approvals.PostAsync((await rig.Permissions.GetAsync("req1"))!));
+        Assert.Empty(rig.Slack.Posts);
+
+        await rig.Users.SetSlackPrefsAsync("alice", true, "CNEW");
+        await notifier.NotifyAsync(session, "question", "Second");
+        var thread = await rig.Threads.GetBySessionAsync("s1");
+        Assert.Equal("CNEW", thread!.Channel);
+        Assert.NotEqual(ThreadTs, thread.ThreadTs);
+        Assert.Equal(2, rig.Slack.Posts.Count);
+        Assert.Null(rig.Slack.Posts[0].Thread);
+        Assert.Equal(thread.ThreadTs, rig.Slack.Posts[1].Thread);
+        Assert.All(rig.Slack.Posts, p => Assert.Contains("\"channel\":\"CNEW\"", p.Body));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         public required PostgresSharingDatabase Db { get; init; }

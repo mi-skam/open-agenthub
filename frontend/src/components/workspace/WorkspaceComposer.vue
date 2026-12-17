@@ -1,4 +1,5 @@
 <script setup>
+import ComposerIconButton from './ComposerIconButton.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { workspaceDrafts as drafts, workspaceQueues as queues } from '../../lib/session-drafts.js'
 import { completeCommand, leadingCommand, rankCommands, slashQuery } from '../../lib/slash-commands.js'
@@ -292,7 +293,7 @@ defineExpose({ quote, clearError })
 onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); generation += 1; void attachments.cancelAll() })
 </script>
 <template>
-  <form class="workspace-composer" @submit.prevent="submit" data-workspace-composer>
+  <form class="workspace-composer message-composer" @submit.prevent="submit" data-workspace-composer>
     <ol v-if="queued.length" class="composer-queue" aria-label="Queued messages" data-composer-queue>
       <li v-for="item in queued" :key="item.id" data-queued-message>
         <span class="queued-label">Queued · will be sent when the agent is ready</span>
@@ -325,8 +326,8 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
       <div class="composer-controls">
         <input v-if="attach" ref="fileInput" class="file-input" type="file" multiple
           @change="addFiles($event.target.files); $event.target.value = ''">
-        <button v-if="attach" type="button" class="attach" data-composer-attach aria-label="Attach files" title="Attach files — or paste an image"
-          :disabled="!canAttach" @click="fileInput?.click()">＋</button>
+        <ComposerIconButton v-if="attach" class="attach" data-composer-attach aria-label="Attach files" title="Attach files — or paste an image"
+          :disabled="!canAttach" @click="fileInput?.click()" />
         <VoiceInput v-if="['hub', 'browser'].includes(dictation) && accepting && !pending"
           :key="sessionId + ':' + dictation" :mode="dictation"
           @busy="dictating = $event" @transcript="appendSpeech" />
@@ -360,17 +361,15 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
 textarea { position: relative; display: block; width: 100%; min-height: 45px; max-height: 240px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
 textarea:focus { outline: none; }
 .composer-card:focus-within { border-color: var(--accent); }
-.composer-controls:has(.voice-input) { flex-wrap: wrap; }
-.composer-controls { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 11px; min-width: 0; }
+.composer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .agent-label { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
-.composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: 0; padding: 4px 8px; }
+.composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: var(--composer-target); padding: 4px 8px; }
 .connection { color: var(--muted-3); }
 button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
 .file-input { display: none; }
-.attach { padding: 2px 9px; font-size: 16px; color: var(--muted); }
 .composer-attachments { margin-bottom: 10px; }
 .queued-files { color: var(--muted-3); }
 .queued-label { color: var(--muted-3); font-size: 10px; white-space: nowrap; }
@@ -388,7 +387,6 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 @media(max-width: 640px) { .workspace-composer { padding-inline: 10px; } .composer-queue li { flex-wrap: wrap; } .queued-label { width: 100%; } }
 /* Let send actions wrap before the account and model collapse to empty arrows. */
 @container (max-width: 700px) {
-  .composer-controls:has([data-session-account]) { flex-wrap: wrap; }
   .composer-controls:has([data-session-account]) :deep(.model-switch) { max-width: 32%; }
   .composer-controls:has([data-session-account]) > .agent-label { flex: 1 1 0; }
 }

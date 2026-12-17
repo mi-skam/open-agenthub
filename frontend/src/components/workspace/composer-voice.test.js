@@ -110,3 +110,73 @@ it('requires browser-specific consent, uses the browser locale and ignores late 
   expect(getUserMedia).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
 })
+
+function browserSetup() {
+  const attempts = []
+  vi.stubGlobal('isSecureContext', true)
+  vi.stubGlobal('SpeechRecognition', class {
+    start(track) {
+      this.track = track
+      attempts.push(this)
+      this.onstart()
+    }
+    abort() {}
+  })
+  return { ...setup('browser'), attempts }
+}
+
+it.each([
+  ['not-allowed', 'Microphone access denied'],
+  ['network', 'could not reach its speech service'],
+  ['service-not-allowed', 'blocks its speech service'],
+  ['no-speech', 'No speech detected'],
+  ['language-not-supported', 'browser language'],
+  ['aborted', 'interrupted'],
+  ['other', 'Speech recognition failed']
+])('keeps the %s diagnosis through the final end event', async (error, reason) => {
+  const { click, attempts, getUserMedia } = browserSetup()
+  await click()
+  attempts[0].onerror({ error })
+  attempts[0].onend()
+  await flushPromises()
+  expect(wrapper.text()).toContain(reason)
+  expect(wrapper.get('.voice-input').element.disabled).toBe(error === 'service-not-allowed')
+  expect(getUserMedia).not.toHaveBeenCalled()
+})
+
+it('retries capture once with a live track and releases it on failure', async () => {
+  const { click, attempts, getUserMedia, stop } = browserSetup()
+  const track = { stop }
+  getUserMedia.mockResolvedValue({ getAudioTracks: () => [track], getTracks: () => [track] })
+  await click()
+  attempts[0].onerror({ error: 'audio-capture' })
+  attempts[0].onend?.()
+  await flushPromises()
+  expect(attempts[1].track).toBe(track)
+  attempts[1].onerror({ error: 'audio-capture' })
+  await flushPromises()
+  expect(wrapper.text()).toContain('Could not capture audio')
+  expect(getUserMedia).toHaveBeenCalledTimes(1)
+  expect(stop).toHaveBeenCalledOnce()
+})
+
+it('discards late site capture after cancelling the retry', async () => {
+  const { click, attempts, getUserMedia, stop } = browserSetup()
+  const permission = Promise.withResolvers()
+  getUserMedia.mockReturnValue(permission.promise)
+  await click()
+  attempts[0].onerror({ error: 'audio-capture' })
+  await click()
+  permission.resolve({ getTracks: () => [{ stop }] })
+  await flushPromises()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(attempts).toHaveLength(1)
+})
+
+it('explains missing recognition before asking for consent', () => {
+  vi.stubGlobal('isSecureContext', true)
+  setup('browser')
+  expect(wrapper.get('.voice-input').element.disabled).toBe(true)
+  expect(wrapper.text()).toContain('does not support speech recognition')
+  expect(window.confirm).not.toHaveBeenCalled()
+})

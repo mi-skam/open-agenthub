@@ -20,7 +20,7 @@ public static class AgentTerminal
     /// <see cref="AgentPodNotConfirmedException"/> without connecting otherwise.
     /// </summary>
     public static async Task SendInputAsync(IAgentPodRequests pods, string sessionId, string podIp, int port,
-        string text, CancellationToken ct)
+        string text, CancellationToken ct, Func<Task>? beforeSubmit = null)
     {
         await pods.ConfirmAsync(sessionId, podIp, ct);
         using var ws = new ClientWebSocket();
@@ -33,6 +33,8 @@ public static class AgentTerminal
         // manually. A separate, delayed write is recognized as a real keypress.
         await SendChunkAsync(ws, text, ct);
         await Task.Delay(300, ct);
+        // A fast CLI may report Stop before the terminal socket closes.
+        if (beforeSubmit is not null) await beforeSubmit();
         await SendChunkAsync(ws, "\r", ct);
         await Task.Delay(150, ct);
         try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None); } catch { }
