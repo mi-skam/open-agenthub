@@ -96,12 +96,15 @@ function sessionIdFromLocation() {
 
 async function refresh() {
   try {
-    const prevSessions = sessions.value // empty on the first refresh — no alerts on page load
+    const prevSessions = sessions.value
+    // Not "prevSessions is empty": a user without sessions of their own has an empty list on
+    // every poll, and the first share would then be swallowed as if it were the page load.
+    const loadedBefore = sessionsLoaded.value
     const [listed, projectList, order] = await Promise.all([api.listSessions(), api.listProjects(), api.listSessionOrder?.().catch(() => []) || []])
     sessions.value = orderedSessions(listed, order)
     sessionsLoaded.value = true
     projects.value = projectList
-    for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
+    if (loadedBefore) for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
   } catch (e) {
     error.value = String(e.message || e)
   }
@@ -310,7 +313,7 @@ onBeforeUnmount(() => {
 
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .mobile-sessions { display: none; }
-.topbar { height: 56px; flex-shrink: 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 24px; }
+.topbar { position: relative; height: 56px; flex-shrink: 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 24px; }
 .spacer { flex: 1; }
 .icon-btn { width: 34px; height: 34px; border-radius: 10px; border: none; background: none; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; padding: 0; }
 .icon-btn:hover, .icon-btn.on { background: var(--panel-2); color: var(--text); }

@@ -251,6 +251,167 @@ tick can see the older file.
 **Not covered:** a resume that restored no state archive at all, where the CLI starts a fresh
 conversation. It writes a new file, and its upload replaces the stored one as before.
 
+## Long transcripts are read from their tail (#620)
+
+The transcript object in storage is the provider's whole file, and nothing limits its size: the
+pod uploads the file as it is, and a session that runs for weeks writes hundreds of megabytes,
+most of it tool output. Every conversation page, every remote API or MCP read, and every resume
+catch-up read that object whole into one string. Measured against the real backend, Postgres
+and object storage, with the backend held to the chart's limits (one CPU, a 384 MiB GC heap,
+which is what .NET takes from a 512 Mi container):
+
+| Transcript | Before | After (8 MiB window) |
+|---|---|---|
+| 12 MB (Claude) | 175–350 ms | 80–320 ms |
+| 47 MB (Claude, Codex) | first read failed (500), then 0.5–0.65 s | 65–90 ms |
+| 190 MB (Claude, Codex) | failed (500) on every read | 64–154 ms |
+| 8 viewers of the 190 MB session at once | 8 × 500 | 8 × 200, about 250 ms each |
+| backend peak RSS over the run | 550 MB, heap exhausted | 427 MB |
+| running 190 MB session, first poll | newest entry from about a fifth of the way in | newest entry |
+| resume of the 190 MB session, archive missing 10 % | 500, agent resumed without the last 19 MB | appended, file identical to the original |
+
+A failed read showed "Could not load the conversation" in the Workspace.
+
+**What changed.**
+
+- `TranscriptTail` reads the newest 8 MiB of the object, with one HEAD and one ranged GET. It
+  starts one byte early, so it can tell whether the cut fell on a line boundary, and drops the
+  partial first line.
+- A cut conversation starts with a separator entry ("Earlier messages are not shown"). Its id
+  is a hash of the first line kept. `ConversationPage` takes the first boundary as the
+  conversation's id, so when a new upload moves the window, the Workspace reloads. It does not
+  keep reading entry offsets that now point at other entries.
+- The live follow of a running session places its cursor at the same tail. The pod's first
+  answer carries the file size. A long file therefore costs that one chunk, unparsed, and a
+  short file costs nothing extra. Before, the follow read the file from byte zero at 32 MiB per
+  poll. For several seconds the Workspace showed an old part of the conversation as the newest,
+  then appended the rest 500 entries per poll.
+- The resume endpoint streams. The pod still needs the whole file, because it compares the
+  file with what it restored (#146). The hub decides from the newest window and the database
+  tail which bytes to send: the object, or its prefix up to the join, then the tail. These are
+  the bytes the whole-string rule gave. The conversation shown is the newest window of the same
+  join, decided by the same code.
+- A database copy can be older than the window, for example when a pod's object upload went
+  through and its callback did not. Its join then lies before the window, and the object is
+  searched for it by streaming it once, with flat memory. The first version skipped that search
+  and appended the copy after the window. That put older turns after newer ones: in the
+  Workspace, and through the resume endpoint in the file the CLI continues. A 190 MB resume
+  with this search took 2.2 s, against 0.4–1 s without it.
+- Parsing walks the text line by line instead of splitting it, which held a second copy.
+
+Nothing in storage is changed. The window bounds what is read and shown, not what is kept, and
+the state archive still carries the whole native file for resume and download.
+
+**What it costs.** Earlier messages of such a session can no longer be loaded in the Workspace,
+the shared view, the remote API or the MCP tools. While a long session runs, the stored window
+moves with every upload, so entry and character offsets into it shift. The scrollback behaves
+the same way past its 1 MB (*One cap*). The Workspace notices because the separator's id
+changes, and it reloads. A remote poller should reload when `conversationId` changes.
+
+**Why 8 MiB.** Eight concurrent opens of the 190 MB session peaked at 427 MB of RSS under the
+384 MiB heap, below the 512 Mi limit with room for the rest of the backend. In the measured
+sessions 8 MiB of JSONL is roughly 1,400 conversation entries, about three "Load earlier"
+pages beyond the first.
+
+**Rejected:**
+
+- **A larger memory limit.** It moves the size at which a session fails. The cost of each read
+  still grows with the file, per viewer and per page.
+- **Parsing the object as a stream instead of a string.** Memory would stay flat, but every page
+  would still read and parse the whole file at one CPU. A page counted from the end (`offset=-1`)
+  needs the total number of entries, which only a whole parse gives.
+- **Caching the parsed conversation per session.** The memory moves into a cache that every
+  replica keeps for every long session someone opened.
+- **Trimming the object at upload.** Only a new runtime would do it, and existing objects would
+  stay as they are. It is done as well (below), not instead of reading less.
+
+### The stored history is bounded too (#620)
+
+Reading less fixed opening a session. Storage still grew without limit, and the history beyond
+the window could not be shown anyway. The window is now a setting, and the stored copy is kept
+to it.
+
+- **`agent.historyMaxMiB`** (default 8, 1–64) sets the window: what the hub reads and follows
+  live (`AgentHub:HistoryMaxMiB`), and what the pod keeps in object storage
+  (`AGENTHUB_HISTORY_MAX_BYTES`). Outside 1–64 MiB, the backend clamps the value and the pod
+  falls back to 8 MiB. 64 is an upper bound, so that a slip such as 800 cannot bring back
+  whole-file reads.
+- **The pod uploads only the window.** A file longer than the window goes to object storage as
+  its newest part, cut at a line boundary. That part is read from the end of the file without
+  reading the rest. The hub's database copy (1 MB) is read the same way. Before, the pod read
+  the whole file into memory on every 30-second upload. The CLI's own file, and with it the
+  state archive, is never cut. Resume and "download state" keep the whole conversation.
+- **Existing copies are trimmed once.** `TranscriptHistoryTrim` runs two minutes after the
+  backend starts and then daily. It cuts every stored `transcript.jsonl` above the window to
+  its newest part.
+  - One replica runs a pass, under a Postgres advisory lock.
+  - A session is trimmed under the lock that resume and deletion take, and only when no pod,
+    schedule or job of it exists that could still upload. This is the producer check of
+    `docs/claude-state-backup-cleanup.md`, now shared as `SessionProducers`. A running session
+    is left alone: its pod's next upload is already bounded.
+  - A trimmed copy is inside the window afterwards. A repeated pass therefore changes nothing,
+    an interrupted one continues where it stopped, and a busy session is tried again the next
+    day.
+  - Each trimmed session is logged with its sizes, and each pass with its counts.
+  - `agent.historyTrimExisting: false` turns the pass off. Stored copies are then kept as they
+    are and still read only up to the window.
+- **The catch-up (#146) accepts a newest-part copy.** The hub's copy no longer starts where the
+  restored file starts. The pod therefore looks for the copy's first line in the restored file
+  and checks that the restored file continues from there exactly as the copy does. It then
+  appends what the copy has beyond that.
+- **A catch-up never repeats a line.** After trimming, a database copy older than the window can
+  no longer be found in the object. The hub then appends it after the window, which is the
+  whole-file rule's fallback for copies that do not overlap. A pod would write those older turns
+  after newer ones into the file the CLI resumes. The transcripts only append, and every line
+  carries its own id or timestamp. A continuation that repeats a restored line is therefore
+  refused, and the archive is kept.
+
+**Measured** on the same rig as above (real backend and Postgres, S3-compatible storage, a
+kube-apiserver; the branch's `server.js` with the Claude driver for the pod):
+
+| | Result |
+|---|---|
+| First pass, two replicas on one database | One replica trimmed 5 paused sessions from 491,413,184 to 41,918,376 bytes and skipped the running one. In a second run with three new sessions, one replica logged "another replica is running one" and the other trimmed 107,739,567 bytes to 25,149,881. |
+| Second pass | 4 copies within the window, nothing trimmed except a copy uploaded whole again since. The running session was skipped again. |
+| Resume of a trimmed 47 MB session, archive missing 10 % | appended 4,741,200 bytes, file byte-identical to the original |
+| The same with the previous runtime | "archive is current": the previous rule took a copy shorter than the restored file as older, and the agent resumed without the last 4.7 MB |
+| Resume of a trimmed 190 MB session, archive missing 2 % | appended, then byte-identical |
+| Archive missing 10 % of 190 MB (19 MB, more than the window) | "different history, kept the archive": a catch-up can only recover what the window holds |
+| Trimmed object, database copy older than the window | with the guard, "repeats restored turns, kept the archive". Without it, the file grew to 190,681,921 bytes against the original 189,693,150. |
+| Following a live session with the whole window loaded (1,494 entries, 12,492 DOM nodes) | each new turn on screen within the 1 s poll; one long task of 60 ms over 8 turns |
+| Terminal mode, ended session (1 MB scrollback) | 232–249 ms to text on screen |
+
+**What is no longer kept.** The object-storage and database copies of a long session's
+transcript hold its newest `historyMaxMiB` only. Older turns cannot be shown in the Workspace,
+shared links, the remote API or the MCP tools, and raising the setting later does not bring
+them back. They survive only in the state archive, as part of the CLI's own file, which a
+resume continues and "download state" returns. The terminal scrollback was already limited to
+1 MB and is unchanged.
+
+**Rejected:**
+
+- **Trimming on the next open or save instead of a pass.** An open is a read, and it would have
+  to take the resume lock and check for producers on a viewer's request. A session nobody opens
+  again would keep its copy for good.
+- **A progress table for the pass.** Trimming is idempotent and the scan is one listing per
+  session. Remembering a position would add a schema and a cursor that goes stale when
+  sessions are deleted, and save nothing.
+- **Conditional writes (`If-Match`) instead of the producer check.** The S3-compatible server used
+  here accepted a stale `If-Match` (`docs/claude-state-backup-cleanup.md`).
+- **Cutting the state archive or the CLI's file.** That is the agent's memory of the
+  conversation. A resumed agent would lose what it was told, which is not what "the UI loads
+  slowly" asked for.
+- **Virtualizing the conversation list.** At the default window the whole history is about
+  1,500 entries. Following a live session with all of them rendered cost one 60 ms long task
+  in eight turns. A virtual list would complicate scroll anchoring, search and "Load earlier"
+  for no measured gain. At 64 MiB, about 12,000 entries can be loaded by clicking through, which
+  is the case to revisit.
+- **Bounding the hub's database copy by the same setting.** It is already 1 MB, the size of the
+  scrollback (*One cap*), and it is what the catch-up joins against.
+
+
+Proof scripts and the steps to rerun them: `tests/HistoryBoundProof/README.md`.
+
 ## Upload urls expire; the copies are read freshest first (#111)
 
 The presigned urls a pod gets in its environment are signed for twelve hours. A session that ran

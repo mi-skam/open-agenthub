@@ -152,7 +152,10 @@ public sealed class BrowserPodSpecFactoryTests
         Assert.True(init.SecurityContext.ReadOnlyRootFilesystem);
         Assert.Contains(init.VolumeMounts, m => m.MountPath == TrustedCa.ChromiumPolicyDirectory && m.ReadOnlyProperty != true);
         var browser = Assert.Single(pod.Containers);
-        Assert.True(Assert.Single(browser.VolumeMounts, m => m.MountPath == TrustedCa.ChromiumPolicyDirectory).ReadOnlyProperty);
+        var policy = Assert.Single(browser.VolumeMounts, m => m.Name == "chromium-policies");
+        Assert.Equal("agenthub-trusted-ca.json", policy.SubPath);
+        Assert.Equal(TrustedCa.ChromiumPolicyDirectory + "/" + policy.SubPath, policy.MountPath);
+        Assert.True(policy.ReadOnlyProperty);
         // Never by switching verification off.
         Assert.DoesNotContain(browser.Args ?? [], a => a.Contains("ignore-certificate", StringComparison.Ordinal));
     }

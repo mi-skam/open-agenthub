@@ -185,6 +185,7 @@ builder.Services.AddHttpClient<AgentHub.Api.Files.IOfficePreviewClient, AgentHub
 builder.Services.AddHostedService<AgentHub.Api.Files.SessionFilePreviewWorker>();
 builder.Services.AddHttpClient<AgentHub.Api.Notifications.INotifier, AgentHub.Api.Notifications.N8nNotifier>();
 builder.Services.AddHttpClient();
+AgentHub.Api.Controllers.Dictation.Register(builder.Services);
 // Connected-provider tokens: renewed before they expire, one renewal per owner and provider across
 // replicas, and handed to running sessions as they change (docs/git-credentials.md, issue #289).
 var gitOAuthRefresh = builder.Configuration.GetSection("AgentHub:GitOAuthRefresh")
@@ -226,6 +227,11 @@ builder.Services.AddSingleton<AgentHub.Api.Admin.OwnerHandoverService>();
 // Enterprise: user groups from OAuth token claims, group→role mapping and admin usage limits.
 // Registered unconditionally — every provider self-gates on the license at call time.
 builder.Services.AddSingleton<AgentHub.Api.Ee.Identity.UserGroupStore>();
+builder.Services.AddSingleton(AgentHub.Api.Ee.Identity.GroupSourceOptions.From(builder.Configuration));
+builder.Services.AddSingleton<AgentHub.Api.Ee.Identity.IGroupSource, AgentHub.Api.Ee.Identity.GroupSource>();
+builder.Services.AddSingleton<AgentHub.Api.Ee.Identity.IdpGroupSync>();
+// Userinfo is called with the user's access token, so neither request nor response is logged.
+builder.Services.AddHttpClient(AgentHub.Api.Ee.Identity.GroupSourceOptions.HttpClientName).RemoveAllLoggers();
 builder.Services.AddSingleton<AgentHub.Api.Ee.Usage.UsageLimitStore>();
 builder.Services.AddSingleton<AgentHub.Api.Usage.IAdminUsageLimitProvider, AgentHub.Api.Ee.Usage.EeUsageLimitProvider>();
 builder.Services.AddSingleton<AgentHub.Api.Admin.IAdminRoleProvider, AgentHub.Api.Ee.Usage.GroupRoleAdminProvider>();
@@ -322,6 +328,8 @@ builder.Services.AddSingleton<AgentHub.Api.Persistence.ISessionInterruptionStore
 builder.Services.AddSingleton(sp => SessionInterruptionOptions.From(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton<ISessionRecoveryRuntime>(sp => (KubernetesSessionService)sp.GetRequiredService<ISessionService>());
 builder.Services.AddHostedService<SessionInterruptionRecoveryService>();
+builder.Services.AddSingleton<TranscriptHistoryTrim>();
+builder.Services.AddHostedService<TranscriptHistoryTrimService>();
 builder.Services.AddHostedService<SessionRuntimeImageSweepService>();
 
 // The hub renews every stored Claude login before it expires and hands the new tokens to the
@@ -729,12 +737,12 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 // Capture the signed-in identity (owner + email + name) per user — refreshed every few
-// minutes rather than once per process, so group-claim changes in the IdP propagate
-// without a backend restart. Background notifiers (Slack) resolve the email from here.
+// minutes rather than once per process. Background notifiers (Slack) resolve the email from here.
+// Enterprise: the user's IdP groups are synced on their own schedule (IdpGroupSync), because a
+// userinfo source needs its own failure handling and must not hold up the directory record.
 {
     var seen = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>();
     var refreshEvery = TimeSpan.FromMinutes(5);
-    var groupsClaim = builder.Configuration["Ee:Groups:Claim"] ?? AgentHub.Api.Ee.Identity.GroupClaims.DefaultClaim;
     app.Use(async (ctx, next) =>
     {
         if (ctx.User.Identity?.IsAuthenticated == true)
@@ -750,17 +758,16 @@ app.UseRateLimiter();
                 {
                     await ctx.RequestServices.GetRequiredService<AgentHub.Api.Persistence.UserDirectory>()
                         .RecordLoginAsync(owner, email, name, ctx.RequestAborted);
-                    // Enterprise: mirror the token's group memberships (no-op without license —
-                    // groups drive role mapping and limits, both of which self-gate).
-                    var license = ctx.RequestServices.GetRequiredService<AgentHub.Api.Licensing.IEnterpriseLicense>();
-                    if (license.Enabled)
-                    {
-                        var groups = AgentHub.Api.Ee.Identity.GroupClaims.Extract(ctx.User, groupsClaim);
-                        await ctx.RequestServices.GetRequiredService<AgentHub.Api.Ee.Identity.UserGroupStore>()
-                            .ReplaceGroupsAsync(owner, groups, ctx.RequestAborted);
-                    }
                 }
                 catch { seen.TryRemove(owner, out _); } // retry on the next request
+            }
+            // No-op without a licence: groups drive role mapping, limits and group shares, all of
+            // which self-gate, and an unlicensed instance should not call a userinfo endpoint.
+            if (owner is not null && ctx.RequestServices.GetRequiredService<AgentHub.Api.Licensing.IEnterpriseLicense>().Enabled)
+            {
+                var groupSync = ctx.RequestServices.GetRequiredService<AgentHub.Api.Ee.Identity.IdpGroupSync>();
+                try { await groupSync.SyncIfDueAsync(owner, ctx, ctx.RequestAborted); }
+                catch { groupSync.Reset(owner); } // the store write failed: retry on the next request
             }
         }
         await next();
@@ -827,6 +834,7 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     scope = oidc["Scope"] ?? "openid profile email",
     // Lets the UI show the "Connect GitHub/GitLab" account section only when configured.
     gitEnabled = git.AnyConfigured,
+    dictationMode = AgentHub.Api.Controllers.Dictation.Mode(app.Configuration),
     // Use the configured issuer so copied client URLs agree with token audiences behind ingress.
     mcpEnabled = mcpOptions.IsConfigured,
     mcpUrl = mcpOptions.IsConfigured ? mcpOptions.McpResource : "",
@@ -835,6 +843,10 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     // Same for the community Telegram/Signal integrations.
     telegramEnabled = telegramOpts.Enabled,
     signalEnabled = signalOpts.Enabled,
+    // Only with this source does the frontend send its ID token along; otherwise it stays in the browser.
+    sendIdToken = hubAuth.Mode == AgentHub.Api.Auth.HubAuthMode.Oidc
+        && app.Services.GetRequiredService<AgentHub.Api.Ee.Identity.GroupSourceOptions>().Source
+            == AgentHub.Api.Ee.Identity.GroupSourceKind.IdToken,
     // Shown in the sidebar footer and on the profile page so a deployment can be told apart
     // from the release notes it is supposed to match.
     version = AgentHub.Api.Services.AppVersion.Current,

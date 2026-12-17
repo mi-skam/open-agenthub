@@ -217,6 +217,14 @@ public interface ISessionService
     /// </summary>
     Task<string?> GetTranscriptFileAsync(string owner, string id, CancellationToken ct = default)
         => Task.FromResult<string?>(null);
+    /// <summary>
+    /// The same file as a stream, which is what the resume endpoint sends: a long session's file
+    /// does not fit the backend's memory as one string (#620). Null for an unknown session. The
+    /// default wraps <see cref="GetTranscriptFileAsync"/> for test doubles.
+    /// </summary>
+    async Task<Stream?> OpenTranscriptFileAsync(string owner, string id, CancellationToken ct = default)
+        => await GetTranscriptFileAsync(owner, id, ct) is { } text
+            ? new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text), writable: false) : null;
     /// <summary>Opens the stored provider state archive — the same tar.gz a resuming pod unpacks
     /// into its home directory, and therefore the conversation history an agent CLI needs to
     /// continue the session off-cluster. Null when the session is unknown or nothing is stored.</summary>

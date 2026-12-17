@@ -198,6 +198,41 @@ public class ProjectSharePostgresTests
     }
 
     [PostgreSqlFact]
+    public async Task AnAgentHubGroupShare_IsNotReachedByAnIdpGroupOfTheSameName()
+    {
+        await using var rig = await CreateAsync();
+        var project = await rig.ProjectAsync("alice", "Budget");
+        await rig.AddAsync("alice", "s1", project);
+        var groups = rig.Database.Groups;
+        var finance = AgentHub.Api.Ee.Identity.GroupClaims.ManagedKey("finance");
+        await groups.CreateManagedGroupAsync(finance, "root");
+        await groups.AddManagedMemberAsync(finance, "alice", "root");
+        await groups.AddManagedMemberAsync(finance, "bob", "root");
+        // The identity provider starts reporting a "finance" of its own, and even tries the key.
+        await groups.ReplaceGroupsAsync("carol", AgentHub.Api.Ee.Identity.GroupClaims.Extract(["finance", "agenthub:finance", "/agenthub:finance"]));
+
+        await rig.Projects.ShareAsync("alice", project, ProjectShareSubjectType.Group, finance, ShareRole.Viewer);
+
+        Assert.Equal(SessionAccessLevel.Viewer, await rig.LevelAsync("bob", "s1"));
+        Assert.Equal(SessionAccessLevel.None, await rig.LevelAsync("carol", "s1"));
+        Assert.Equal(["finance"], await groups.GetGroupsAsync("carol"));
+        // And the reverse: alice is not in the IdP "finance", so she cannot share with it.
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            rig.Projects.ShareAsync("alice", project, ProjectShareSubjectType.Group, "finance", ShareRole.Viewer));
+
+        // Removal in the admin area closes the project at once, no sign-in needed.
+        await groups.RemoveManagedMemberAsync(finance, "bob");
+        Assert.Equal(SessionAccessLevel.None, await rig.LevelAsync("bob", "s1"));
+
+        // Deleting the group revokes its share, so a group created again under the name starts empty.
+        await groups.DeleteManagedGroupAsync(finance);
+        await groups.RevokeGrantsAsync(finance);
+        await groups.CreateManagedGroupAsync(finance, "root");
+        await groups.AddManagedMemberAsync(finance, "dave", "root");
+        Assert.Equal(SessionAccessLevel.None, await rig.LevelAsync("dave", "s1"));
+    }
+
+    [PostgreSqlFact]
     public async Task OnlyTheOwnersSessionsInTheProject_AreReached()
     {
         await using var rig = await CreateAsync();

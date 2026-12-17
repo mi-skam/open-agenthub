@@ -1,4 +1,5 @@
 <script setup>
+import { config } from '../auth.js'
 import { ref } from 'vue'
 import { preferredUi, savePreferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
 
@@ -28,6 +29,10 @@ function save() {
       <p v-if="saved" role="status">Preference saved.</p>
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
+    <h4>Workspace dictation</h4>
+    <p v-if="config.dictationMode === 'hub'">Recordings go through the hub to your administrator’s transcription service, which may be external.</p>
+    <p v-else-if="config.dictationMode === 'browser'">Browser speech recognition is enabled. Your browser’s speech service processes audio and may send it to the browser vendor.</p>
+    <p v-else>The microphone is hidden because your administrator has not enabled dictation on this hub.</p>
   </div>
 </template>
 <style scoped>

@@ -22,6 +22,18 @@ another browser context (an agent's own `browser.newContext()` over CDP) is left
 it cannot be a tab of the default context. The in-pod browser MCP no longer creates a context of
 its own.
 
+## Clipboard targeting needs native tab focus
+
+Keep the supervisor and browser MCP on playwright-core 1.65.1 for now. Either
+client can enable focus emulation for background tabs. Version 1.66.0 does so
+even with `noDefaults`, so the supervisor can select the initial blank tab
+before it reaches the visible editor. Waiting longer for browser startup or
+retrying the paste cannot restore native focus.
+
+Exclude only 1.66.0 from grouped updates (#627). A broader hold would hide
+potential fixes. Before adopting a later version, run the real clipboard test
+with both clients connected and check that the background tab stays hidden.
+
 ## A failed action does not end the browser MCP
 
 The browser MCP is a stdio server inside the agent's pod. When its process ends, the agent CLI

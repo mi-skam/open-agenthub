@@ -52,6 +52,8 @@ public class LiveTranscriptReaderTests
         public string? TranscriptId;
         public HttpStatusCode Status = HttpStatusCode.OK;
         public bool More;
+        // The real route answers at most 8 MiB per request; unlimited unless a test says so.
+        public int? Page;
         public readonly List<Uri> Requests = [];
         public void Append(string text) => File = [.. File, .. Encoding.UTF8.GetBytes(text)];
 
@@ -65,6 +67,7 @@ public class LiveTranscriptReaderTests
             Assert.Equal(Token, request.Headers.GetValues("X-Agent-Token").Single());
             var from = long.Parse(request.RequestUri!.Query.Split('=')[1]);
             var body = from >= File.Length ? [] : File[(int)from..];
+            if (Page is { } page && body.Length > page) body = body[..page];
             var whole = Array.LastIndexOf(body, (byte)'\n') + 1;
             var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body[..whole]) };
             if (TranscriptId is not null) response.Headers.Add("X-Transcript-Id", TranscriptId);
@@ -307,6 +310,34 @@ public class LiveTranscriptReaderTests
         var third = await reader.ReadAsync(Running(), CancellationToken.None);
         Assert.Equal(["hello", "hi", "next", "done"], third!.Select(e => e.Text));
         Assert.Equal(1, store.Lookups);
+    }
+
+    // #620: a long file is followed from its newest TranscriptTail.MaxBytes, in the first poll,
+    // instead of from byte zero over several polls that showed an old part as the newest.
+    [Fact]
+    public async Task ALongFileIsFollowedFromItsTail()
+    {
+        var (reader, pod, _, _) = Create();
+        pod.Page = 8 * 1024 * 1024;
+        var line = Line("user", "old " + new string('x', 1_000));
+        var count = TranscriptTail.MaxBytes / Encoding.UTF8.GetByteCount(line) * 2;
+        pod.File = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, count)));
+        pod.Append(Line("user", "newest"));
+        var size = pod.File.Length;
+
+        var entries = (await reader.ReadAsync(Running(), CancellationToken.None))!;
+
+        Assert.Equal("boundary", entries[0].Role);
+        Assert.StartsWith("window:", entries[0].Tool);
+        Assert.Equal("newest", entries[^1].Text);
+        Assert.InRange(entries.Count, count / 2 - 2, count / 2 + 2);
+        Assert.Equal("?from=0", pod.Requests[0].Query);
+        Assert.Equal("?from=" + (size - TranscriptTail.MaxBytes - 1), pod.Requests[1].Query);
+
+        pod.Append(Line("assistant", "reply"));
+        var next = (await reader.ReadAsync(Running(), CancellationToken.None))!;
+        Assert.Equal(["newest", "reply"], next.TakeLast(2).Select(e => e.Text));
+        Assert.Equal(entries.Count + 1, next.Count);
     }
 
     [Fact]

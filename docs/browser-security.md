@@ -256,3 +256,14 @@ pages, cookies, and downloads during the live session. Only use trusted prompts,
 policies, repositories, and collaborators when the browser holds authenticated sessions.
 NetworkPolicy limits reachability but does not make browser content or cookies secret from
 the agent controlling that session.
+
+## Startup warning
+
+The browser image sets `CommandLineFlagSecurityWarningsEnabled` to false. The viewer
+cannot change the pod's launch arguments. Removing them would break startup or
+software WebGL. This policy suppresses command-line warnings, including those for
+future flags, so review new arguments when changing the entrypoint. It leaves
+certificate verification and the isolation model unchanged.
+
+Mount only the optional CA policy file read-only. Replacing the whole directory
+would hide the image policy whenever an operator supplied a CA.

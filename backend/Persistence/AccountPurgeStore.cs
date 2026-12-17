@@ -90,6 +90,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         // Enterprise tables (guarded like all others — they may not exist on CE-only DBs).
         await DeleteAsync(conn, "slack_threads", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "user_groups", "owner = @o", owner, sessions, ct);
+        await DeleteAsync(conn, "managed_group_members", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "usage_limits", "scope = 'user' AND target = @o", owner, sessions, ct);
         await DeleteAsync(conn, "session_shares", "recipient_owner = @o OR session_id = ANY(@ids)", owner, sessions, ct);
         await DeleteAsync(conn, "session_share_links", "session_id = ANY(@ids)", owner, sessions, ct);

@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
 import { needsYou, sessionStatus, statusStyle } from '../lib/status.js'
 import { formatCost, formatTokens, sessionBilling, totalTokens } from '../lib/usage.js'
-import { repoShortName } from '../lib/text.js'
+import { repoShortName, sessionRepoUrl } from '../lib/text.js'
 
 const props = defineProps({ sessions: { type: Array, default: () => [] } })
 const emit = defineEmits(['select', 'sessions', 'usage', 'new', 'resume'])
@@ -48,7 +48,7 @@ const topSpend = computed(() => {
   const max = rows[0]?.spend || 0
   return rows.map(r => ({ ...r, pct: max ? Math.round((r.spend / max) * 100) : 0 }))
 })
-function repoLabel(s) { return repoShortName(s.repoUrl || s.repos?.[0]?.url || '') }
+function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 </script>
 <template>
   <div class="home">
@@ -93,7 +93,7 @@ function repoLabel(s) { return repoShortName(s.repoUrl || s.repos?.[0]?.url || '
       <button v-for="s in shared" :key="s.id" class="row shared-row" :data-home-session="s.id" @click="$emit('select', s.id)">
         <span class="pill" :style="{ color: statusStyle(s).color, background: statusStyle(s).bg }">{{ sessionStatus(s) }}</span>
         <span class="row-title">{{ s.title }}</span>
-        <span class="shared-meta">{{ s.accessRole }} · shared by {{ s.sharedBy }}</span>
+        <span class="shared-meta">{{ s.accessRole }} · shared by {{ s.sharedBy }}<template v-if="s.sharedViaProject"> · via project {{ s.sharedViaProject }}</template></span>
       </button>
     </div>
     <div class="card list">
