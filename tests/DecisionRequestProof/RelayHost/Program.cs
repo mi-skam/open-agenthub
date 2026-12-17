@@ -215,7 +215,7 @@ sealed class StandIns
 /// <summary>Sends the clients' fixed https://slack.com and https://api.telegram.org calls to the stand-ins here.</summary>
 sealed class StandInFactory(Uri self) : IHttpClientFactory
 {
-    private sealed class Redirect(Uri self) : DelegatingHandler(new HttpClientHandler())
+    private sealed class Redirect(Uri self, HttpClientHandler inner) : DelegatingHandler(inner)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -230,7 +230,8 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
             return base.SendAsync(request, ct);
         }
     }
-    private readonly HttpClient _client = new(new Redirect(self));
+    // DelegatingHandler disposes its inner handler with itself, and the client disposes this one.
+    private readonly HttpClient _client = new(new Redirect(self, new HttpClientHandler()), disposeHandler: true);
     public HttpClient CreateClient(string name) => _client;
 }
 

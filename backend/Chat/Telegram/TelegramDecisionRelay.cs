@@ -26,12 +26,12 @@ public sealed class TelegramDecisionRelay(TelegramOptions opts, TelegramClient t
         {
             // The same target as a tool approval: the session's conversation when it still is the
             // owner's linked chat, else the owner's DM. A stale binding never gets the question.
-            string chatId; string? threadId;
             var user = await users.GetAsync(session.Owner, ct);
             if (user is not { TelegramEnabled: true, TelegramChatId: not null }) return;
             var binding = await bindings.GetAsync(Platform, session.Id, ct);
-            if (binding is not null && binding.ChatId == user.TelegramChatId) (chatId, threadId) = (binding.ChatId, binding.ThreadId);
-            else (chatId, threadId) = (user.TelegramChatId, null);
+            var (chatId, threadId) = binding is not null && binding.ChatId == user.TelegramChatId
+                ? (binding.ChatId, binding.ThreadId)
+                : (user.TelegramChatId, (string?)null);
 
             var mid = await tg.SendMessageAsync(chatId, Text(session.Id, session.Title, request), threadId, Keyboard(request), ct);
             if (mid is not null) await requests.AddPromptAsync(request.Id, new DecisionPrompt(Platform, chatId, mid), ct);

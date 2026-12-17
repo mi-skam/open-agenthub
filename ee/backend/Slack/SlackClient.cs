@@ -126,7 +126,11 @@ public sealed class SlackClient : ISlackUserEmails
                 doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : "unknown");
             return false;
         }
-        catch (Exception ex) { _log.LogWarning(ex, "Slack views.open error"); return false; }
+        // A modal that does not open leaves the request answerable everywhere else; it must not
+        // fail the click's handling, but a cancellation still ends it.
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException
+                                       or TaskCanceledException { CancellationToken.IsCancellationRequested: false })
+        { _log.LogWarning(ex, "Slack views.open error"); return false; }
     }
 
     /// <summary>Deletes a message (chat.delete) — used to remove the transient "working…" status.</summary>
