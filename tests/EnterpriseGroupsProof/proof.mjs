@@ -47,7 +47,6 @@ function base(user) {
 }
 const accessToken = user => sign({ ...base(user), ...(accessGroups[user] ? { groups: accessGroups[user] } : {}) })
 const idToken = (user, aud = 'agenthub') => sign({ ...base(user), aud, groups: idGroups[user] ?? [] })
-const subjectOf = new Map()
 
 const issuer = http.createServer(async (req, res) => {
   const json = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
@@ -119,7 +118,6 @@ async function call(user, method, url, body, { idTokenHeader } = {}) {
   return { status: res.status, body: parsed, text, ms: Date.now() - started }
 }
 const touch = (user, opts) => call(user, 'GET', '/api/admin/access', undefined, opts)
-const groupsOf = async user => (await call('root', 'GET', '/api/ee/admin/groups')).body ?? []
 async function idpGroupsOf(user) {
   const out = execFileSync(PSQL, [DB.replace(/;/g, ' ').replace(/Host=/, 'host=').replace(/Port=/, 'port=')
     .replace(/Username=/, 'user=').replace(/Database=/, 'dbname='), '-tAc',

@@ -66,10 +66,10 @@ public sealed class IdpGroupSync
         if (dropped > 0)
             _log.LogWarning("Groups of {Owner} could not be read from {Source} ({Reason}) for longer than {Minutes} min; "
                 + "dropped their {Count} IdP group membership(s) until the source answers again.",
-                owner, _options.Source, lookup.Failure, _options.MaxStale.TotalMinutes, dropped);
+                AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(owner), _options.Source, lookup.Failure, _options.MaxStale.TotalMinutes, dropped);
         else
             _log.LogWarning("Groups of {Owner} could not be read from {Source} ({Reason}); keeping the last synced groups.",
-                owner, _options.Source, lookup.Failure);
+                AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(owner), _options.Source, lookup.Failure);
         return lookup;
     }
 

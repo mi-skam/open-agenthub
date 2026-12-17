@@ -20,10 +20,18 @@ namespace AgentHub.Api.Tests;
 /// The ID token is held to the bearer's issuer and keys, the client id and the bearer's subject;
 /// userinfo to its subject and a timeout. Every refusal is "unavailable", never "no groups".
 /// </summary>
-public class GroupSourceTests
+public sealed class GroupSourceTests : IDisposable
 {
     private const string Issuer = "https://idp.example.com";
-    private static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "k1" };
+    private readonly RSA _rsa = RSA.Create(2048);
+    private readonly RSA _foreignRsa = RSA.Create(2048);
+    private RsaSecurityKey Key => new(_rsa) { KeyId = "k1" };
+
+    public void Dispose()
+    {
+        _rsa.Dispose();
+        _foreignRsa.Dispose();
+    }
 
     [Fact]
     public void Options_ParseEachSource_AndRefuseATypo()
@@ -70,7 +78,7 @@ public class GroupSourceTests
             (IdToken("alice", "other-app", """["devs"]"""), "rejected"),
             (IdToken("mallory", "agenthub", """["admins"]"""), "subject"),
             (IdToken("alice", "agenthub", """["devs"]""", expires: DateTime.UtcNow.AddMinutes(-10)), "rejected"),
-            (IdToken("alice", "agenthub", """["devs"]""", key: new RsaSecurityKey(RSA.Create(2048)) { KeyId = "k1" }), "rejected"),
+            (IdToken("alice", "agenthub", """["devs"]""", key: new RsaSecurityKey(_foreignRsa) { KeyId = "k1" }), "rejected"),
             ("", "no ID token"),
         })
         {
@@ -129,7 +137,7 @@ public class GroupSourceTests
         Assert.Equal([], (await source.ReadAsync(Request("alice"), default)).Groups);
     }
 
-    private static GroupSource Source(GroupSourceOptions options, StubHandler? handler = null)
+    private GroupSource Source(GroupSourceOptions options, StubHandler? handler = null)
     {
         var discovery = new OpenIdConnectConfiguration { Issuer = Issuer, UserInfoEndpoint = Issuer + "/userinfo" };
         discovery.SigningKeys.Add(Key);
@@ -149,7 +157,7 @@ public class GroupSourceTests
         return ctx;
     }
 
-    private static string IdToken(string sub, string audience, string groupsJson, DateTime? expires = null, SecurityKey? key = null)
+    private string IdToken(string sub, string audience, string groupsJson, DateTime? expires = null, SecurityKey? key = null)
     {
         var exp = expires ?? DateTime.UtcNow.AddMinutes(10);
         var payload = $$"""

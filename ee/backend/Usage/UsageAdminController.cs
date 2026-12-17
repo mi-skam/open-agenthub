@@ -137,6 +137,8 @@ public sealed class UsageAdminController : ControllerBase
     // Routing decodes everything in a path segment except %2F, which it leaves encoded so it
     // cannot split the segment. Keycloak subgroup paths ("team/sub") contain slashes, and left
     // as "team%2Fsub" the mapping would never match a member.
+    private static string Safe(string? value) => AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(value);
+
     private static string GroupName(string? routeValue)
         => GroupClaims.Normalize(Uri.UnescapeDataString(routeValue ?? ""));
 
@@ -161,7 +163,7 @@ public sealed class UsageAdminController : ControllerBase
         if (name.Length == 0) return BadRequest(new { error = "Group name is required." });
         if (!await _groups.CreateManagedGroupAsync(GroupClaims.ManagedKey(name), Owner, ct))
             return Conflict(new { error = $"A group named {name} was already created here." });
-        _log.LogInformation("Admin {Actor} created group {Group}", Owner, GroupClaims.ManagedKey(name));
+        _log.LogInformation("Admin {Actor} created group {Group}", Safe(Owner), Safe(GroupClaims.ManagedKey(name)));
         return Ok(await _groups.ListGroupsAsync(ct));
     }
 
@@ -188,7 +190,7 @@ public sealed class UsageAdminController : ControllerBase
             await _groups.RevokeGrantsAsync(name, ct);
             if (role is not null) await _roles.AuditAsync(Owner, "group", name, role, null, ct);
         }
-        _log.LogInformation("Admin {Actor} deleted group {Group}", Owner, name);
+        _log.LogInformation("Admin {Actor} deleted group {Group}", Safe(Owner), Safe(name));
         return NoContent();
     }
 
@@ -217,7 +219,7 @@ public sealed class UsageAdminController : ControllerBase
             .FirstOrDefault(u => string.Equals(u.Owner, owner, StringComparison.OrdinalIgnoreCase));
         if (target is null) return NotFound(new { error = $"No user {owner} has signed in yet." });
         if (!await _groups.AddManagedMemberAsync(name, target.Owner, Owner, ct)) return NotFound();
-        _log.LogInformation("Admin {Actor} added {Member} to group {Group}", Owner, target.Owner, name);
+        _log.LogInformation("Admin {Actor} added {Member} to group {Group}", Safe(Owner), Safe(target.Owner), Safe(name));
         return Ok(await MembersAsync(name, ct));
     }
 
@@ -236,7 +238,7 @@ public sealed class UsageAdminController : ControllerBase
                 return Conflict(new { error = "This would leave no admin. Make someone else an admin first." });
             }
         }
-        _log.LogInformation("Admin {Actor} removed {Member} from group {Group}", Owner, owner, name);
+        _log.LogInformation("Admin {Actor} removed {Member} from group {Group}", Safe(Owner), Safe(owner), Safe(name));
         return Ok(await MembersAsync(name, ct));
     }
 

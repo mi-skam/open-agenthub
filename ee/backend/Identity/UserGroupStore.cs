@@ -193,19 +193,24 @@ public sealed class UserGroupStore
     /// </summary>
     public async Task RevokeGrantsAsync(string group, CancellationToken ct = default)
     {
-        string[] statements =
+        (string Table, string Sql)[] statements =
         [
-            "DELETE FROM group_roles WHERE group_name = @g",
-            "DELETE FROM usage_limits WHERE scope = 'group' AND target = @g",
-            "DELETE FROM project_shares WHERE subject_type = 'group' AND subject = @g",
-            "DELETE FROM library_shares WHERE subject_type = 'group' AND subject = @g",
+            ("group_roles", "DELETE FROM group_roles WHERE group_name = @g"),
+            ("usage_limits", "DELETE FROM usage_limits WHERE scope = 'group' AND target = @g"),
+            ("project_shares", "DELETE FROM project_shares WHERE subject_type = 'group' AND subject = @g"),
+            ("library_shares", "DELETE FROM library_shares WHERE subject_type = 'group' AND subject = @g"),
         ];
-        foreach (var sql in statements)
+        await using var conn = await _db.OpenConnectionAsync(ct);
+        foreach (var (table, sql) in statements)
         {
-            await using var cmd = _db.CreateCommand(sql);
+            await using (var exists = new NpgsqlCommand("SELECT to_regclass(@t) IS NOT NULL", conn))
+            {
+                exists.Parameters.AddWithValue("t", table);
+                if (await exists.ExecuteScalarAsync(ct) is not true) continue;
+            }
+            await using var cmd = new NpgsqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("g", group);
-            try { await cmd.ExecuteNonQueryAsync(ct); }
-            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UndefinedTable) { }
+            await cmd.ExecuteNonQueryAsync(ct);
         }
     }
 
