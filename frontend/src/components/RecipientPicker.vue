@@ -106,7 +106,7 @@ function onBlur() { open.value = false; active.value = -1 }
   position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px);
   list-style: none; margin: 0; padding: 4px 0; max-height: 220px; overflow-y: auto;
   border: 1px solid var(--border-2); border-radius: 10px; background: var(--panel);
-  box-shadow: 0 6px 18px rgba(0,0,0,.35);
+  box-shadow: 0 6px 18px var(--shadow-lg);
 }
 .options li { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; cursor: pointer; font-size: 13px; color: var(--text); }
 .options li.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }

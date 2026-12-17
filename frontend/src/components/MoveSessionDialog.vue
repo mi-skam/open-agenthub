@@ -77,7 +77,7 @@ async function move() {
 </template>
 <style scoped>
 dialog { width: min(520px, calc(100vw - 32px)); padding: 24px; color: var(--text); background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius-lg); }
-dialog::backdrop { background: rgba(10,9,8,.7); }
+dialog::backdrop { background: var(--overlay); }
 h3 { margin-top: 0; }
 label { display: block; margin-top: 18px; }
 .row { display: flex; gap: 8px; margin-top: 16px; }

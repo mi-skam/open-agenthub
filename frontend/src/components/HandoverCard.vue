@@ -180,7 +180,7 @@ h5 { margin: 14px 0 6px; font-size: 13px; }
 .form label.check { flex-direction: row; align-items: center; gap: 6px; color: inherit; white-space: nowrap; }
 .form label.check input { width: auto; margin: 0; }
 .form select { min-width: 200px; max-width: 100%; }
-.warn { flex-basis: 100%; margin: 0; font-size: 12px; color: #d9a13c; }
+.warn { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--warn-text); }
 table { border-collapse: collapse; font-size: 12px; width: 100%; }
 td { padding: 4px 8px 4px 0; border-top: 1px solid var(--border); vertical-align: top; }
 td:last-child { color: var(--muted); }

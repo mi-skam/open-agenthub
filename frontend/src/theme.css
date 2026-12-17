@@ -1,0 +1,196 @@
+/* Design tokens for both themes (#609). Components use only these variables, never a colour
+   literal (src/theme.test.js enforces that), so a theme is one block here and not a hunt through
+   every component's styles. Both blocks must define the same names: a token missing from the
+   light block keeps its dark value there and reads as dark-on-light without failing anything.
+
+   The dark block sits on bare :root so a page that never ran the boot script
+   (public/theme-boot.js) still looks the way the app always has. The boot script sets
+   data-theme on <html> before the first paint; the light block matches only that. */
+:root {
+  color-scheme: dark;
+  /* Warm dark theme. */
+  --bg:        #131211;
+  --sidebar:   #171614;
+  --panel:     #1a1917;   /* cards */
+  --panel-2:   #23211d;   /* raised / active */
+  --hover:     #1d1b18;   /* row hover */
+  --input:     #161511;
+  --border:    #26241f;
+  --border-2:  #2e2b25;   /* card borders */
+  --border-3:  #3a362e;   /* outlined buttons */
+  --input-border: #6e695f;
+  --text:      #E9E6E1;
+  --strong:    #FFFFFF;
+  --btn-text:  #d6d1c8;
+  --code-text: #c9c4bb;
+  --muted:     #a39e96;
+  --muted-2:   #8d8880;
+  --muted-3:   #918c83;
+  --faint:     #8f8a81;   /* least prominent text; still 4.5:1 on every surface it sits on */
+  --section-label: #8a857c;
+  --avatar:    #3d3a33;
+  --badge:     #33302a;
+  --accent:    #5AA9F5;   /* signal blue: attention/control */
+  --accent-2:  #8CC5FA;   /* accent hover */
+  --on-accent: #10151C;
+  --running:   #5FD68B;   /* running/healthy */
+  --ok:        #5FD68B;
+  --warn:      #F5C55A;   /* waiting on you, auto approve */
+  --sched:     #c9b8f9;   /* scheduled */
+  --danger:    #F57A6A;
+  --danger-strong: #f0605a;
+  --paused:    #a39e96;
+  --on-danger: #1a0f0d;
+
+  /* Semantic surfaces: a banner or card that carries the meaning of warn/info/danger. */
+  --warn-surface:  #1f1b12;
+  --warn-line:     #4a3e1e;
+  --warn-text:     #d9a13c;
+  --warn-fill:     #2a2210;
+  --info-surface:  #121a24;
+  --info-surface-2: #0f1d2e;
+  --info-line:     #24405c;
+  --danger-surface: #1a1418;
+
+  --overlay:        rgba(10, 9, 8, .7);
+  --overlay-strong: rgba(0, 0, 0, .73);
+  --shadow-sm: rgba(0, 0, 0, .13);
+  --shadow-md: rgba(0, 0, 0, .25);
+  --shadow-lg: rgba(0, 0, 0, .5);
+  --well:      rgba(0, 0, 0, .25);   /* inset code and secret boxes */
+  --media-bg:  #000;
+  /* An HTML file previewed in the Files pane is drawn on white in both themes: pages that set no
+     background assume one, and their black text would vanish on the dark pane. */
+  --doc-bg:    #fff;
+
+  /* Companion panes (Files, Browser, diff): a cooler surface family next to the conversation. */
+  --pane-bg:       #0c1118;
+  --pane-rail:     #121821;
+  --pane-bar:      #171c24;
+  --pane-bar-2:    #111721;
+  --pane-canvas:   #0b0f15;
+  --pane-code:     #111923;
+  --pane-line:     #29303a;
+  --pane-line-2:   #3b4655;
+  --pane-row-line: #202936;
+  --pane-hover:    #1b222c;
+  --pane-active:   #222b37;
+  --pane-selected: #1c2938;
+  --pane-text:     #dce5f1;
+  --pane-text-2:   #aeb8c8;
+  --pane-muted:    #8e9bad;
+  --pane-dim:      #8693a5;
+  --pane-strong:   #f2f6fb;
+
+  --diff-add-fg: #9be9ad;
+  --diff-add-bg: #173725;
+  --diff-del-fg: #ffb1b1;
+  --diff-del-bg: #412328;
+  --diff-hunk:   #98c9ff;
+  --diff-meta:   #b8c2cf;
+
+  --seam-bg:   #151719;
+  --seam-line: #292a29;
+  --seam-grip: #353a40;
+
+  /* The terminal's own surface; the ANSI palette lives in lib/theme.js (xterm takes an object). */
+  --term-bg: #0e0d0b;
+  --term-fg: #c9c4bb;
+  --term-dim: #8f8a81;
+
+  --radius:    11px;
+  --radius-lg: 16px;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --ui: 'Public Sans', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Public Sans', system-ui, sans-serif;
+}
+
+/* Warm light theme. Text tokens are chosen for 4.5:1 against --bg, --panel and --sidebar, and
+   --input-border/--border-3 for 3:1, so controls stay recognisable on white. Semantic colours
+   are darker than their dark-theme twins: the dark theme's yellow warn on white is 1.6:1. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg:        #f7f5f2;
+  --sidebar:   #efece7;
+  --panel:     #ffffff;
+  --panel-2:   #ebe7e0;
+  --hover:     #f1eee9;
+  --input:     #ffffff;
+  --border:    #e2ddd5;
+  --border-2:  #d6d0c6;
+  --border-3:  #8f887c;
+  --input-border: #8f887c;
+  --text:      #1f1c18;
+  --strong:    #0f0d0b;
+  --btn-text:  #2f2b26;
+  --code-text: #2f2b26;
+  --muted:     #57524a;
+  --muted-2:   #5c574f;
+  --muted-3:   #625d55;
+  --faint:     #6a645b;
+  --section-label: #625d55;
+  --avatar:    #e2ddd5;
+  --badge:     #f3e6c4;
+  --accent:    #1a62b0;
+  --accent-2:  #124f8f;
+  --on-accent: #ffffff;
+  --running:   #1b7140;
+  --ok:        #1b7140;
+  --warn:      #7d5000;
+  --sched:     #5f42b5;
+  --danger:    #b3352a;
+  --danger-strong: #a8231a;
+  --paused:    #625d55;
+  --on-danger: #ffffff;
+
+  --warn-surface:  #fdf4de;
+  --warn-line:     #d9b260;
+  --warn-text:     #714800;
+  --warn-fill:     #fbe9bf;
+  --info-surface:  #eaf2fb;
+  --info-surface-2: #dceafa;
+  --info-line:     #a9c6e6;
+  --danger-surface: #fdf0ef;
+
+  --overlay:        rgba(40, 35, 28, .45);
+  --overlay-strong: rgba(20, 18, 15, .8);
+  --shadow-sm: rgba(40, 30, 20, .07);
+  --shadow-md: rgba(40, 30, 20, .12);
+  --shadow-lg: rgba(40, 30, 20, .18);
+  --well:      rgba(60, 50, 40, .05);
+  --media-bg:  #000;
+  --doc-bg:    #fff;
+
+  --pane-bg:       #f8fafc;
+  --pane-rail:     #f1f4f8;
+  --pane-bar:      #e8edf3;
+  --pane-bar-2:    #f1f4f8;
+  --pane-canvas:   #e4e9ef;
+  --pane-code:     #eef2f7;
+  --pane-line:     #cfd8e3;
+  --pane-line-2:   #788799;
+  --pane-row-line: #e1e7ee;
+  --pane-hover:    #e4ebf3;
+  --pane-active:   #d9e3ef;
+  --pane-selected: #d4e3f5;
+  --pane-text:     #1d2733;
+  --pane-text-2:   #33404f;
+  --pane-muted:    #4b5868;
+  --pane-dim:      #505d6d;
+  --pane-strong:   #0b1320;
+
+  --diff-add-fg: #14532d;
+  --diff-add-bg: #dcf5e4;
+  --diff-del-fg: #8a1c1c;
+  --diff-del-bg: #fde2e2;
+  --diff-hunk:   #1a5a9e;
+  --diff-meta:   #4b5868;
+
+  --seam-bg:   #ebe7e0;
+  --seam-line: #d6d0c6;
+  --seam-grip: #a49d91;
+
+  --term-bg: #fbfaf8;
+  --term-fg: #2b2824;
+  --term-dim: #66615a;
+}

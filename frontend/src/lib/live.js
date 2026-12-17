@@ -7,6 +7,7 @@
 // The backoff matches the browser pane's (BrowserPane.vue): a reconnect storm against a backend
 // that is rolling over is worse than a pane that takes a few seconds to come back.
 import { limitHandshake } from './handshake.js'
+import { watchResume } from './reconnect.js'
 
 const BASE_BACKOFF_MS = 750
 const MAX_BACKOFF_MS = 10_000
@@ -78,11 +79,32 @@ export function openSessionEvents(resolveUrl, onEvent, onConnectedChange = () =>
     }
   }
 
+  // Back from a hidden tab or a network drop (lib/reconnect.js): retry now rather than after a
+  // throttled backoff, and replace a socket that only looks open. One mid-handshake is left to
+  // limitHandshake.
+  function onResume({ stale }) {
+    if (closed) return
+    if (socket?.readyState === 0) return
+    if (socket?.readyState === 1 && !stale) return
+    clearTimeout(timer)
+    attempt = 0
+    if (socket) {
+      socket.onclose = null
+      socket.onerror = null
+      try { socket.close() } catch { /* already gone */ }
+      socket = null
+      onConnectedChange(false)
+    }
+    connect()
+  }
+  const stopResumeWatch = watchResume(onResume)
+
   connect()
 
   return {
     close() {
       closed = true
+      stopResumeWatch()
       clearTimeout(timer)
       if (!socket) return
       // Detached first: otherwise our own close triggers the reconnect path.

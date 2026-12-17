@@ -131,7 +131,7 @@ h2 { font-size: 28px; font-weight: 700; margin: 0; }
 .chip.on { background: var(--panel-2); color: var(--text); border-color: var(--border-3); }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip.filter { background: var(--panel); border-color: var(--border-2); color: var(--muted); }
-.chip.filter.on { background: rgba(90,169,245,0.14); color: var(--accent-2); border-color: rgba(90,169,245,0.4); }
+.chip.filter.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-2); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .group { display: flex; flex-direction: column; gap: 8px; }
 .group-name { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted-3); padding: 4px 2px 0; }
 .rows { overflow: hidden; }
@@ -155,7 +155,7 @@ h2 { font-size: 28px; font-weight: 700; margin: 0; }
 .act { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-size: 13px; border-radius: 8px; border: none; background: none; color: var(--muted); padding: 0; }
 .act:hover { background: var(--panel-2); color: var(--text); }
 .act.on { background: var(--panel-2); color: var(--accent-2); }
-.act.del:hover { background: rgba(245,122,106,0.12); color: var(--danger); }
+.act.del:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .empty { margin: 40px auto; text-align: center; color: var(--muted); }
 @media (max-width: 620px) {
   .sessions-page { padding: 20px 16px; }

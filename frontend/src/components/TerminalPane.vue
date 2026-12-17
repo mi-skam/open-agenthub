@@ -5,11 +5,13 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { api, getSharedTranscript, sharedTerminalUrl, shellUrl, terminalUrl } from '../api.js'
 import { limitHandshake } from '../lib/handshake.js'
+import { reconnectDelay, watchResume } from '../lib/reconnect.js'
 import { SUBMIT_ENTER_DELAY_MS, submitToAgent } from '../lib/terminal-input.js'
 import { FILE_PASTE_NOTICE, attachTerminalClipboard } from '../lib/terminal-clipboard.js'
 import { terminalAttachmentPaths, terminalSafeFile, uploadAttachmentFiles } from '../lib/attachments.js'
 import { readPromptSuggestion } from '../lib/prompt-suggestion.js'
 import { detectMenu, sameMenu } from '../lib/cli-menu.js'
+import { activeTheme, TERMINAL_MIN_CONTRAST, terminalTheme } from '../lib/theme.js'
 
 const props = defineProps({ session: Object, kind: { type: String, default: 'agent' }, active: { type: Boolean, default: true }, readonly: { type: Boolean, default: false }, sharedToken: { type: String, default: null }, showComposer: { type: Boolean, default: true } })
 const emit = defineEmits(['status', 'menu', 'activity', 'suggestion', 'persistence', 'handover'])
@@ -25,6 +27,10 @@ let fitFrame = 0
 let lastSentCols = 0
 let lastSentRows = 0
 let cancelSubmission
+let reconnectAttempt = 0
+// Set once this pane has shown output for the session; see onopen.
+let hasConnected = false
+let stopResumeWatch
 
 const isLive = computed(() => props.kind === 'shell' || ['Running', 'Pending'].includes(props.session?.phase))
 const canSend = computed(() => isLive.value && !props.readonly)
@@ -245,14 +251,32 @@ function enableInput() {
   }
 }
 
+function scheduleReconnect() {
+  clearReconnect()
+  if (disposed || !isLive.value) return
+  reconnectTimer = setTimeout(connect, reconnectDelay(reconnectAttempt++))
+}
+
 async function connect() {
   if (disposed || !isLive.value) return
   clearReconnect()
   const generation = ++connectionGeneration
   const sessionId = props.session.id
-  let url = props.sharedToken
-    ? sharedTerminalUrl(props.sharedToken)
-    : await (props.kind === 'shell' ? shellUrl(sessionId) : terminalUrl(sessionId))
+  let url
+  try {
+    url = props.sharedToken
+      ? sharedTerminalUrl(props.sharedToken)
+      : await (props.kind === 'shell' ? shellUrl(sessionId) : terminalUrl(sessionId))
+  } catch {
+    // The url needs a fresh access token, and fetching one fails while the network or the
+    // identity provider is away. Unhandled, that ended the retries for good and the pane said
+    // "disconnected" until a reload.
+    if (!disposed && generation === connectionGeneration && sessionId === props.session.id) {
+      emit('status', 'disconnected')
+      scheduleReconnect()
+    }
+    return
+  }
   if (disposed || generation !== connectionGeneration || sessionId !== props.session.id) return
 
   if (props.kind === 'agent' && !canSend.value) {
@@ -266,6 +290,11 @@ async function connect() {
   if (term) term.options.convertEol = false
   socket.onopen = () => {
     if (disposed || ws !== socket) return
+    reconnectAttempt = 0
+    // The agent replays its scrollback to every socket that attaches. Written on top of what a
+    // previous socket already drew, a reconnect repeated the whole history in the pane.
+    if (hasConnected && props.kind === 'agent') term?.reset()
+    hasConnected = true
     emit('status', 'connected')
     if (props.kind === 'agent') socket.send(JSON.stringify({ type: 'subscribe', channel: 'activity' }))
     resize(true)
@@ -292,7 +321,7 @@ async function connect() {
     reportSuggestion('')
     emit('activity', { state: 'unknown', source: 'hooks' })
     emit('status', 'disconnected')
-    if (isLive.value) reconnectTimer = setTimeout(connect, 2000)
+    scheduleReconnect()
   }
   socket.onerror = () => {
     if (!disposed && ws === socket) emit('status', 'error')
@@ -312,8 +341,23 @@ async function transcript() {
   term.write(text || '\r\n[no saved transcript]\r\n')
 }
 
+// The tab is back, or the network is (lib/reconnect.js). A pane waiting out its retry timer
+// tries now; a socket that only looks open is replaced when the event says it cannot be trusted.
+// One still in its handshake is left alone: limitHandshake already bounds it.
+function onResume({ stale }) {
+  if (disposed || !isLive.value) return
+  const state = ws?.readyState
+  if (state === 0) return
+  if (state === 1 && !stale) return
+  reconnectAttempt = 0
+  if (state === 1) closeSocket()
+  connect()
+}
+
 function reconnectForCurrentSession() {
   closeSocket()
+  reconnectAttempt = 0
+  hasConnected = false
   term?.clear?.()
   if (isLive.value) {
     enableInput()
@@ -324,7 +368,7 @@ function reconnectForCurrentSession() {
 }
 
 onMounted(() => {
-  term = new Terminal({ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, cursorBlink: canSend.value, disableStdin: !canSend.value, theme: { background: '#0e0d0b', foreground: '#c9c4bb' } })
+  term = new Terminal({ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, cursorBlink: canSend.value, disableStdin: !canSend.value, theme: terminalTheme(), minimumContrastRatio: TERMINAL_MIN_CONTRAST })
   fit = new FitAddon()
   term.loadAddon(fit)
   // A shared link's viewer did not start the session, so its output may not write their clipboard.
@@ -334,6 +378,7 @@ onMounted(() => {
   fitNow()
   ro = new ResizeObserver(scheduleFit)
   ro.observe(host.value)
+  stopResumeWatch = watchResume(onResume)
   if (isLive.value) {
     enableInput()
     connect()
@@ -363,8 +408,11 @@ watch(() => props.active, visible => {
   if (visible && term) scheduleFit()
 })
 
+// A theme switch repaints the open terminal in place; the scrollback stays.
+watch(activeTheme, () => { if (term) term.options.theme = terminalTheme() })
 onBeforeUnmount(() => {
   disposed = true
+  stopResumeWatch?.()
   clearTimeout(menuTimer)
   closeSocket()
   if (fitFrame) {
@@ -382,4 +430,4 @@ onBeforeUnmount(() => {
 })
 </script>
 <template><div class="pane"><div ref="host" class="term"></div><div v-if="pasteNotice" class="paste-notice" role="status" data-paste-notice>{{ pasteNotice }}</div><div v-if="showComposer && canSend && kind === 'agent'" class="composer"><input v-model="mobileInput" placeholder="Message the agent…" @keyup.enter="sendComposerMessage" /><button class="primary" @click="sendComposerMessage">Send</button></div></div></template>
-<style scoped>.pane { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0e0d0b; } .term { flex: 1; min-height: 0; padding: 10px 12px; overflow: hidden; } .composer { display: flex; gap: 10px; padding: 12px 16px; background: var(--bg); border-top: 1px solid var(--border); } .composer input { flex: 1; background: var(--hover); border: 1px solid var(--border-2); border-radius: var(--radius); } .composer button { align-self: center; padding: 9px 18px; } .paste-notice { position: absolute; top: 10px; right: 16px; max-width: min(420px, calc(100% - 32px)); padding: 8px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius); font-size: 13px; }</style>
+<style scoped>.pane { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); } .term { flex: 1; min-height: 0; padding: 10px 12px; overflow: hidden; } .composer { display: flex; gap: 10px; padding: 12px 16px; background: var(--bg); border-top: 1px solid var(--border); } .composer input { flex: 1; background: var(--hover); border: 1px solid var(--border-2); border-radius: var(--radius); } .composer button { align-self: center; padding: 9px 18px; } .paste-notice { position: absolute; top: 10px; right: 16px; max-width: min(420px, calc(100% - 32px)); padding: 8px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius); font-size: 13px; }</style>

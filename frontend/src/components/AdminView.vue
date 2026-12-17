@@ -311,7 +311,7 @@ function fmtDateTime(d) {
 .back { background: none; border: none; color: var(--muted); }
 .back:hover { color: var(--accent); border: none; }
 .pane-head { font-size: 22px; margin: 0 0 16px; }
-.cta { border-color: #4a3e1e; background: #1f1b12; }
+.cta { border-color: var(--warn-line); background: var(--warn-surface); }
 .checkout-form { margin-top: 4px; }
 .cgrid { display: grid; grid-template-columns: 1.4fr 1.4fr 0.6fr; gap: 12px; }
 .seats-field input { font-family: var(--mono); }
@@ -326,8 +326,8 @@ function fmtDateTime(d) {
 .badge.off { color: var(--muted); }
 .note { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0 0 14px; }
 .reason { color: var(--danger); font-size: 12px; }
-.cancel-warn { color: #d9a13c; font-size: 12.5px; line-height: 1.5; margin: 10px 0 0;
-               padding: 8px 12px; border: 1px solid #4a3e1e; border-radius: 8px; background: #1f1b12; }
+.cancel-warn { color: var(--warn-text); font-size: 12.5px; line-height: 1.5; margin: 10px 0 0;
+               padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-surface); }
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .kv > div { display: flex; flex-direction: column; gap: 2px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .kv span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }

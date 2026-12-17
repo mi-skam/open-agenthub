@@ -55,6 +55,6 @@ code { font-family: var(--mono); font-size: 12px; }
 .purpose { color: var(--muted-2); }
 .actions { display: flex; gap: 8px; }
 .button { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; text-decoration: none; }
-.button.primary { background: var(--accent); color: #0b0b0b; }
+.button.primary { background: var(--accent); color: var(--on-accent); }
 .actions button { padding: 5px 12px; font-size: 12px; }
 </style>

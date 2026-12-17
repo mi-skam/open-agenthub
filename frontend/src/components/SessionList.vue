@@ -68,7 +68,7 @@ li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; }
 @media (hover: none) { li.active .acts { opacity: 1; pointer-events: auto; } }
 .act { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 10px; border-radius: 6px; border: none; background: none; color: var(--muted-3); padding: 0; font-weight: 400; }
 .act:hover { background: var(--border-2); color: var(--text); }
-.act.del:hover { background: rgba(245,122,106,0.12); color: var(--danger); }
+.act.del:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .none { color: var(--muted-3); font-size: 12px; padding: 8px; cursor: default; }
 .none:hover { background: none; }
 </style>
