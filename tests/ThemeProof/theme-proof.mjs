@@ -48,6 +48,14 @@ function api(path, method) {
   if (path === '/api/credentials') return {}
   if (path === '/api/credentials/accounts') return { Claude: [{ id: 'a1', label: 'Work', email: 'me@example.com', isDefault: true }] }
   if (path === '/api/sessions/shared') return []
+  // One decision with options and one approval, so Home's "Needs you" inbox shows its cards.
+  if (path === '/api/needs-you') return {
+    decisions: [{ id: 'd1', sessionId: 's-run', createdAt: iso(-600e3), urgency: 'high', canAnswer: true,
+      question: 'Deploy the docs site to staging.example.com now?', options: ['Deploy', 'Wait'], allowText: true,
+      context: 'The build is green.' }],
+    approvals: [{ id: 'p1', sessionId: 's-run', createdAt: iso(-120e3), canAnswer: true, tool: 'Bash',
+      descriptor: 'npm publish', summary: 'Publish the package' }]
+  }
   if (path === '/api/admin/overview') return {
     license: { valid: true, present: true, plan: 'Team', org: 'Example Org', seats: 10, expiresAt: iso(200 * 86400e3) },
     lastCheckIn: iso(-3600e3), featuresStopAt: iso(30 * 86400e3),

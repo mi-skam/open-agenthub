@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from './App.vue'
 import AdminView from './components/AdminView.vue'
+import { resetToasts } from './lib/toasts.js'
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -34,6 +35,7 @@ describe('license checkout return', () => {
     mocks.api.adminAccess.mockResolvedValue({ isAdmin: true })
     mocks.api.activateLicense.mockResolvedValue({ valid: true })
     history.replaceState({}, '', '/')
+    resetToasts()
   })
   afterEach(() => vi.restoreAllMocks())
 
@@ -44,7 +46,7 @@ describe('license checkout return', () => {
 
     expect(mocks.api.activateLicense).toHaveBeenCalledWith('tok-123')
     expect(wrapper.get('.settings-tab').text()).toBe('users')
-    expect(wrapper.get('.banner.ok').text()).toContain('activated')
+    expect(wrapper.get('[data-toast-kind="ok"]').text()).toContain('activated')
     // The checkout return lands on the users tab's own path, with the token stripped so a
     // reload does not activate it a second time.
     expect(location.pathname).toBe('/settings/users')
@@ -57,7 +59,7 @@ describe('license checkout return', () => {
     await flushPromises()
 
     expect(mocks.api.activateLicense).not.toHaveBeenCalled()
-    expect(wrapper.get('.banner.warn').text()).toContain('email')
+    expect(wrapper.get('[data-toast-kind="warn"]').text()).toContain('email')
     expect(wrapper.get('.settings-tab').text()).toBe('users')
     expect(location.pathname).toBe('/settings/users')
   })
@@ -68,7 +70,7 @@ describe('license checkout return', () => {
     const wrapper = mount(App, { global: { stubs: appStubs } })
     await flushPromises()
 
-    expect(wrapper.get('.banner.error').text()).toContain('bad token')
+    expect(wrapper.get('[data-toast-kind="error"]').text()).toContain('bad token')
   })
 })
 

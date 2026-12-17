@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, getSharedTranscript, sharedTerminalUrl, terminalUrl } from '../../api.js'
 import { limitHandshake } from '../../lib/handshake.js'
+import { reconnectDelay, watchResume } from '../../lib/reconnect.js'
 import { createAttachmentQueue } from '../../lib/attachments.js'
 import { createChatLog } from '../../lib/chat.js'
 import { chatDrafts as sessionDrafts } from '../../lib/session-drafts.js'
@@ -25,6 +26,10 @@ let ws, reconnectTimer
 const pendingTurn = ref(null)
 let disposed = false
 let connectionGeneration = 0
+let reconnectAttempt = 0
+// Set once a socket for this session has opened; see onopen.
+let hasConnected = false
+let stopResumeWatch
 
 const log = createChatLog()
 // chat.js stays framework-free; a version counter makes its mutations reactive.
@@ -129,12 +134,26 @@ function closeSocket() {
   }
 }
 
+function scheduleReconnect() {
+  clearReconnect()
+  if (disposed || !isLive.value) return
+  reconnectTimer = setTimeout(connect, reconnectDelay(reconnectAttempt++))
+}
+
 async function connect() {
   if (disposed || !isLive.value) return
   clearReconnect()
   const generation = ++connectionGeneration
   const sessionId = props.session.id
-  const url = props.sharedToken ? sharedTerminalUrl(props.sharedToken) : await terminalUrl(sessionId)
+  let url
+  try {
+    url = props.sharedToken ? sharedTerminalUrl(props.sharedToken) : await terminalUrl(sessionId)
+  } catch {
+    // No access token while the network or the identity provider is away. Unhandled, this
+    // ended the retries for good (TerminalPane.vue has the same case).
+    if (!disposed && generation === connectionGeneration && sessionId === props.session.id) scheduleReconnect()
+    return
+  }
   if (disposed || generation !== connectionGeneration || sessionId !== props.session.id) return
 
   const socket = new WebSocket(url)
@@ -142,6 +161,14 @@ async function connect() {
   limitHandshake(socket)
   socket.onopen = () => {
     if (disposed || ws !== socket) return
+    reconnectAttempt = 0
+    // Every socket that attaches is sent the whole stream again; fed on top of what the last
+    // socket built, a reconnect listed every message twice.
+    if (hasConnected) {
+      log.reset()
+      version.value += 1
+    }
+    hasConnected = true
     emit('status', 'connected')
     connectionStatus.value = 'connected'
   }
@@ -155,7 +182,7 @@ async function connect() {
     pendingTurn.value = null
     connectionStatus.value = 'disconnected'
     emit('status', 'disconnected')
-    if (isLive.value) reconnectTimer = setTimeout(connect, 2000)
+    scheduleReconnect()
   }
   socket.onerror = () => {
     if (!disposed && ws === socket) emit('status', 'error')
@@ -220,8 +247,24 @@ function composerKey(event) {
   }
 }
 
+// See TerminalPane.vue's onResume: retry now, replace an open socket only when it is stale.
+function onResume({ stale }) {
+  if (disposed || !isLive.value) return
+  const state = ws?.readyState
+  if (state === 0) return
+  if (state === 1 && !stale) return
+  reconnectAttempt = 0
+  if (state === 1) {
+    if (pendingTurn.value) deliveryError.value = 'Connection lost before delivery was confirmed. Check the conversation before retrying.'
+    closeSocket()
+  }
+  connect()
+}
+
 function reconnectForCurrentSession() {
   closeSocket()
+  reconnectAttempt = 0
+  hasConnected = false
   void attachmentQueue.cancelAll()
   attachmentQueue = makeAttachmentQueue()
   attachmentVersion.value += 1
@@ -241,6 +284,7 @@ function clip(value) {
 }
 
 onMounted(() => {
+  stopResumeWatch = watchResume(onResume)
   if (isLive.value) connect()
   else transcript()
 })
@@ -259,6 +303,7 @@ watch(isLive, (live, wasLive) => {
 onBeforeUnmount(() => {
   sessionDrafts.set(props.session.id, text.value)
   disposed = true
+  stopResumeWatch?.()
   closeSocket()
   void attachmentQueue.cancelAll()
 })

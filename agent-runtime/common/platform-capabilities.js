@@ -35,7 +35,9 @@ const SERVERS = [
     name: 'agenthub_sessions', dir: 'sessions', flag: 'AGENTHUB_SPAWN_MCP_ENABLED',
     lines: env => [
       '- agenthub_sessions: need a credential? Call secret_request; never ask the user to paste a '
-        + 'secret into the conversation. secrets_list shows the ones you already have. agent_send/'
+        + 'secret into the conversation. secrets_list shows the ones you already have. Need a person '
+        + 'to decide (approve, choose, confirm)? Call decision_request; it reaches them wherever they '
+        + 'are and returns the answer. agent_send/'
         + 'agent_inbox message other agents; session_create starts a child session.',
       ...(env.AGENTHUB_CONTAINERS_ENABLED === '1'
         ? ['  container_run starts a service container (a database, a cache) next to this session.']

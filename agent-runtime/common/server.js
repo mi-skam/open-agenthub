@@ -1528,7 +1528,10 @@ function createCommonServer(options = {}) {
       const ptyWrite = term.write.bind(term);
       term.write = data => { stallWatch.input(); return ptyWrite(data); };
     }
-    if (nextTurn) nextTurn.agentStarted();
+    // A restored scrollback can already contain an empty prompt before this process draws
+    // anything. A fresh CLI with a launch task can also draw one before submitting that task.
+    nextTurn?.agentStarted(driver.startupIdleScreen && (attemptedResume || !env.AGENTHUB_PROMPT)
+      ? { screen: driver.startupIdleScreen, output: () => attemptOutput } : null);
     if (contextClear) contextClear.resume();
     term.onData(data => {
       activityLastOutput = now();

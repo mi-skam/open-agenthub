@@ -284,6 +284,12 @@ builder.Services.AddSingleton<AgentHub.Api.Ee.Slack.SlackSenderGate>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.UserDirectory>();
 builder.Services.AddSingleton<AgentHub.Api.Permissions.PermissionStore>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.ISecretRequestStore, AgentHub.Api.Persistence.PostgresSecretRequestStore>();
+builder.Services.AddSingleton<AgentHub.Api.Persistence.IDecisionRequestStore, AgentHub.Api.Persistence.PostgresDecisionRequestStore>();
+builder.Services.AddSingleton<AgentHub.Api.Services.DecisionRequestService>();
+// The relays that post decision requests with buttons and close them once answered anywhere
+// (docs/decision-requests.md). A new relay registers one more observer.
+builder.Services.AddSingleton<AgentHub.Api.Services.IDecisionObserver, AgentHub.Api.Chat.Telegram.TelegramDecisionRelay>();
+builder.Services.AddSingleton<AgentHub.Api.Services.IDecisionObserver, AgentHub.Api.Ee.Slack.SlackDecisionRelay>();
 builder.Services.AddSingleton<AgentHub.Api.Ee.Slack.ISlackTargetResolver, AgentHub.Api.Ee.Slack.SlackTargetResolver>();
 builder.Services.AddSingleton<AgentHub.Api.Notifications.INotifier, AgentHub.Api.Ee.Slack.SlackNotifier>();
 // Slack permission prompts: one instance posts them (IPermissionNotifier) and later
@@ -613,6 +619,7 @@ await AgentHub.Api.Persistence.SchemaMigrationLock.RunAsync(app.Configuration, a
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.UserDirectory>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Permissions.PermissionStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.ISecretRequestStore>().InitializeAsync();
+        await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IDecisionRequestStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Network.IPortGrantStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Admin.UserRoleStore>().InitializeAsync();
         var singleUserOwners = scope.ServiceProvider.GetRequiredService<AgentHub.Api.Admin.SingleUserOwnerStore>();

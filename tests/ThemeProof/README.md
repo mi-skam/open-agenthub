@@ -6,7 +6,7 @@ scan (`wcag2a`, `wcag2aa`, `wcag21aa`) on it. It then checks the first paint: wi
 script refused, the page must already carry the chosen theme (stored choice, or the system's when
 nothing is stored) and its background.
 
-Screens: sign-in, Home, Sessions, Workspace (conversation, pending approval, composer with
+Screens: sign-in, Home (with a decision and an approval in "Needs you"), Sessions, Workspace (conversation, pending approval, composer with
 auto approve on, browser pane chrome), Workspace with an open question, Terminal (an ANSI and
 24-bit colour sample sent over a mocked WebSocket), Files, Files → Changes (diff), New session,
 Settings → Interface, Admin → Users.

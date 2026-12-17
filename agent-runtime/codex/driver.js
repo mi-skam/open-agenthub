@@ -285,6 +285,13 @@ module.exports = {
   modelCatalog: require('./model-catalog'),
   failedTurnEnded: require('./turn-activity').failedTurnEnded,
   progressScreen,
+  // Resume replays earlier › rows and can push the welcome banner off screen. Only the
+  // last composer counts. It stays visible during a turn too, below the animated status.
+  startupIdleScreen(rows) {
+    const prompt = rows.findLastIndex(row => /^\s*›/.test(row));
+    return prompt >= 0 && /^\s*›\s+Ask Codex to do anything\s*$/.test(rows[prompt]) &&
+      !rows.slice(0, prompt).findLast(row => row.trim())?.match(/esc to interrupt|^[•◦] .*\(\d+[hms]\b/i);
+  },
   // /clear, not /new: both start a fresh thread and keep the old one resumable, but from 0.165.0
   // /new in a git checkout first asks "Where should the new conversation run?", and the
   // `worktrees = false` requirement that suppressed it is ignored as a removed feature. The

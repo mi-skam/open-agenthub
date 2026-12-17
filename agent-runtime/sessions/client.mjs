@@ -100,6 +100,19 @@ export class SessionsBackendClient {
     return this.#request('POST', `/secret-requests/${encodeURIComponent(id)}/expire`);
   }
 
+  /** Asks a person to decide (docs/decision-requests.md); returns the request with its state. */
+  decisionRequest(body) {
+    return this.#request('POST', '/decisions', body);
+  }
+
+  decisionStatus(id) {
+    return this.#request('GET', `/decisions/${encodeURIComponent(id)}`);
+  }
+
+  decisionCancel(id) {
+    return this.#request('POST', `/decisions/${encodeURIComponent(id)}/cancel`);
+  }
+
   /** Helper containers of this session (docs/session-containers.md). */
   containerRun(body) {
     return this.#request('POST', '/containers', body);
