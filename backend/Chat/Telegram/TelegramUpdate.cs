@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace AgentHub.Api.Chat.Telegram;
 
+public sealed record TelegramFile(string Id, string Name, long? Size);
+
 public enum TelegramUpdateKind { Message, Callback }
 
 /// <summary>One parsed Telegram update relevant to us (plain message or permission button callback).
@@ -10,10 +12,10 @@ public enum TelegramUpdateKind { Message, Callback }
 public sealed record TelegramUpdate(
     TelegramUpdateKind Kind, long UpdateId, string ChatId,
     string? ThreadId, string? MessageId, string? Text, string? ReplyToMessageId,
-    bool IsForumChat, string? FromUsername, string? CallbackData, string? CallbackId, string? PrivateSender = null)
+    bool IsForumChat, string? FromUsername, string? CallbackData, string? CallbackId, string? PrivateSender = null, TelegramFile? File = null)
 {
     /// <summary>Parses one element of getUpdates' result[]. Returns null for updates we ignore
-    /// (bot echoes, edited messages, messages without text, service types, unparseable JSON).</summary>
+    /// (bot echoes, edited messages, messages without text or files, service types, unparseable JSON).</summary>
     public static TelegramUpdate? Parse(string json)
     {
         try
@@ -57,7 +59,13 @@ public sealed record TelegramUpdate(
         if (!msg.TryGetProperty("chat", out var chat) || !chat.TryGetProperty("id", out var cid)) return null;
         if (msg.TryGetProperty("from", out var from) &&
             from.TryGetProperty("is_bot", out var isBot) && isBot.GetBoolean()) return null;
-        if (!msg.TryGetProperty("text", out var textEl) || textEl.GetString() is not { Length: > 0 } text) return null;
+        TelegramFile? file = null;
+        if (msg.TryGetProperty("document", out var document))
+            file = ParseFile(document, document.TryGetProperty("file_name", out var name) ? name.GetString() : null);
+        else if (msg.TryGetProperty("photo", out var photos) && photos.GetArrayLength() > 0)
+            file = ParseFile(photos[photos.GetArrayLength() - 1], "photo.jpg");
+        var text = msg.TryGetProperty(file is null ? "text" : "caption", out var textEl) ? textEl.GetString() : null;
+        if (file is null && string.IsNullOrEmpty(text)) return null;
 
         var messageId = msg.TryGetProperty("message_id", out var mid) ? AsIdString(mid) : null;
         var threadId = msg.TryGetProperty("message_thread_id", out var tid) ? AsIdString(tid) : null;
@@ -76,12 +84,18 @@ public sealed record TelegramUpdate(
 
         return new TelegramUpdate(
             TelegramUpdateKind.Message, updateId, AsIdString(cid),
-            ThreadId: threadId, MessageId: messageId, Text: text, ReplyToMessageId: replyTo,
+            ThreadId: threadId, MessageId: messageId, Text: text ?? "", ReplyToMessageId: replyTo,
             IsForumChat: isForum, FromUsername: Username(msg),
             CallbackData: null, CallbackId: null,
             PrivateSender: chat.TryGetProperty("type", out var kind) && kind.GetString() == "private"
                 && from.ValueKind == JsonValueKind.Object && from.TryGetProperty("id", out var sender)
-                ? AsIdString(sender) : null);
+                ? AsIdString(sender) : null, File: file);
+    }
+
+    private static TelegramFile? ParseFile(JsonElement item, string? name)
+    {
+        if (!item.TryGetProperty("file_id", out var id) || id.GetString() is not { Length: > 0 } value) return null;
+        return new TelegramFile(value, name ?? "document", item.TryGetProperty("file_size", out var size) ? size.GetInt64() : null);
     }
 
     private static string? Username(JsonElement parent)

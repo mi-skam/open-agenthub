@@ -2,4 +2,5 @@
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../../backend/AgentHub.Api.csproj" /></ItemGroup>
   <ItemGroup><Compile Include="../../ChatResumeProof/ResumeFixture.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../ChatFilesProof/FileFixture.cs" /></ItemGroup>
 </Project>

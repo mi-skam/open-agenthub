@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+const files = process.env.FILE_PROOF === '1';
 const host = 'http://127.0.0.1:8658';
 const model = 'http://127.0.0.1:18613';
 const runtime = path.resolve('agent-runtime');
@@ -18,12 +19,21 @@ async function until(check, label) {
   throw Error(label + JSON.stringify(await calls()));
 }
 let serial = 100;
-async function chat(agent, text, reject = false) {
+async function chat(agent, text, reject = false, file = null) {
   const telegram = agent !== 'codex';
   const data = telegram ? { message: { chat: { id: 5, type: reject ? 'group' : 'private' },
     from: { id: 5 }, message_thread_id: agent === 'schedule' ? 33 : 11, message_id: ++serial, text } } :
     { event: { type: 'message', channel: 'C0PROOF', user: reject ? 'U_VICTOR' : 'U_CAROL',
       ts: '1700000001.' + (++serial), thread_ts: '1700000000.000200', text } };
+  if (file && telegram) {
+    delete data.message.text;
+    data.message.caption = text;
+    if (file === 'photo') data.message.photo = [{ file_id: 'small' }, { file_id: file }];
+    else data.message.document = { file_id: file, file_name: file === 'bad' ? 'photo.jpg' : 'my report.pdf' };
+  } else if (file) {
+    data.event.subtype = 'file_share';
+    data.event.files = [{ id: file, url_private_download: 'https://example.com/ignored' }];
+  }
   const res = await fetch(host + (telegram ? '/__tg/update' : '/__slack/envelope'), {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data)
   });
@@ -75,9 +85,11 @@ trust_level = "trusted"
   const before = (await calls()).length;
   const starts = (await state()).starts;
   if (!copy) {
-    await chat(agent, 'denied', true);
+    const counts = await get('/__counts');
+    await chat(agent, 'denied', true, files ? 'photo' : null);
     await until(async () => (await calls()).slice(before).some(text =>
       text.includes(agent === 'claude' ? 'private chat' : 'Collaborator')), 'refusal');
+    assert.deepEqual(await get('/__counts'), counts);
     if (agent === 'claude') {
       await fetch(host + '/__limit/1', { method: 'POST' });
       await chat(agent, 'over limit');
@@ -86,8 +98,8 @@ trust_level = "trusted"
     }
     assert.equal((await state()).starts, starts);
   }
-  await chat(source, 'first-' + marker);
-  await chat(source, 'second-' + marker);
+  await chat(source, 'first-' + marker, false, files ? 'report' : null);
+  await chat(source, files ? '' : 'second-' + marker, false, files ? 'photo' : null);
   if (copy) {
     await until(async () => (await get('/__copy')).target, 'scheduled copy');
     const result = await get('/__copy');
@@ -101,17 +113,42 @@ trust_level = "trusted"
     'require(process.env.RUNTIME+"/common/server").createCommonServer({driver:require(process.env.RUNTIME+"/' + agent + '/driver")})'],
   { cwd: home, detached: true, stdio: ['ignore', log, log], env: { ...env,
     AGENTHUB_CALLBACK_URL: host + '/internal/sessions/' + id, AGENTHUB_CALLBACK_TOKEN: copy ? 'proof-copy-' + id : 'proof-token-' + agent,
-    AGENTHUB_MODE: 'interactive', AGENTHUB_PORT: '18658', AGENTHUB_RESUME: copy ? '0' : '1',
+    AGENTHUB_FILE_ROOT: home + '/files', AGENTHUB_MODE: 'interactive', AGENTHUB_PORT: '18658', AGENTHUB_RESUME: copy ? '0' : '1',
     AGENTHUB_STATE_RESTORED: copy ? '0' : '1', AGENTHUB_SKILLS_SYNC_SECONDS: '0' } });
   try {
     await until(() => fs.readdirSync(requests).some(file => {
       const body = fs.readFileSync(path.join(requests, file), 'utf8');
+      if (files) return body.includes('seed-' + marker) && body.includes('first-' + marker)
+        && body.includes('/my-report.pdf') && body.includes('/photo.jpg');
       return ['seed-', 'first-', 'second-'].slice(copy ? 1 : 0).every(prefix => body.includes(prefix + marker));
     }), 'model did not see saved context and both replies');
-    await until(async () => (await calls()).slice(before).some(text => text.includes(' — done')), 'completion');
+    await until(async () => (await calls()).slice(before).some(text => text.includes(' — done') && (!files || text.includes(agent + ' deploy bot'))), 'completion');
     assert.equal((await state()).starts, starts + 1);
     const sent = (await calls()).slice(before);
     assert.equal(sent.filter(text => text.includes(copy ? 'fresh interactive copy' : 'restarted interactively')).length, 1);
+    if (files) {
+      const paths = fs.readdirSync(home + '/files', { recursive: true });
+      for (const [name, magic] of [['photo.jpg', 'ffd8ff'], ['my-report.pdf', '25504446']]) {
+        const matches = paths.filter(p => p.endsWith('/' + name));
+        assert.equal(matches.length, 1);
+        assert.ok(fs.readFileSync(home + '/files/' + matches[0]).toString('hex').startsWith(magic));
+      }
+      async function refuse(file, message, downloads) {
+        const start = (await calls()).length;
+        const before = await get('/__counts');
+        await chat(source, 'refuse', false, file);
+        await until(async () => (await calls()).slice(start).some(t => t.includes(message)), message);
+        assert.equal((await get('/__counts')).downloads, before.downloads + downloads);
+      }
+      await refuse('huge', 'too large', 0);
+      await refuse('redirect', 'Could not download', 1);
+      if (agent === 'codex') await refuse('external', 'Could not download', 0);
+      await refuse('bad', 'Unsupported file', 1);
+      await chat(source, 'running-' + marker, false, 'report');
+      await until(() => fs.readdirSync(requests).some(file =>
+        fs.readFileSync(path.join(requests, file), 'utf8').includes('running-' + marker)), 'running upload');
+      await refuse('report', 'quota reached', 0);
+    }
     console.log(source, 'PASS', sent);
   } finally {
     if (child.exitCode === null) process.kill(-child.pid, 'SIGTERM');

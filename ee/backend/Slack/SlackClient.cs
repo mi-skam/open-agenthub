@@ -4,6 +4,7 @@
 // open-core. Source-available under the Open AgentHub Enterprise License
 // (see ee/LICENSE); a valid subscription is required for production use.
 // -----------------------------------------------------------------------------
+using AgentHub.Api.Chat;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -19,6 +20,28 @@ public sealed class SlackClient : ISlackUserEmails
 
     public SlackClient(IHttpClientFactory http, SlackOptions opts, ILogger<SlackClient> log)
     { _http = http; _opts = opts; _log = log; }
+
+    public async Task<ChatFile> ResolveFileAsync(string id, CancellationToken ct)
+    {
+        using var client = _http.CreateClient(ChatFiles.ClientName);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _opts.BotToken);
+        using var response = await client.GetAsync($"https://slack.com/api/files.info?file={Uri.EscapeDataString(id)}", ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var file = doc.RootElement.GetProperty("file");
+        // Ignore URLs from events. A private download must never forward the bot
+        // credential to an external file host or follow a redirect to one.
+        if (file.GetProperty("id").GetString() != id ||
+            !Uri.TryCreate(file.GetProperty("url_private_download").GetString(), UriKind.Absolute, out var url) ||
+            url.Scheme != "https" || url.Host != "files.slack.com" || !url.IsDefaultPort || url.UserInfo.Length != 0)
+            throw new InvalidDataException();
+        return new ChatFile(file.GetProperty("name").GetString()!, file.GetProperty("size").GetInt64(), async token =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _opts.BotToken);
+            return await _http.CreateClient(ChatFiles.ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        });
+    }
 
     private HttpClient Client(string token)
     {

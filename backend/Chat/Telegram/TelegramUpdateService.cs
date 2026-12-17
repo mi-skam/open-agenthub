@@ -171,6 +171,12 @@ public sealed class TelegramUpdateService : BackgroundService
     private async Task HandleMessageAsync(TelegramUpdate u, CancellationToken ct)
     {
         var text = u.Text!.Trim();
+        // A caption is part of the turn, even when it starts with a bot command.
+        if (u.File is not null)
+        {
+            await HandlePlainAsync(u, text, ct);
+            return;
+        }
         if (text.Length == 0) return;
         var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var cmd = parts[0].ToLowerInvariant();
@@ -440,6 +446,11 @@ public sealed class TelegramUpdateService : BackgroundService
         if (u.ReplyToMessageId is not null && _decisionRequests is not null
             && await _decisionRequests.FindByPromptAsync(TelegramDecisionRelay.Platform, u.ChatId, u.ReplyToMessageId, ct) is { } asked)
         {
+            if (u.File is not null)
+            {
+                await ReplyAsync(u, "Please answer the decision with text and send files separately.", ct);
+                return;
+            }
             await ReplyAsync(u, await AnswerDecisionAsync(u, asked.Id, new DecisionAnswerBody(null, text), ct), ct);
             return;
         }
@@ -464,22 +475,23 @@ public sealed class TelegramUpdateService : BackgroundService
         }
 
         var info = await _sessions.GetSessionAsync(binding.Owner, binding.SessionId, ct);
-        if (info is not null && _followUps is not null && ChatFollowUps.Qualifies(info))
+        if (info is not null && _followUps is not null && (u.File is not null || ChatFollowUps.Qualifies(info)))
         {
             // A group link identifies the conversation. Only the private sender id
             // identifies the account that can authorise a new process.
             if (u.PrivateSender != binding.ChatId)
             {
                 await ReplySessionAsync(u, binding.SessionId, info.Title,
-                    "Please restart in a private chat with the bot or in the web app.", ct);
+                    "Please use a private chat with the bot or the web app.", ct);
                 return;
             }
             await _followUps.EnqueueAsync(info, "telegram", text,
                 async token => (await _users.GetByTelegramChatAsync(u.ChatId, token))?.Owner == binding.Owner,
-                (message, token) => ReplySessionAsync(u, binding.SessionId, info.Title, message, token), ct);
+                (message, token) => ReplySessionAsync(u, binding.SessionId, info.Title, message, token), ct,
+                u.File is { } file ? new ChatAttachments(binding.Owner, [token => _tg.ResolveFileAsync(file, token)]) : null);
             return;
         }
-        if (info?.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
+        if (u.File is not null || info?.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
         {
             await ReplySessionAsync(u, binding.SessionId, info?.Title, "⚠️ Session is not running — cannot deliver the reply.", ct);
             return;

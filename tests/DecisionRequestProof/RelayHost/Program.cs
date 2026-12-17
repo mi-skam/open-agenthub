@@ -52,13 +52,14 @@ if (resume)
     builder.Services.AddSingleton<ISessionExpiryLock, PostgresSessionExpiryLock>();
     builder.Services.AddSingleton<ResumeFixture>();
     builder.Services.AddSingleton<IAgentPodRequests>(sp => sp.GetRequiredService<ResumeFixture>());
+    FileFixture.Register(builder.Services);
     builder.Services.AddSingleton<ChatFollowUps>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatFollowUps>());
 }
 builder.Services.AddAuthentication("proof").AddScheme<AuthenticationSchemeOptions, ProofAuth>("proof", null);
 builder.Services.AddAuthorization();
 builder.Services.AddControllers().AddApplicationPart(typeof(InternalController).Assembly)
-    .ConfigureApplicationPartManager(m => m.FeatureProviders.Add(new Only(typeof(InternalController), typeof(DecisionsController))))
+    .ConfigureApplicationPartManager(m => m.FeatureProviders.Add(new Only(typeof(AgentHub.Api.Files.InternalSessionFilesController), typeof(InternalController), typeof(DecisionsController))))
     .AddControllersAsServices();
 builder.Services.AddSingleton<PostgresSessionStore>();
 builder.Services.AddSingleton<ISessionStore>(s => s.GetRequiredService<PostgresSessionStore>());
@@ -98,6 +99,7 @@ var sessions = app.Services.GetRequiredService<PostgresSessionStore>();
 await sessions.InitializeAsync();
 if (resume)
 {
+    await FileFixture.MapAsync(app);
     var fixture = app.Services.GetRequiredService<ResumeFixture>();
     ((Unused)service).Resume = fixture;
     app.MapPost("/__limit/{max:int}", (int max) =>
@@ -294,7 +296,7 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
             var uri = request.RequestUri!;
             var prefix = uri.Host switch
             {
-                "slack.com" => "/slack",
+                "slack.com" or "files.slack.com" => "/slack",
                 "api.telegram.org" => "/tg",
                 _ => throw new InvalidOperationException($"Unexpected outbound host {uri.Host}")
             };
@@ -304,7 +306,8 @@ sealed class StandInFactory(Uri self) : IHttpClientFactory
     }
     // DelegatingHandler disposes its inner handler with itself, and the client disposes this one.
     private readonly HttpClient _client = new(new Redirect(self, new HttpClientHandler()), disposeHandler: true);
-    public HttpClient CreateClient(string name) => _client;
+    public HttpClient CreateClient(string name) => name == ChatFiles.ClientName
+        ? new HttpClient(new Redirect(self, new HttpClientHandler { AllowAutoRedirect = false })) : _client;
 }
 
 sealed class DirectMessages : ISlackTargetResolver
