@@ -240,12 +240,12 @@ var tgClient = app.Services.GetRequiredService<TelegramClient>();
 var telegram = new TelegramUpdateService(tgOpts, tgClient, bindings, codes, users, permissions, service,
     new TelegramConversationFactory(tgClient, bindings, users, app.Configuration, NullLogger<TelegramConversationFactory>.Instance),
     new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance), app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, app.Configuration,
-    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore, completions, app.Services.GetService<ChatFollowUps>());
+    NullLogger<TelegramUpdateService>.Instance, decisionsService, decisionStore, completions, followUps: app.Services.GetService<ChatFollowUps>());
 var slackClient = app.Services.GetRequiredService<SlackClient>();
 var slackService = new SlackSocketModeService(app.Services.GetRequiredService<SlackOptions>(), app.Services.GetRequiredService<IEnterpriseLicense>(),
     slackClient, threads, permissions, service, users, new ChatRepoService(null!, NullLogger<ChatRepoService>.Instance),
     app.Services.GetService<WorkingIndicator>() ?? new WorkingIndicator(), noPods, new SlackSenderGate(slackClient, users, app.Services.GetRequiredService<ISessionAccessService>()),
-    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore, completions, app.Services.GetService<ChatFollowUps>());
+    app.Configuration, app.Services.GetRequiredService<ILogger<SlackSocketModeService>>(), decisionsService, decisionStore, completions, followUps: app.Services.GetService<ChatFollowUps>());
 await telegram.StartAsync(CancellationToken.None);
 await slackService.StartAsync(CancellationToken.None);
 await app.WaitForShutdownAsync();

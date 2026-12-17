@@ -35,6 +35,7 @@ public sealed class SlackSocketModeService : BackgroundService
     private readonly WorkingIndicator _indicator;
     private readonly IAgentPodRequests _pods;
     private readonly SlackSenderGate _senders;
+    private readonly ISlackTargetResolver? _targets;
     private readonly int _agentPort;
     private readonly string _frontendOrigin;
     private readonly ILogger<SlackSocketModeService> _log;
@@ -47,8 +48,10 @@ public sealed class SlackSocketModeService : BackgroundService
         SlackThreadStore threads, AgentHub.Api.Permissions.PermissionStore permissions,
         ISessionService sessions, UserDirectory users, ChatRepoService repos, WorkingIndicator indicator,
         IAgentPodRequests pods, SlackSenderGate senders, IConfiguration cfg, ILogger<SlackSocketModeService> log,
-        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null, ChatFollowUps? followUps = null)
+        DecisionRequestService? decisions = null, IDecisionRequestStore? decisionRequests = null, ChatCompletions? completions = null, ISlackTargetResolver? targets = null,
+        ChatFollowUps? followUps = null)
     {
+        _targets = targets;
         _followUps = followUps;
         _completions = completions;
         _decisions = decisions; _decisionRequests = decisionRequests;
@@ -162,6 +165,8 @@ public sealed class SlackSocketModeService : BackgroundService
             return;
         }
 
+        async Task<bool> CurrentAsync(CancellationToken token) => _targets is null ||
+            await _targets.ForThreadAsync(thread.Owner, thread, token) == thread.Channel;
         var info = await _sessions.GetSessionAsync(thread.Owner, thread.SessionId, ct);
         if (info is null)
         {
@@ -179,7 +184,7 @@ public sealed class SlackSocketModeService : BackgroundService
         // "!status" is answered by the hub itself instead of being typed into the session.
         if (textReply.Trim().Equals("!status", StringComparison.OrdinalIgnoreCase))
         {
-            await PostStatusAsync(thread, threadTs, info, ct);
+            if (await CurrentAsync(ct)) await PostStatusAsync(thread, threadTs, info, ct);
             return;
         }
 
@@ -197,7 +202,7 @@ public sealed class SlackSocketModeService : BackgroundService
         }
         if (info.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
         {
-            await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);
+            if (await CurrentAsync(ct)) await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);
             return;
         }
 
@@ -209,12 +214,13 @@ public sealed class SlackSocketModeService : BackgroundService
         catch (AgentPodNotConfirmedException)
         {
             // The stored address is no longer this session's pod (#229); the reply goes nowhere.
-            await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);
+            if (await CurrentAsync(ct)) await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);
             return;
         }
         await _sessions.TouchActivityAsync(thread.Owner, thread.SessionId, ct);
         _log.LogInformation("Delivered Slack reply to session {Id}", thread.SessionId);
 
+        if (!await CurrentAsync(ct)) return;
         // A previous status message may still be up (second reply while working) — remove it first.
         if (thread.StatusTs is { } oldTs) await _slack.DeleteMessageAsync(thread.Channel, oldTs, ct);
 
@@ -225,7 +231,7 @@ public sealed class SlackSocketModeService : BackgroundService
         {
             await _threads.SetStatusTsAsync(thread.SessionId, statusTs, ct);
             var channel = thread.Channel;
-            _indicator.Start(thread.SessionId, (text, c) => _slack.UpdateMessageAsync(channel, statusTs, text, null, c), frames);
+            _indicator.Start(thread.SessionId, async (text, c) => await CurrentAsync(c) && await _slack.UpdateMessageAsync(channel, statusTs, text, null, c), frames);
         }
     }
 
@@ -294,7 +300,7 @@ public sealed class SlackSocketModeService : BackgroundService
             _log.LogWarning("Slack header for session {Id} failed — the session runs without a thread", info.Id);
             return;
         }
-        await _threads.UpsertAsync(new SlackThread(info.Id, user.Owner, channel, ts), ct);
+        await _threads.UpsertAsync(new SlackThread(info.Id, user.Owner, channel, ts, CommandOverride: user.SlackChannelOverride ?? ""), ct);
     }
 
     /// <summary>Answers "!repos [query]" with the sender's git projects — the same
@@ -380,6 +386,8 @@ public sealed class SlackSocketModeService : BackgroundService
             return;
 
         var resolved = await _permissions.ResolveAsync(reqId, decision, request.SessionId, ct);
+        if (_targets is not null && await _targets.ForThreadAsync(request.Owner,
+            await _threads.GetBySessionAsync(request.SessionId, ct), ct) != (channel ?? request.Channel)) return;
         if (resolved is null)
         {
             // Already decided or expired (or unknown) — reflect the final state instead

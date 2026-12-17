@@ -30,6 +30,8 @@ public static class SlackTarget
 public interface ISlackTargetResolver
 {
     Task<string?> ResolveAsync(string owner, CancellationToken ct = default);
+    Task<string?> ForThreadAsync(string owner, SlackThread? thread, CancellationToken ct)
+        => ResolveAsync(owner, ct);
     void Invalidate(string owner);
 }
 
@@ -38,22 +40,30 @@ public sealed class SlackTargetResolver : ISlackTargetResolver
     private readonly UserDirectory _dir;
     private readonly SlackClient _slack;
     private readonly SlackOptions _opts;
-    private readonly ConcurrentDictionary<string, string> _cache = new(); // owner -> channel id
+    private readonly ConcurrentDictionary<string, (string Email, string Channel)> _cache = new();
 
     public SlackTargetResolver(UserDirectory dir, SlackClient slack, SlackOptions opts)
     { _dir = dir; _slack = slack; _opts = opts; }
 
     public async Task<string?> ResolveAsync(string owner, CancellationToken ct = default)
-    {
-        if (_cache.TryGetValue(owner, out var cached)) return cached;
+        => await ForThreadAsync(owner, null, ct);
 
+    public async Task<string?> ForThreadAsync(string owner, SlackThread? thread, CancellationToken ct)
+    {
+        // Another replica may have accepted the settings change. Cache only the remote
+        // email lookup, never the owner's choice to enable or redirect notifications.
         var user = await _dir.GetAsync(owner, ct);
+        if (user is { SlackEnabled: true } && thread is not null && thread.Owner == owner && thread.CommandOverride is not null
+            && thread.CommandOverride == (user.SlackChannelOverride ?? ""))
+            return thread.Channel;
         var (channel, lookupEmail) = SlackTarget.Decide(user, _opts.Channel);
 
         if (lookupEmail && user?.Email is { } email)
+        {
+            if (_cache.TryGetValue(owner, out var cached) && cached.Email == email) return cached.Channel;
             channel = await _slack.OpenImByEmailAsync(email, ct);
-
-        if (channel is not null) _cache[owner] = channel;
+            if (channel is not null) _cache[owner] = (email, channel);
+        }
         return channel;
     }
 

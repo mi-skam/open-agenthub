@@ -151,6 +151,15 @@ and polling workers can run on different replicas. Retrying an ambiguous network
 failure could duplicate a delivered message. Delivery is best effort if a worker
 dies after claiming or a chat service is unavailable.
 
+## Current notification settings
+
+Read the owner's notification choice before reusing a conversation. Cache only the
+email-to-DM lookup. Invalidating a local cache on save misses changes handled by
+another replica. A Slack `!new` command explicitly chooses its conversation, so record
+the override at creation and honour that conversation until the override changes.
+For older threads without that snapshot, use the current destination. Start a new
+thread there because a thread timestamp belongs to its original conversation.
+
 ## Text after a finished run (#658)
 
 Treat a follow-up as a request to convert and resume. Only a private Telegram

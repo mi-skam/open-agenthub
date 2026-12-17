@@ -273,6 +273,9 @@ public sealed class UserDirectory : AgentHub.Api.Usage.IPersonalUsageLimitSource
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<bool> IsTelegramTargetAsync(string owner, string chat, CancellationToken ct)
+        => await GetAsync(owner, ct) is { TelegramEnabled: true } user && user.TelegramChatId == chat;
+
     public async Task SetTelegramEnabledAsync(string owner, bool enabled, CancellationToken ct = default)
     {
         const string sql = """

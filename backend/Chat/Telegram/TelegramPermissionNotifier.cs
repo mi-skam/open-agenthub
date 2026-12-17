@@ -38,7 +38,7 @@ public sealed class TelegramPermissionNotifier : IPermissionNotifier, IPermissio
         // chat (chats get re-linked, users opt out) is treated as absent.
         string? chatId, threadId;
         var binding = await _bindings.GetAsync("telegram", req.SessionId, ct);
-        if (binding is not null && await IsBindingCurrentAsync(binding, ct))
+        if (binding is not null && binding.Owner == req.Owner && await _users.IsTelegramTargetAsync(req.Owner, binding.ChatId, ct))
         {
             chatId = binding.ChatId;
             threadId = binding.ThreadId;
@@ -66,18 +66,10 @@ public sealed class TelegramPermissionNotifier : IPermissionNotifier, IPermissio
         return true;
     }
 
-    /// <summary>True when the binding's target still is the owner's currently linked,
-    /// enabled Telegram chat — a stale target must never receive a permission prompt.</summary>
-    private async Task<bool> IsBindingCurrentAsync(ChatBinding binding, CancellationToken ct)
-    {
-        var user = await _users.GetAsync(binding.Owner, ct);
-        return user is { TelegramEnabled: true } && user.TelegramChatId == binding.ChatId;
-    }
-
     /// <summary>The request can no longer be answered: drop the buttons so the prompt doesn't look alive.</summary>
     public async Task MarkExpiredAsync(PermissionRequest req, CancellationToken ct = default)
     {
-        if (req.Channel is null || req.MessageTs is null) return;
+        if (req.Channel is null || req.MessageTs is null || !await _users.IsTelegramTargetAsync(req.Owner, req.Channel, ct)) return;
         // markup null removes the inline keyboard.
         await _tg.EditMessageTextAsync(req.Channel, req.MessageTs, (await OriginAsync(req, ct)) + "\n" + ExpiredText(req.Tool), null, ct);
     }
@@ -85,7 +77,7 @@ public sealed class TelegramPermissionNotifier : IPermissionNotifier, IPermissio
     /// <summary>The request was decided elsewhere (web app): reflect it and drop the buttons.</summary>
     public async Task MarkDecidedAsync(PermissionRequest req, string decision, CancellationToken ct = default)
     {
-        if (req.Channel is null || req.MessageTs is null) return;
+        if (req.Channel is null || req.MessageTs is null || !await _users.IsTelegramTargetAsync(req.Owner, req.Channel, ct)) return;
         await _tg.EditMessageTextAsync(req.Channel, req.MessageTs, (await OriginAsync(req, ct)) + "\n" + DecidedText(req.Tool, decision), null, ct);
     }
 
