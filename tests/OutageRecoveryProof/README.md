@@ -10,7 +10,7 @@ Two backend replicas run against one database. Then:
 
 1. A Claude session and a Codex session each answer a first turn. A third Claude session has its CLI
    killed with SIGKILL, and its session agent reports `Failed` (#535). The kill runs on the node,
-   not inside the pod: a signal from a process exec'd into the pod is refused with EACCES. The
+   so the failure injection also works on older runtimes that deny in-pod signals. The
    script finds the agent container's PID 1 (the session agent) through `crictl inspect` and
    signals only its `claude` child, by exact host pid. A scheduled session runs every minute.
 2. After a periodic state archive, `k3s-killall.sh` kills k3s, containerd and every container on
@@ -26,12 +26,13 @@ Two backend replicas run against one database. Then:
      replicas.
    - The every-minute schedule starts no burst of missed runs.
 
-On the hosted runner the kernel stacks `cri-containerd.apparmor.d//&unconfined` onto some container
-processes and not onto others, and the profile denies signals between the two labels. Postgres then
-loses its own latch wakeups and needed more than ten minutes of crash recovery after the outage. The
-workflow therefore sets `kernel.apparmor_restrict_unprivileged_unconfined=0` before k3s is installed,
-for this proof only. The same can happen on any node with that kernel setting; it is not specific to
-the recovery.
+The runner must have `kernel.apparmor_restrict_unprivileged_unconfined=1` before installation
+and after restart. The workflow never writes it. Compare the same checkout with `installer_ref`
+set to the website revision before the k3s update and then to the candidate revision. Set
+`block_k3s_channel=true` on both runs to exercise the pin. The replacement Postgres container
+must be ready and out of recovery within the 90-second polling window. A 15-second SQL timeout
+bounds a forced checkpoint so a missed signal cannot hide behind the periodic checkpoint.
+On failure inspect the kernel journal for denied signals to the stacked peer (#642).
 
 The script kills the whole node, so it refuses to run outside a `workflow_dispatch`. Record the run
 link and its numbers in the PR. Do not commit generated logs.
