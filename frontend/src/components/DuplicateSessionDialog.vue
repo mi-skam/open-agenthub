@@ -161,7 +161,7 @@ async function submit() {
   </div></div>
 </template>
 <style scoped>
-.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: rgba(10,9,8,.7); }
+.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: var(--overlay); }
 .modal { width: 520px; max-width: 100%; padding: 22px; border: 1px solid var(--border-2); border-radius: var(--radius-lg); background: var(--panel); }
 .embed-inner { max-width: 680px; }
 .form-title { font-size: 20px; margin: 0 0 6px; }

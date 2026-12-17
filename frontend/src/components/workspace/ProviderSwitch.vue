@@ -215,7 +215,7 @@ defineExpose({ toggle, active })
 <style scoped>
 /* Without its button the wrapper must not take a slot in the bar's flex row. */
 .bare { display: contents; }
-.provider-panel { box-sizing: border-box; position: absolute; z-index: 30; inset: 100% 12px auto auto; width: min(600px, calc(100vw - 32px)); max-height: 75vh; overflow: auto; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 32px #0008; }
+.provider-panel { box-sizing: border-box; position: absolute; z-index: 30; inset: 100% 12px auto auto; width: min(600px, calc(100vw - 32px)); max-height: 75vh; overflow: auto; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 32px var(--shadow-lg); }
 label { display: grid; gap: 5px; margin: 12px 0; }
 input, select, textarea { box-sizing: border-box; width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--border); padding: 8px; border-radius: 5px; }
 input[type="checkbox"] { width: auto; }

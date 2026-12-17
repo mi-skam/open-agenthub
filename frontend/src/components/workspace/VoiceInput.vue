@@ -144,7 +144,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .voice-input { display: grid; place-items: center; min-width: 36px; min-height: 36px; padding: 5px; }
-.recording { color: var(--danger, #d33); border-color: currentColor; }
+.recording { color: var(--danger, var(--danger-strong)); border-color: currentColor; }
 span:empty { display: none; }
 @media (pointer: coarse) { .voice-input { min-width: 44px; min-height: 44px; } }
 </style>

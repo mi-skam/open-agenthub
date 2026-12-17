@@ -51,7 +51,7 @@ onBeforeUnmount(() => { generation += 1; release() })
 .thumbnail img { display: block; max-width: min(280px, 100%); max-height: 180px; object-fit: contain; }
 .image-state { color: var(--muted-3); font-size: 12px; }
 .image-dialog { max-width: 94vw; max-height: 94vh; padding: 32px 12px 12px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--panel); }
-.image-dialog::backdrop { background: #000b; }
+.image-dialog::backdrop { background: var(--overlay-strong); }
 .image-dialog img { display: block; max-width: 88vw; max-height: 82vh; object-fit: contain; }
 .image-close { position: absolute; top: 4px; right: 6px; border: 0; background: transparent; color: var(--text); }
 </style>

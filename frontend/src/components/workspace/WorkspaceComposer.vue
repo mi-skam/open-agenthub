@@ -353,7 +353,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
 </template>
 <style scoped>
 .workspace-composer { width: 100%; max-width: 904px; margin: 0 auto; padding: 6px 32px 10px; box-sizing: border-box; container-type: inline-size; }
-.composer-card { padding: 10px 12px 8px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
+.composer-card { padding: 10px 12px 8px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer-input { position: relative; }
 .composer-ghost { position: absolute; inset: 0; pointer-events: none; color: var(--muted-3); white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.6 var(--ui); }
 .suggestion-hint { color: var(--muted-3); font-size: 10px; }
@@ -375,7 +375,7 @@ button { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 .queued-files { color: var(--muted-3); }
 .queued-label { color: var(--muted-3); font-size: 10px; white-space: nowrap; }
 .queued-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slash-menu { list-style: none; margin: 0 0 8px; padding: 6px; max-height: 280px; overflow-y: auto; border: 1px solid var(--border-2); border-radius: 14px; background: var(--panel); box-shadow: 0 6px 24px #0003; }
+.slash-menu { list-style: none; margin: 0 0 8px; padding: 6px; max-height: 280px; overflow-y: auto; border: 1px solid var(--border-2); border-radius: 14px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-md); }
 .slash-menu li { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px; border-radius: 9px; cursor: pointer; font-size: 12px; }
 .slash-menu li.active { background: var(--panel-2); }
 .slash-name { flex-shrink: 0; font-family: var(--mono); color: var(--strong); }

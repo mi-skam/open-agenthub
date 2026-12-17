@@ -367,7 +367,7 @@ function scopeLabel(item) {
 .history-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 12px; }
 .history-meta { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.preview { background: var(--bg-2, rgba(127,127,127,.08)); border: 1px solid var(--border-3); border-radius: 6px; padding: 10px 12px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.preview { background: var(--well); border: 1px solid var(--border-3); border-radius: 6px; padding: 10px 12px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
 .muted { color: var(--muted); font-size: 12px; }
 .err { color: var(--danger); font-family: var(--mono); font-size: 12px; }
 @media (max-width: 620px) { .item-row { flex-wrap: wrap; } }

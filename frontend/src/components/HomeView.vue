@@ -123,7 +123,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
 .more:hover { color: var(--accent); background: none; }
 .spend-row { margin-bottom: 8px; }
 .spend-line { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-.spend-title { color: #d6d1c8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.spend-title { color: var(--btn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spend-cost { font-family: var(--mono); color: var(--muted); flex-shrink: 0; margin-left: 10px; }
 .spend-bar { height: 4px; background: var(--border); border-radius: 2px; }
 .spend-fill { height: 4px; background: var(--accent); border-radius: 2px; }

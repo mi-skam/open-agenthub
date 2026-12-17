@@ -78,7 +78,7 @@ async function save() {
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: rgba(10,9,8,.7); }
+.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 24px; background: var(--overlay); }
 .modal { width: 480px; max-width: 100%; padding: 22px; border: 1px solid var(--border-2); border-radius: var(--radius-lg); background: var(--panel); }
 h3 { margin: 0 0 6px; font-size: 18px; }
 .note { margin: 0 0 14px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }

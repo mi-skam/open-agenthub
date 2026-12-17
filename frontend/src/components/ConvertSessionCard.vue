@@ -69,7 +69,7 @@ async function convert(surface) {
   </div>
 </template>
 <style scoped>
-.convert { display: flex; align-items: center; gap: 12px; padding: 10px 20px; font-size: 12px; color: var(--accent-2); background: #121a24; border-bottom: 1px solid #24405c; flex-wrap: wrap; }
+.convert { display: flex; align-items: center; gap: 12px; padding: 10px 20px; font-size: 12px; color: var(--accent-2); background: var(--info-surface); border-bottom: 1px solid var(--info-line); flex-wrap: wrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); flex-shrink: 0; }
 .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .hint { color: var(--muted-3); }

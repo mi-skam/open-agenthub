@@ -330,7 +330,7 @@ async function save() {
 
 <style scoped>
 .overlay {
-  position: fixed; inset: 0; background: rgba(5,7,10,.7);
+  position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50;
 }
 .modal { width: 600px; max-width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
@@ -363,9 +363,9 @@ small code { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .chip.del { color: var(--danger); border-color: var(--danger); }
 
 /* Status pills on the API-key rows. */
-.pill-ok { background: rgba(95,214,139,.12); color: var(--ok); }
+.pill-ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
 .pill-off { background: var(--panel-2); color: var(--muted-3); font-weight: 600; }
-.pill-del { background: rgba(245,122,106,.12); color: var(--danger); }
+.pill-del { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .key-row { margin-bottom: 16px; }
 .key-row:last-child { margin-bottom: 0; }
 

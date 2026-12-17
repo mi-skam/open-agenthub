@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
 .chip.readonly { color: var(--muted); }
 .chip .label { color: var(--muted-3); font-size: 11px; }
 .chip .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(420px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px #0006; }
+.pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(420px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px var(--shadow-lg); }
 .pop.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
 .note { margin: 0 0 8px; font-size: 11px; line-height: 1.5; color: var(--muted-3); }
 .note.restart { color: var(--warn); }

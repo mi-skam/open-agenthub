@@ -216,7 +216,7 @@ function providerName(id) {
 .row-2 { display: flex; gap: 18px; align-items: flex-end; }
 .check.auto { margin-bottom: 6px; }
 .actions { display: flex; justify-content: flex-end; }
-.fresh { background: rgba(0,0,0,.25); border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+.fresh { background: var(--well); border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
 .fresh-label { margin: 0 0 8px; font-size: 12px; color: var(--accent); }
 .fresh-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .fresh-key { font-size: 11px; color: var(--muted-2); width: 44px; flex-shrink: 0; }

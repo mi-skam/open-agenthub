@@ -195,8 +195,8 @@ h2 { font-size: 28px; font-weight: 700; margin: 0; }
 .tres { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
 .right { text-align: right; }
 .src-pill { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 7px; border-radius: 8px; margin-right: 6px; vertical-align: 1px; }
-.src-pill.sub { color: var(--sched); background: rgba(201, 184, 249, 0.12); }
-.src-pill.api { color: var(--ok); background: rgba(95, 214, 139, 0.12); }
+.src-pill.sub { color: var(--sched); background: color-mix(in srgb, var(--sched) 12%, transparent); }
+.src-pill.api { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .src-pill.custom, .src-pill.unknown { color: var(--muted-2); background: var(--hover); }
 .muted { color: var(--muted); font-size: 13px; }
 .pad { padding: 14px 18px; }
