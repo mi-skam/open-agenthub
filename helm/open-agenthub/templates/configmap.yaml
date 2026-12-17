@@ -151,6 +151,17 @@ data:
   {{- end }}
   Ee__Admins: {{ .Values.ee.admins | default "" | quote }}
   Ee__BillingPortalUrl: {{ .Values.ee.billingPortalUrl | default "" | quote }}
+  {{- $groups := .Values.ee.groups | default dict }}
+  {{- $groupSource := $groups.source | default "accessToken" }}
+  {{- if not (has $groupSource (list "accessToken" "idToken" "userinfo")) }}
+  {{- fail (printf "ee.groups.source must be accessToken, idToken or userinfo, not %q" $groupSource) }}
+  {{- end }}
+  Ee__Groups__Source: {{ $groupSource | quote }}
+  Ee__Groups__Claim: {{ $groups.claim | default "groups" | quote }}
+  Ee__Groups__RefreshSeconds: {{ dig "refreshSeconds" 300 $groups | int | quote }}
+  Ee__Groups__UserinfoTimeoutSeconds: {{ dig "userinfoTimeoutSeconds" 5 $groups | int | quote }}
+  Ee__Groups__UserinfoEndpoint: {{ $groups.userinfoEndpoint | default "" | quote }}
+  Ee__Groups__MaxStaleMinutes: {{ dig "maxStaleMinutes" 60 $groups | int | quote }}
   Ee__License__ServiceUrl: {{ .Values.ee.license.serviceUrl | default "" | quote }}
   Ee__License__ReportWarningDays: {{ dig "reportWarningDays" 7 .Values.ee.license | int | quote }}
   Ee__License__ReportIntervalHours: {{ .Values.ee.license.reportIntervalHours | default 24 | quote }}

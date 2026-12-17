@@ -157,7 +157,7 @@ describe('project sharing (#409)', () => {
       { subjectType: 'user', subject: 'bob', role: 'Viewer' },
       { subjectType: 'group', subject: 'release-team', role: 'Collaborator' }
     ])
-    apiMocks.api.findProjectShareRecipients.mockResolvedValue({ users: [], groups: ['release-team', 'ops'] })
+    apiMocks.api.findProjectShareRecipients.mockResolvedValue({ users: [], groups: ['release-team', 'ops', 'agenthub:ops'] })
     apiMocks.api.upsertProjectShare.mockResolvedValue({})
     apiMocks.api.deleteProjectShare.mockResolvedValue(null)
   })
@@ -183,17 +183,19 @@ describe('project sharing (#409)', () => {
     await wrapper.get('[data-project-share-kind]').setValue('group')
     await wrapper.get('[data-project-share-subject]').trigger('focus')
     expect(wrapper.get('[data-project-share-subject]').attributes('aria-expanded')).toBe('true')
-    const ops = wrapper.findAll('[aria-label="Your groups"] [role=option]').find(option => option.text() === 'ops')
+    // An AgentHub group and an identity-provider group can share a name; the label tells them apart (#602).
+    const options = wrapper.findAll('[aria-label="Your groups"] [role=option]').map(option => option.text())
+    expect(options).toEqual(expect.arrayContaining(['ops · identity provider', 'ops · AgentHub']))
+    const ops = wrapper.findAll('[aria-label="Your groups"] [role=option]').find(option => option.text() === 'ops · AgentHub')
     await ops.trigger('click')
     // The pick is visible and closes the list; it does not share before Add.
-    expect(wrapper.get('[data-project-share-subject]').element.value).toBe('ops')
-    expect(wrapper.get('[data-recipient-chosen]').text()).toContain('ops (group)')
+    expect(wrapper.get('[data-recipient-chosen]').text()).toContain('ops · AgentHub (group)')
     expect(wrapper.get('[data-project-share-subject]').attributes('aria-expanded')).toBe('false')
     expect(apiMocks.api.upsertProjectShare).not.toHaveBeenCalled()
     await wrapper.get('[data-project-share-role]').setValue('Collaborator')
     await wrapper.get('[data-project-share-add]').trigger('click')
     await flushPromises()
-    expect(apiMocks.api.upsertProjectShare).toHaveBeenCalledWith('p1', { subjectType: 'group', subject: 'ops', role: 'Collaborator' })
+    expect(apiMocks.api.upsertProjectShare).toHaveBeenCalledWith('p1', { subjectType: 'group', subject: 'agenthub:ops', role: 'Collaborator' })
 
     await wrapper.get('[data-project-share-entry-role="user:bob"]').setValue('Collaborator')
     await flushPromises()

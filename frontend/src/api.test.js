@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const authMocks = vi.hoisted(() => ({
   getToken: vi.fn().mockResolvedValue('access-token'),
+  getIdToken: vi.fn().mockReturnValue(null),
   login: vi.fn(),
   auth: { enabled: true }
 }))
@@ -10,6 +11,7 @@ const authMocks = vi.hoisted(() => ({
 vi.mock('./auth.js', () => ({
   auth: authMocks.auth,
   getToken: authMocks.getToken,
+  getIdToken: authMocks.getIdToken,
   login: authMocks.login,
   initAuth: vi.fn(),
   config: {}
@@ -46,6 +48,18 @@ describe('session file API', () => {
 
     await api.completeSessionFile('session/one', 'file/two')
     expect(fetch).toHaveBeenLastCalledWith('/api/sessions/session%2Fone/files/file%2Ftwo/complete', expect.any(Object))
+  })
+
+  it('sends the ID token only when the backend reads groups from it', async () => {
+    await api.eeListGroups()
+    expect(fetch.mock.lastCall[1].headers).not.toHaveProperty('X-AgentHub-Id-Token')
+
+    authMocks.getIdToken.mockReturnValueOnce('id-token')
+    await api.eeListGroups()
+    expect(fetch.mock.lastCall[1].headers).toEqual(expect.objectContaining({
+      Authorization: 'Bearer access-token',
+      'X-AgentHub-Id-Token': 'id-token'
+    }))
   })
 
   it('uploads a proxy file with auth and descriptor headers', async () => {

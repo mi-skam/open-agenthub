@@ -28,6 +28,7 @@ export const config = reactive({
   dictationMode: 'off',
   mcpEnabled: false, mcpUrl: '', mcpAuthMode: '',
   gitEnabled: false, slackEnabled: false, telegramEnabled: false, signalEnabled: false,
+  sendIdToken: false,
   version: import.meta.env.VITE_APP_VERSION || DEV_VERSION,
   repoUrl: REPO_URL
 })
@@ -44,6 +45,7 @@ export async function initAuth() {
   config.slackEnabled = !!cfg.slackEnabled
   config.telegramEnabled = !!cfg.telegramEnabled
   config.signalEnabled = !!cfg.signalEnabled
+  config.sendIdToken = !!cfg.sendIdToken
   if (cfg.version) config.version = String(cfg.version)
   if (cfg.repoUrl) config.repoUrl = String(cfg.repoUrl)
   // A backend older than authMode only knows OIDC or the open "dev" mode.
@@ -135,6 +137,14 @@ export async function getToken() {
   if (user && (user.expired || (user.expires_in != null && user.expires_in < 30)))
     user = await manager.signinSilent().catch(() => user)
   return user?.access_token ?? null
+}
+
+// The ID token, only when the backend reads the user's groups from it (Ee:Groups:Source=idToken).
+// Otherwise it stays in the browser: it is not needed, and every header it travels in is one
+// more place it can end up logged. Call after getToken(), which renews both tokens together.
+export function getIdToken() {
+  if (mode !== 'oidc' || !enabled || !config.sendIdToken) return null
+  return user?.id_token ?? null
 }
 
 export const auth = {

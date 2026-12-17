@@ -483,10 +483,11 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         """;
 
     /// <summary>
-    /// The project shares that name <c>@principal</c>, directly or through one of its IdP groups,
-    /// as rows <c>(project_id, role, name, owner)</c>. Group memberships are those of the
-    /// principal's last sign-in (<c>user_groups</c>), read on every request, so leaving a group
-    /// in the IdP closes the project at the next sign-in. A grant only reaches sessions whose
+    /// The project shares that name <c>@principal</c>, directly or through one of its groups,
+    /// as rows <c>(project_id, role, name, owner)</c>. Group memberships are the principal's IdP
+    /// groups as of the last sync plus the groups an admin put them in (<c>group_memberships</c>),
+    /// read on every request, so leaving a group in the IdP closes the project at the next sync
+    /// and removal in the admin area closes it at once. A grant only reaches sessions whose
     /// owner is the project's owner: <c>project_id</c> on a session is whatever the creating
     /// request named, exactly like a parent id.
     /// </summary>
@@ -496,7 +497,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         JOIN projects ON projects.id = project_shares.project_id
         WHERE (project_shares.subject_type = 'user' AND project_shares.subject = @principal)
            OR (project_shares.subject_type = 'group' AND project_shares.subject IN (
-                SELECT group_name FROM user_groups WHERE owner = @principal))
+                SELECT group_name FROM group_memberships WHERE owner = @principal))
         """;
 
     /// <summary>
@@ -879,7 +880,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         CancellationToken ct)
     {
         await using var command = new NpgsqlCommand(
-            "SELECT 1 FROM user_groups WHERE owner = @owner AND group_name = @group",
+            "SELECT 1 FROM group_memberships WHERE owner = @owner AND group_name = @group",
             connection,
             transaction);
         command.Parameters.AddWithValue("owner", owner);

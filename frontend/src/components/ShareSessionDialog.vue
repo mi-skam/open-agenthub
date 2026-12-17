@@ -6,6 +6,7 @@ import { isLicenseError } from '../lib/license.js'
 import { gitPatHosts, gitPatName, gitPatSelectionFor } from '../lib/agent.js'
 import LicenseGate from './LicenseGate.vue'
 import RecipientPicker from './RecipientPicker.vue'
+import { groupName, groupSource } from '../lib/groups.js'
 
 // Which git identity the session pushes with (issue #132). Shared work usually belongs under a
 // group or project token rather than the owner's personal one, and this is the moment the owner
@@ -207,7 +208,7 @@ onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
         <p class="sub">Also open to everyone the session's project is shared with. A role here can add to theirs, never take it away; change it in the project's settings.</p>
         <div v-for="share in projectShares" :key="share.subjectType + ':' + share.subject" class="person inherited">
           <span class="avatar">{{ share.subjectType === 'group' ? '#' : initials(share.subject) }}</span>
-          <span class="pname">{{ share.subject }}<small v-if="share.subjectType === 'group'"> · group</small></span>
+          <span class="pname">{{ share.subjectType === 'group' ? groupName(share.subject) : share.subject }}<small v-if="share.subjectType === 'group'"> · group · {{ groupSource(share.subject) }}</small></span>
           <span class="via">{{ share.role }} · via project</span>
         </div>
       </div>

@@ -11,9 +11,9 @@ using Npgsql;
 namespace AgentHub.Api.Ee.Library;
 
 /// <summary>
-/// Postgres persistence for library item shares. Group subjects are IdP group
-/// names from <c>UserGroupStore</c> (<c>user_groups.group_name</c>), not a
-/// parallel custom-group system.
+/// Postgres persistence for library item shares. Group subjects are the group
+/// names of <c>UserGroupStore</c>: IdP groups and groups created in the admin area,
+/// whose memberships both come through the <c>group_memberships</c> view.
 /// </summary>
 public sealed class LibraryShareStore : ILibraryShareStore
 {
@@ -151,7 +151,7 @@ public sealed class LibraryShareStore : ILibraryShareStore
                 subject_type = 'all'
                 OR (subject_type = 'user' AND subject = @owner)
                 OR (subject_type = 'group' AND subject IN (
-                    SELECT group_name FROM user_groups WHERE owner = @owner)))
+                    SELECT group_name FROM group_memberships WHERE owner = @owner)))
             """);
         cmd.Parameters.AddWithValue("type", itemType);
         cmd.Parameters.AddWithValue("owner", owner);
@@ -224,6 +224,8 @@ public sealed class LibraryShareStore : ILibraryShareStore
             await using var cmd = new NpgsqlCommand("""
                 SELECT 1 WHERE EXISTS (
                     SELECT 1 FROM user_groups WHERE group_name = @g
+                    UNION
+                    SELECT 1 FROM managed_groups WHERE group_name = @g
                     UNION
                     SELECT 1 FROM group_roles WHERE group_name = @g)
                 """, connection, transaction);
