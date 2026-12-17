@@ -1,0 +1,25 @@
+using System.Security.Claims;
+using AgentHub.Api.Admin;
+using AgentHub.Api.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AgentHub.Api.Controllers;
+
+[ApiController, Authorize, Route("api/session-defaults")]
+public sealed class SessionDefaultsController(SessionDefaultsStore defaults, AdminAccess access) : ControllerBase
+{
+    [HttpGet, ResponseCache(NoStore = true)]
+    public Task<SessionDefaults> Read(CancellationToken ct) => defaults.ReadAsync(ct);
+
+    public sealed record Update { public required bool? AutoApprove { get; init; } }
+
+    [HttpPut]
+    public async Task<IActionResult> Save(Update request, CancellationToken ct)
+    {
+        var user = User.FindFirstValue("preferred_username") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user is null || !await access.IsAdminAsync(user, ct)) return Forbid();
+        await defaults.SetAsync(request.AutoApprove, ct);
+        return Ok(await defaults.ReadAsync(ct));
+    }
+}

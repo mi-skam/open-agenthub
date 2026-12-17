@@ -106,6 +106,8 @@ sharing:
 agent:
   # Admission is independent of allocating persistent workspace claims.
   repositoryProviderSwitchEnabled: false
+  # New sessions run tools without asking unless turned off. Admin overrides take precedence.
+  defaultAutoApprove: true
   workspaceVolume:
     # One PVC per new supported interactive session; 10Gi is requested per session.
     # local-path on single-node k3s persists on that node only and is not a backup.

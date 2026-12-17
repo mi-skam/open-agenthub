@@ -108,6 +108,9 @@ public sealed class SessionSharingService(
         return resolved
             .Select(access => SharedSessionSanitizer.Sanitize(access) with
             {
+                // Only named recipients see the billing type. Link reads use the sanitizer
+                // directly and neither path needs an account identifier or login identity.
+                AuthMode = access.Session.AuthMode,
                 // A child that is shared on its own can still be nested under a parent that is
                 // shared too; one whose parent the recipient cannot open shows no parent id.
                 ParentSessionId = access.Session.ParentSessionId is { } parent && visible.Contains(parent)

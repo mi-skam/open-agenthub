@@ -29,6 +29,7 @@ import { permissionTitle } from '../lib/permissions.js'
 import { formatRemaining, isExpiringSoon } from '../lib/expiry.js'
 import { preferredUi } from '../lib/ui-preference.js'
 import SecretRequestBanner from './SecretRequestBanner.vue'
+import SessionAccount from './workspace/SessionAccount.vue'
 import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
@@ -423,14 +424,20 @@ const canToggleAutoApprove = computed(() => capabilities.value.canManage && !pro
 const showAutoApprove = computed(() => !props.sharedToken && isLive.value && (canToggleAutoApprove.value || autoApprove.value))
 const modelSwitchBusy = computed(() => busyReason(workspaceActivity.value,
   { pendingPermissions: pendingPermissions.value.length, menuOpen: !!cliMenu.value }))
-// The bar shows the account in the "⋯" menu only (#551); the full e-mail sits under the picker
-// there, where a long address no longer pushes every other control onto a second row.
+// Shared sessions must never resolve an owner's account against the recipient's logins.
+const accountProps = computed(() => ({
+  type: props.session.authMode === 'CustomEndpoint' ? 'Custom endpoint' : authLabel(props.session.authMode),
+  account: capabilities.value.canManage && props.session.authMode === 'Subscription' ? currentAccount.value : null,
+  accounts: showAccountSwitch.value ? accountList.value : [],
+  switchable: showAccountSwitch.value,
+  busy: accountBusy.value
+}))
 const currentAccountIdentity = computed(() => [currentAccount.value?.email, currentAccount.value?.organization].filter(Boolean).join(' · '))
 const showAccountSwitch = computed(() => !props.sharedToken && capabilities.value.canManage
   && props.session?.phase === 'Running' && props.session?.authMode === 'Subscription' && accountList.value.length >= 2)
 
 async function loadAccounts() {
-  if (props.sharedToken) return
+  if (props.sharedToken || !capabilities.value.canManage) return
   try { providerAccounts.value = (await api.listProviderAccounts()) || {} } catch { providerAccounts.value = {} }
 }
 
@@ -835,6 +842,7 @@ function interruptWorkspaceAgent() {
           <template #actions>
             <template v-if="controlsAt === 'toolbar'">
               <SessionModelSwitch v-if="showModelSwitch" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+              <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
               <AutoApproveToggle v-if="showAutoApprove" placement="down" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
                 :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
             </template>
@@ -884,6 +892,7 @@ function interruptWorkspaceAgent() {
         <!-- A streaming session has no conversation toolbar; its strip keeps the shell and the controls. -->
         <div v-if="modern && isChat && ((isLive && capabilities.canShell) || showModelSwitch || showAutoApprove)" class="drawer-toolbar">
           <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+          <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
           <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
             :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
           <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
@@ -903,6 +912,7 @@ function interruptWorkspaceAgent() {
           :attach="sharedToken ? undefined : attachWorkspaceFiles">
           <template #controls>
             <SessionModelSwitch v-if="controlsAt === 'composer' && showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+            <SessionAccount v-if="controlsAt === 'composer' && showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
             <AutoApproveToggle v-if="controlsAt === 'composer' && showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
               :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
           </template>

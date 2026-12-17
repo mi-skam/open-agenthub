@@ -268,6 +268,8 @@ export const api = {
   eeListGroups: () => req('GET', '/ee/admin/groups'),
   eeSetGroupRole: (group, role) => req('PUT', `/ee/admin/groups/${encodeURIComponent(group)}/role`, { role }),
   // Effective allowlist for session selectors (empty store expands to all agents server-side).
+  sessionDefaults: () => req('GET', '/session-defaults'),
+  setSessionDefaults: autoApprove => req('PUT', '/session-defaults', { autoApprove }),
   getAllowedAgents: () => req('GET', '/agents/allowed'),
   // Enterprise admin: raw allowlist (empty = unrestricted). 402 without license; 403 if not admin.
   adminGetAllowedAgents: () => req('GET', '/admin/allowed-agents'),
