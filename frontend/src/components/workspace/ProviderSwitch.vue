@@ -1,11 +1,13 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../../api.js'
+import { focusableIn, trapKeydown } from '../../lib/focus-trap.js'
 // trigger: false hides the own button; the session bar's "⋯" menu opens the panel instead (#551).
 // The component stays mounted either way: it is what polls a running replacement's status.
 const props = defineProps({ session: { type: Object, required: true }, client: { type: Object, default: () => api }, trigger: { type: Boolean, default: true } })
 const emit = defineEmits(['updated', 'pending'])
 const reviewElement = ref(null)
+const panelElement = ref(null)
 const open = ref(false), status = ref(null), error = ref(''), busy = ref(false), review = ref(null)
 const accounts = ref({}), catalog = ref(null), auth = ref('Subscription'), credential = ref(''), endpoint = ref(''), model = ref('')
 const instructions = ref(''), task = ref(''), decisions = ref(''), pendingWork = ref(''), references = ref('')
@@ -123,6 +125,9 @@ async function act(action) {
 async function toggle() {
   open.value = !open.value
   if (!open.value) return
+  // Opened from the "⋯" menu, which closes behind it: focus goes into the panel, not to the page.
+  await nextTick()
+  focusableIn(panelElement.value)[0]?.focus()
   await load()
   try { accounts.value = await props.client.listProviderAccounts() } catch { accounts.value = {} }
   await loadCatalog()
@@ -139,7 +144,8 @@ defineExpose({ toggle, active })
 <template>
   <div class="provider-switch" :class="{ bare: !trigger }" data-provider-switch>
     <button v-if="trigger" type="button" class="bar-btn" :aria-expanded="open" @click="toggle">{{ active ? 'Provider replacement' : 'Switch provider' }}</button>
-    <section v-if="open" class="provider-panel" role="dialog" aria-label="Switch provider" data-provider-panel @keydown.esc="open = false">
+    <section v-if="open" ref="panelElement" class="provider-panel" role="dialog" aria-label="Switch provider" data-provider-panel
+      @keydown="trapKeydown($event, panelElement, () => { open = false })">
       <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="active">
         <p role="status">Switching to {{ operation.request.target.agent }}: {{ phaseLabel }}.</p>

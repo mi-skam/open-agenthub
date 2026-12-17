@@ -17,8 +17,10 @@ import { dismissToast, holdToast, releaseToast, toasts } from '../lib/toasts.js'
 
 <style scoped>
 /* Top right, over content rather than controls: since the top bar went (#648) the controls sit in
-   the sidebar and in the session bar at the bottom, and the top edge holds only page content. */
-.toast-host { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+   the sidebar and in the session bar at the bottom, and the top edge holds only page content.
+   Above every pane and popover (the menus are at 60): a toast is the one thing that must not be
+   covered by the Files or Browser pane next to it. */
+.toast-host { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: 16px; z-index: 70; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 14px; border: 1px solid var(--border-2); border-left-width: 3px; border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 13px; line-height: 1.45; box-shadow: 0 8px 24px color-mix(in srgb, var(--bg) 60%, transparent); }
 .toast.is-error { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--panel)); }
 .toast.is-warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }

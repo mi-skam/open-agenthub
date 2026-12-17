@@ -337,3 +337,49 @@ describe('session bar at the bottom (#648) and the terminal without a composer (
     }
   })
 })
+
+describe('one-click panes and popover focus in the bottom bar (#648)', () => {
+  let wrapper
+  beforeEach(() => { vi.clearAllMocks(); mocks.api.listProviderAccounts.mockResolvedValue({}) })
+  afterEach(() => wrapper?.unmount())
+  const mountView = (props = {}) => mount(TerminalView, {
+    props: { session: session(), ...props }, attachTo: document.body,
+    global: { stubs: { TerminalPane: true, ShareSessionDialog: { template: '<div><input data-share-field></div>' }, ContinueLocallyDialog: true, FilesPane: true } }
+  })
+
+  it('toggles Files from the bar for an owner and a viewer alike', async () => {
+    for (const s of [session(), session({ accessRole: 'Viewer' })]) {
+      wrapper = mountView({ session: s })
+      await flushPromises()
+      const files = wrapper.get('[data-session-bar] [data-bar-files]')
+      expect(files.attributes('aria-pressed')).toBe('false')
+      await files.trigger('click')
+      await flushPromises()
+      expect(files.attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find('[data-files-close]').exists()).toBe(true)
+      await files.trigger('click')
+      await flushPromises()
+      expect(files.attributes('aria-pressed')).toBe('false')
+      wrapper.unmount()
+      wrapper = null
+    }
+  })
+
+  it('moves focus into Share, keeps Tab inside and returns it on Escape', async () => {
+    wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get('[data-share-toggle]')
+    await toggle.trigger('click')
+    await flushPromises()
+    const pop = wrapper.get('[data-share-pop]')
+    expect(pop.attributes('role')).toBe('dialog')
+    expect(pop.element.contains(document.activeElement)).toBe(true)
+    const field = wrapper.get('[data-share-field]')
+    field.element.focus()
+    await field.trigger('keydown', { key: 'Tab' })
+    expect(pop.element.contains(document.activeElement)).toBe(true)
+    await field.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.find('[data-share-pop]').exists()).toBe(false)
+  })
+})

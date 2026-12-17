@@ -375,6 +375,8 @@ onBeforeUnmount(() => {
      leave a phone with no way to reach the session list. */
   .shell.side-collapsed .side { display: flex; }
   .side-resize, .side-toggle, .rail { display: none; }
+  /* Touch targets on a phone are 44 px (#654). */
+  .side-account .icon-btn, .side-profile { min-height: 44px; min-width: 44px; }
   .shell.session-open:not(.mobile-navigation-open) .side { display: none; }
   .shell { flex-direction: column; }
   .side { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); max-height: 45%; }

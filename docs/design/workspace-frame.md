@@ -1,0 +1,70 @@
+# Workspace without a header (#648, #649)
+
+The Workspace had two rows of chrome above the conversation: the app's top bar (search,
+Settings, sign-out, avatar; 56 px) and the session header (title, details, view switch, Pause,
+Share, "⋯"; one row since #551). The sidebar already lists the session with its status, so the
+height went to repeating it. In the Terminal view an input line under the CLI ("Message the
+agent…") took another row, although the person types into the CLI itself.
+
+## Decision
+
+- **No top bar on any page.** Search moves to the top of the sidebar, keeping ⌘K / Ctrl+K. The
+  profile (avatar and name, opening Settings › Profile), Settings and Sign out sit at the foot of
+  the sidebar, where account controls are usually looked for. The admin and licence banners stay
+  at the top of the content; they are rare and must be seen.
+- **A collapsed sidebar is a rail, not nothing.** The top bar held the button that brought the
+  sidebar back; without it, a collapsed sidebar would leave no way to Home, search, Settings or
+  the profile. The 48 px rail has exactly those, with the Needs-you count on Home.
+- **The session's controls are one bar at the bottom,** under the composer, where the hands
+  already are. It spans the Files/Browser split, so a phone showing Files still has the view
+  switch and the menu. Popovers from it (⋯, Share, Continue locally, Switch provider) open
+  upwards.
+- **The title is shown in the bar only where no sidebar shows it**: collapsed to the rail, on a
+  phone, behind a share link. The details that stood next to the title (status, mode, converted
+  from, agent and billing, repository, schedule, expiry, shared by and role) are the first block
+  of the "⋯" menu.
+- **Phones get the navigation from the bar** (☰, `aria-controls="app-sidebar"`), replacing the
+  top bar's "Sessions" button. Below a 520 px view Pause, Resume and Share move into "⋯", so an
+  owner's bar is one row at 390 px; anything that still does not fit wraps rather than scrolling
+  the page sideways, and the title, sized from zero, gives way first.
+- **Files and Browser stay one click away** on a wide view: toggles in the bar, pressed while the
+  pane is shown. Below 520 px they join Pause and Share in "⋯"; a phone shows a pane full-screen
+  and switches back with the pane tabs above it.
+- **The bar stays above an on-screen keyboard.** `interactive-widget=resizes-content` makes
+  Chromium resize the page for the keyboard; browsers that overlay it instead (iOS Safari) are
+  covered by `--keyboard-inset`, read from `visualViewport` (`lib/viewport-keyboard.js`), which
+  pads the bottom of the Workspace so the composer and the bar sit on the keyboard and the
+  conversation shrinks. The home-indicator inset is dropped while the keyboard covers it.
+- **Keyboard order follows the screen:** banners, conversation, composer, bar. The popovers that
+  open upwards from the bar (⋯, Share, Continue locally, Switch provider) take focus when they
+  open, keep Tab inside (`lib/focus-trap.js`) and close on Escape, returning focus to the button
+  that opened them. Targets are at least 24 px high with a pointer and 44 px on a phone.
+- **The Terminal view has no input line.** An Attach button in the bar takes a file from disk by
+  the same path as pasting an image into the terminal: uploaded, materialized in the pod, its
+  path pasted into the CLI's input without Enter. Voice input stays a Workspace feature — the
+  Terminal had none before.
+- **Banners keep their place above the view** — decisions (#640), approvals, account notices,
+  messages — and toasts (#614) sit at the top right, 12 px from the edge instead of under the
+  removed bar, above every pane and popover so the Files or Browser pane never covers one.
+
+## Rejected alternatives
+
+- *Hide the header only while a session is open, keep the top bar elsewhere.* Search would then
+  move between two places depending on the page, and a collapsed sidebar on the Home page would
+  still need the bar for its expand button. One place for each control was simpler to learn.
+- *Merge the session controls into the composer's own control row.* That row already holds
+  attach, voice, model, account, auto approve, Stop and Send; adding the view switch, Pause,
+  Share and the menu wrapped it to three lines at 390 px, and a viewer, a stopped session or the
+  Terminal view has no composer at all — the controls would have needed a second home anyway.
+- *Keep the Terminal's input line on phones only.* It was added when xterm.js could not take
+  input on a phone keyboard; the hidden textarea it uses now does, and keeping the line on one
+  width would mean two ways to type that behave differently (the line had no bracketed paste,
+  attachments or queue).
+- *Show the title in the bar always.* With the sidebar open it duplicates the highlighted entry
+  next to it and costs the bar the room it needs at 1024 px with the Files pane open.
+
+## Verification
+
+Vitest pins the positions per role (`session-header.test.js`, `workspace-frame.test.js`). The
+Chromium screenshots against the real backend (1440 and 390 px, light and dark, Workspace and
+Terminal, owner, viewer and share link) are linked from the pull request.

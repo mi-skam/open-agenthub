@@ -1,6 +1,6 @@
 <script setup>
 import SessionIcon from './SessionIcon.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import TerminalPane from './TerminalPane.vue'
 import SessionWorkspace from './SessionWorkspace.vue'
 import WorkspaceStream from './workspace/WorkspaceStream.vue'
@@ -38,6 +38,7 @@ import SessionMenu from './workspace/SessionMenu.vue'
 import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
 import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.js'
 import { busyReason } from '../lib/model-switch.js'
+import { focusableIn, trapKeydown } from '../lib/focus-trap.js'
 
 const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null },
   // No sidebar shows the session's title (collapsed to its rail), so the session bar does.
@@ -656,6 +657,22 @@ function loadAgentCommands() {
 function interruptStalledTurn() {
   try { agentTerminal.value?.interruptQueue() } catch {}
 }
+// The Share and Continue-locally panels open upwards from the bar (#648) as dialogs: focus moves
+// into them, stays there (focus-trap.js), and returns to what opened them when they close — the
+// bar's own button, or the "⋯" menu's where the bar is too narrow to show it.
+const sharePop = ref(null)
+const localPop = ref(null)
+const visible = el => !!el && el.offsetParent !== null
+async function focusInto(pop) { await nextTick(); focusableIn(pop.value)[0]?.focus() }
+watch(shareOpen, open => { if (open) void focusInto(sharePop) })
+watch(localOpen, open => { if (open) void focusInto(localPop) })
+function closePopover(which) {
+  if (which === 'share') shareOpen.value = false
+  else localOpen.value = false
+  const bar = document.querySelector('[data-session-bar]')
+  const own = which === 'share' ? bar?.querySelector('[data-share-toggle]') : null
+  ;(visible(own) ? own : bar?.querySelector('[data-session-menu-toggle]'))?.focus()
+}
 // A file picked here takes the path a pasted image takes (#649): uploaded, materialized in the pod,
 // and its path pasted into the CLI's input without Enter, so the person adds their words to it.
 const attachInput = ref(null)
@@ -900,6 +917,11 @@ function interruptWorkspaceAgent() {
           @click="attachInput?.click()"><span aria-hidden="true">＋</span><span class="btn-text"> Attach</span></button>
       </template>
       <span class="bar-gap"></span>
+      <!-- Files and Browser in one click on a wide view (#648); the menu has them where the bar is narrow. -->
+      <button type="button" class="bar-btn icon-btn wide-only pane-toggle" data-bar-files :aria-pressed="workspace?.filesShown ? 'true' : 'false'"
+        aria-label="Files" title="Files" @click="workspace?.filesShown ? workspace.closeFiles() : workspace?.openFiles()"><span aria-hidden="true">▤</span><span class="btn-text"> Files</span></button>
+      <button v-if="browserRunning" type="button" class="bar-btn icon-btn wide-only pane-toggle" data-bar-browser :aria-pressed="workspace?.browserShown ? 'true' : 'false'"
+        aria-label="Browser" title="Browser" @click="workspace?.browserShown ? workspace.closeBrowser() : workspace?.openBrowser()"><span aria-hidden="true">◫</span><span class="btn-text"> Browser</span></button>
       <template v-if="capabilities.canManage">
         <button v-if="canPause(session)" class="bar-btn icon-btn wide-only" aria-label="Pause" title="Pause" @click="$emit('pause', session.id)"><span aria-hidden="true">❚❚</span><span class="btn-text"> Pause</span></button>
         <button v-if="session.canResume" class="bar-btn icon-btn wide-only" aria-label="Resume" title="Resume" @click="$emit('resume', session.id)"><span aria-hidden="true">▶</span><span class="btn-text"> Resume</span></button>
@@ -941,8 +963,8 @@ function interruptWorkspaceAgent() {
         </div>
         <button v-if="capabilities.canManage && !sharedToken" type="button" class="menu-item" data-menu-closes data-provider-switch-open
           @click="providerSwitch?.toggle()">{{ replacementPending ? 'Provider replacement…' : 'Switch provider…' }}</button>
-        <button type="button" class="menu-item" data-menu-closes data-open-files @click="workspace?.openFiles()">Files</button>
-        <button v-if="browserRunning" type="button" class="menu-item" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
+        <button type="button" class="menu-item narrow-only" data-menu-closes data-open-files @click="workspace?.openFiles()">Files</button>
+        <button v-if="browserRunning" type="button" class="menu-item narrow-only" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
         <template v-if="capabilities.canManage">
           <button v-if="showMessages" type="button" class="menu-item" data-menu-closes data-send-message-toggle :class="{ on: sendOpen }"
             :aria-pressed="sendOpen ? 'true' : 'false'" @click="sendOpen = !sendOpen">✉ Messages<span v-if="visibleMessages.length" class="msg-badge" data-message-badge>{{ visibleMessages.length }}</span></button>
@@ -957,25 +979,27 @@ function interruptWorkspaceAgent() {
       </SessionMenu>
       <ProviderSwitch v-if="capabilities.canManage && !sharedToken" ref="providerSwitch" :trigger="false" :session="session"
         @updated="emit('runtime-updated')" @pending="providerPending = $event" />
-      <div v-if="localOpen" class="share-pop" data-continue-locally-pop>
-        <div class="share-head"><span>Continue locally</span><button class="ghost" @click="localOpen = false">✕</button></div>
-        <ContinueLocallyDialog :session="session" @close="localOpen = false" @changed="$emit('transferred')" />
+      <div v-if="localOpen" ref="localPop" class="share-pop" role="dialog" aria-label="Continue locally" data-continue-locally-pop
+        @keydown="trapKeydown($event, localPop, () => closePopover('local'))">
+        <div class="share-head"><span>Continue locally</span><button class="ghost" aria-label="Close" @click="closePopover('local')">✕</button></div>
+        <ContinueLocallyDialog :session="session" @close="closePopover('local')" @changed="$emit('transferred')" />
       </div>
-      <div v-if="shareOpen" class="share-pop">
-        <div class="share-head"><span>Share session</span><button class="ghost" @click="shareOpen = false">✕</button></div>
-        <ShareSessionDialog embedded :session="session" @close="shareOpen = false" />
+      <div v-if="shareOpen" ref="sharePop" class="share-pop" role="dialog" aria-label="Share session" data-share-pop
+        @keydown="trapKeydown($event, sharePop, () => closePopover('share'))">
+        <div class="share-head"><span>Share session</span><button class="ghost" aria-label="Close" @click="closePopover('share')">✕</button></div>
+        <ShareSessionDialog embedded :session="session" @close="closePopover('share')" />
       </div>
     </div>
   </div>
 </template>
 <style scoped>
-.term-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); container-type: inline-size; container-name: session-view; }
+.term-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-bottom: var(--keyboard-inset, 0px); background: var(--term-bg); container-type: inline-size; container-name: session-view; }
 /* One row at every width (#551): the controls that do not fit go into the "⋯" menu, not onto a
    second line, so the conversation above keeps a fixed bottom edge. The container query (at the
    end of the sheet) sizes the controls by the view's own width, which the sidebar changes
    without the viewport changing. At the bottom since #648; the phone's home indicator gets its
    inset below it. */
-.session-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px calc(5px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; min-width: 0; }
+.session-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px calc(5px + max(0px, env(safe-area-inset-bottom, 0px) - var(--keyboard-inset, 0px))); border-top: 1px solid var(--border); background: var(--bg); position: relative; flex-wrap: nowrap; min-width: 0; }
 .session-bar > * { flex-shrink: 0; }
 .bar-gap { flex: 1 1 0; min-width: 0; }
 .conn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
@@ -992,6 +1016,9 @@ function interruptWorkspaceAgent() {
 .bar-title.shown { display: flex; }
 .title { min-width: 0; font-family: var(--display); font-size: 14px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-input { display: none; }
+.pane-toggle[aria-pressed='true'] { background: var(--border-2); color: var(--strong); }
+/* Pointer targets are at least 24 px high (WCAG 2.2 target size, minimum). */
+.tabs button, .bar-btn { min-height: 26px; }
 .menu-item.narrow-only { display: none; }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
 .menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
@@ -1102,6 +1129,12 @@ function interruptWorkspaceAgent() {
 @media (max-width: 760px) {
   .nav-toggle { display: inline-flex; }
   .bar-title { display: flex; }
+}
+/* Touch targets on a phone are 44 px (#654); the bar is a row of them. */
+@media (max-width: 760px) and (pointer: coarse), (max-width: 520px) {
+  .nav-toggle, .tabs button, .bar-btn, .session-bar :deep(.menu-btn) { min-height: 44px; min-width: 44px; }
+  .menu-item { min-height: 44px; }
+  .tabs { align-items: stretch; }
 }
 /* Last in the sheet: these override the bar rules above at equal specificity. */
 @container session-view (max-width: 860px) {

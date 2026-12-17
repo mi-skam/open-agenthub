@@ -3,6 +3,7 @@
 // itself keeps only what is used all the time. A disclosure (button + panel) rather than an ARIA
 // menu, because the panel holds a <select> and a role="menu" may only contain menu items.
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { trapKeydown } from '../../lib/focus-trap.js'
 
 const props = defineProps({
   // Shown as a dot on the button: something in the menu wants attention (open messages, an
@@ -30,6 +31,8 @@ function close({ refocus = false } = {}) {
 }
 function onKeydown(event) {
   if (event.key === 'Escape') { event.stopPropagation(); close({ refocus: true }); return }
+  // Tab stays in the open panel (#648), as in the bar's other popovers; it closes with Escape.
+  if (event.key === 'Tab' && open.value && panel.value?.contains(event.target)) { trapKeydown(event, panel.value, () => close({ refocus: true })); return }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   // A select keeps its arrow keys: they change its value.
   if (event.target?.tagName === 'SELECT') return
