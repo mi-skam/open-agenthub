@@ -402,13 +402,14 @@ onBeforeUnmount(() => {
 .note { align-self: center; color: var(--muted-3); font-size: 12px; }
 .note.err { align-self: stretch; color: var(--danger); }
 .note.err pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); }
-.composer button:not(.composer-icon) { align-self: center; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.composer button:not(.composer-icon) { align-self: center; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .composer .stop { color: var(--danger); border-color: var(--border-3); }
 .composer .attach:hover { color: var(--accent); }
 .file-input { display: none; }
 .composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 9px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 14px; margin: 8px 0 12px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer:focus-within { border-color: var(--accent); }
-.composer-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+/* The shared gap (#665): a touch control's hit area reaches into half of it on each side. */
+.composer-row { display: flex; align-items: flex-end; gap: var(--composer-gap); flex-wrap: wrap; }
 .composer textarea { min-width: 0; min-height: 72px; max-height: 180px; resize: vertical; font: 14px/1.6 var(--ui); flex: 1 1 100%; order: -1; border: 0; padding: 0; background: transparent; box-shadow: none; }
 .composer .attach { margin-right: auto; }
 .composer-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted-3); font-size: 10px; }
@@ -417,5 +418,5 @@ onBeforeUnmount(() => {
 .empty h2 { color: var(--strong); font-size: 24px; font-weight: 500; }
 .jump-latest { position: absolute; left: 50%; bottom: 240px; transform: translateX(-50%); border-radius: 20px; font-size: 12px; padding: 7px 14px; }
 @media(max-width: 640px) { .chat-inner { padding: 20px 16px; } .composer { width: calc(100% - 20px); } }
-@media (max-width: 640px) { .composer { padding-inline: 10px; } .composer-row { gap: 6px; } }
+@media (max-width: 640px) { .composer { padding-inline: 10px; } }
 </style>

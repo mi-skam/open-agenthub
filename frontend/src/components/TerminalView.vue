@@ -1067,8 +1067,9 @@ function interruptWorkspaceAgent() {
 .term-key { min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 9px; font: 600 13px var(--mono); }
 /* .term-wrap raises these above a child component's own display rule (the icon button's grid). */
 .term-wrap .narrow-only-inline { display: none; }
-/* The composer's icon button, reused for Attach, takes its size from the place it sits in. */
-.session-bar, .term-keys { --composer-target: 30px; }
+/* The composer's icon button, reused for Attach, takes its size from the place it sits in: with a
+   pointer the bar's 26 px, like its other buttons and the composer's controls (#665). */
+.session-bar, .term-keys { --composer-target: 26px; }
 /* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
    session name to its first letter. */
 .bar-title { display: none; align-items: center; gap: 7px; min-width: 48px; flex: 0 100 auto; overflow: hidden; }
