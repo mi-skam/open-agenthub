@@ -106,6 +106,16 @@ the conversation, and with their words the row took a second line.
 - **One row at every width.** The row no longer wraps: the model and account chips truncate and
   name themselves in full in their title. Below a 520 px composer the Auto chip keeps "Auto" next
   to its mark instead of the mark alone.
+- **The session bar and the terminal key row follow the same rule.** They switched to 44 px by
+  width (`max-width: 760px and pointer: coarse`, or any view under 520 px): a tablet at 768 px
+  had 26 px targets, a narrow desktop window 44 px ones, and a phone's bar was drawn 44 px high
+  (61 px with padding). Now `(pointer: coarse)` alone decides; the bar's controls are drawn at
+  32 px with a `::before` reaching 6 px up and down and are at least 44 px wide, because the view
+  switch's buttons sit only 2 px apart. The rows' padding keeps the key row's, the bar's and the
+  composer's reach apart.
+- **The hit area is the drawn square with a pointer, too.** A rounded corner is not hit-tested as
+  part of its element, so a 26 px button with a 9 px radius (and the round Send above all) did not
+  cover a centred 24 px square; the same `::before` fills it.
 - **The text field is one line high while empty** with a pointer (it was two) and grows as you
   type; the placeholder is cut, not wrapped into a scrolled second line. On a touch screen the
   field stays a 44 px target.
@@ -115,6 +125,10 @@ Rejected:
 - *Smaller targets on a phone* (32 px drawn and hit). WCAG 2.5.8 allows 24 px with spacing, but
   a 32 px button next to another in a moving thumb's reach is where mis-taps happen; #654 sets
   44 px for touch, and the reach keeps that without the drawn size.
+- *Measure the hit area from CSS.* `composer-controls.cjs` hit-tests every pixel of the promised
+  square with `elementFromPoint`, which is what a tap does; it caught the clipped reach of the
+  ☰ button (its own `overflow: hidden`) and the rounded corners, both of which read correctly
+  from the computed styles.
 - *Hit areas by padding.* A 44 px button with a 32 px drawn background inside needs an inner
   element or `background-clip` on every control, and the borders, hover and the warning state of
   Auto are drawn on the element itself. The pseudo-element leaves all of them as they were.
