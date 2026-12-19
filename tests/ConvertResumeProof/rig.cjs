@@ -12,7 +12,7 @@ const crypto = require('node:crypto'), { spawn, execFileSync } = require('node:c
 const R = path.resolve(process.env.R || '.');
 const WebSocket = require(R + '/rt/node_modules/ws');
 const HUB = Number(process.env.HUB_PORT || 47690), AGENT = HUB + 1;
-const TOKEN = 'rig-token-669', KEY = 'sk-ant-rig-0000000000000000000000000669';
+const TOKEN = process.env.TOKEN || 'rig-token-669', KEY = 'sk-ant-rig-0000000000000000000000000669';
 const GENERATION = process.env.GENERATION ?? '1';
 const home = R + '/home', work = R + '/work/repo', tmp = R + '/tmp', out = R + '/out';
 // AUTO_WORKDIR=parent starts the autonomous pod one directory above the converted one, as
@@ -121,6 +121,12 @@ hub.listen(HUB, async () => {
   try { say('restored agenthub-conversation.json ' + fs.readFileSync(home + '/.claude/agenthub-conversation.json', 'utf8')); } catch {}
   const inter = start('interactive', { AGENTHUB_MODE: 'interactive', AGENTHUB_UI_MODE: process.env.UI_MODE || 'terminal', AGENTHUB_PROMPT: '',
     AGENTHUB_RESUME: '1', AGENTHUB_STATE_RESTORED: '1', AGENTHUB_REQUIRE_NATIVE_RESUME: GENERATION === '0' ? '0' : '1' });
+  if (process.env.HOLD === '1') {
+    // The browser proof sends the messages from the real Workspace composer instead.
+    say('HOLD agent on ' + AGENT);
+    process.on('SIGTERM', async () => { await stop(inter); process.exit(0); });
+    return;
+  }
   let ws;
   for (let i = 0; i < 100; i++) { try { ws = new WebSocket(`ws://127.0.0.1:${AGENT}/?token=${TOKEN}`, { headers: { 'X-Agent-Token': TOKEN } }); await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); }); break; } catch { ws = null; await sleep(200); } }
   if (!ws) { say('RESULT ' + JSON.stringify({ error: 'agent socket did not open' })); await stop(inter); process.exit(1); }

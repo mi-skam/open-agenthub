@@ -68,6 +68,10 @@ re-upload megabytes every half minute.
   every character outside `[A-Za-z0-9]` with a dash (`docs/session-transfer.md` relies on the same
   rule). The path is known before the file exists — it appears with the first turn — so the driver
   simply checks for it. The chat UI mode (`-p --output-format stream-json`) writes the same file.
+  A resumed conversation is the exception: `--resume <id>` finds the file in whichever project
+  directory holds it and keeps appending there, also when the pod now starts somewhere else. The
+  driver therefore looks for `<id>.jsonl` in every project directory before it names the current
+  one (#669, below).
 - **Codex** picks the thread id itself after starting and writes
   `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<id>.jsonl` with a `session_meta` first
   line. The driver scans for rollouts touched since the agent was launched, reads the id from
@@ -600,6 +604,43 @@ Resume catch-up extracts only the segment after the final boundary: copying the 
 Workspace view into the native transcript would silently undo the context clear. Keeping
 history only in backend memory was rejected because pause/resume and an unopened Workspace
 must retain it too. Discovery also polls while no viewer is attached.
+
+#### A switch waits until the CLI writes the new file (#669)
+
+An autonomous Claude run converted to interactive showed its old turns, **Conversation
+cleared**, and nothing after it; every message sent from the Workspace stayed "sent, waiting for
+the agent to take it" while the agent answered them in its terminal. The converted pod started
+the CLI in another directory than the autonomous run had. `claude --resume <id>` (2.1.319) found
+the conversation under the original directory's slug and appended there; the driver named
+`<slug of the current directory>/<id>.jsonl`, a file nobody ever wrote. The session agent took
+"restored file differs from the found one" for a clear, moved the old turns into the history and
+followed the empty file.
+
+Two changes, each enough on its own for that case (`tests/ConvertResumeProof`):
+
+- The Claude driver looks for `<id>.jsonl` in every project directory before naming the current
+  one, as the CLI does. The same id in two directories is one conversation
+  (`sameTranscriptConversation`), so a session whose saved state already names the unwritten path
+  moves to the real file without a second divider.
+- The session agent adopts a different transcript only once it exists, and keeps following the
+  previous one until then. After `/clear` the old file is complete and the new one appears with
+  the first turn, so the wait changes nothing there; a lookup that names a path no CLI writes can
+  no longer empty the Workspace.
+
+Rejected: comparing the working directories of the two pods and refusing the resume, or
+re-launching in the old directory. The directory is not ours to keep fixed — a session handed
+back from a person's machine (`docs/session-transfer.md`) never had the pod's — and the CLI
+already resumes correctly; only our lookup was wrong. Waiting for growth (switch only once the
+old file stops growing) was rejected too: an idle old file and a new file that exists are both
+normal after `/clear`, and existence is what the CLI itself creates with the first turn.
+
+Claude Code 2.1.319 can also ask, on `--resume` of a session over 70 minutes old and over 100k
+tokens, "This session is … old and … tokens … We recommend resuming from a summary" (a server-side
+flag; it did not appear against the API-key mock, so it is not reproduced here). Its summary choice
+calls the CLI's compaction; `/compact` after a resume, run with the real CLI, stayed in the same
+file, so neither choice is expected to move the transcript. The runtime does not answer the
+dialog: full or summary is a cost decision for the person. Whether the Workspace's CLI-menu notice
+recognises this particular dialog is unverified; the terminal always shows it.
 
 Claude resumes the recorded session ID; Codex resumes the recorded thread ID. OpenCode's
 message plugin records the top-level session and resumes with `--session` after `/new`.
