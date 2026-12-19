@@ -208,7 +208,27 @@ function findTranscript({ env, home, cwd, fs: fileSystem, pid }) {
   if (!sessionId) return null;
   const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
   const file = path.join(home, '.claude', 'projects', slug, sessionId + '.jsonl');
-  return pid || fileSystem.existsSync(file) ? file : null;
+  if (fileSystem.existsSync(file)) return file;
+  return transcriptElsewhere(home, sessionId, fileSystem) || (pid ? file : null);
+}
+
+// `claude --resume <id>` finds the conversation in whichever project directory holds it and keeps
+// appending there, also when the pod now starts in another directory (verified with 2.1.319).
+// Looking only under the current directory's slug, the session agent followed a file that never
+// appeared: an autonomous run converted to interactive showed its old turns, "Conversation
+// cleared" and nothing after it, while the agent answered every message (#669).
+function transcriptElsewhere(home, sessionId, fileSystem) {
+  const projects = path.join(home, '.claude', 'projects');
+  let found = null, newest = -1;
+  try {
+    for (const entry of fileSystem.readdirSync(projects)) {
+      const candidate = path.join(projects, entry, sessionId + '.jsonl');
+      let modified;
+      try { modified = fileSystem.statSync(candidate).mtimeMs; } catch { continue; }
+      if (modified > newest) { found = candidate; newest = modified; }
+    }
+  } catch {}
+  return found;
 }
 
 // The CLI's own words when a plan window is used up, read from the string table of
@@ -284,6 +304,10 @@ module.exports = {
   isResumeCommand,
   isMissingResume,
   findTranscript,
+  // A file name is the session id. The same id in another project directory is the same
+  // conversation, found where the CLI actually writes it; a session the earlier lookup had
+  // pointed at an unwritten path must not get a second "Conversation cleared" for it (#669).
+  sameTranscriptConversation: (previous, next) => path.basename(previous) === path.basename(next),
   prepare,
   // Same shape check the watcher applies before uploading, so a swap never installs a file the
   // watcher would then refuse to back up.
