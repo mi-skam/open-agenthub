@@ -116,6 +116,14 @@ the conversation, and with their words the row took a second line.
 - **The hit area is the drawn square with a pointer, too.** A rounded corner is not hit-tested as
   part of its element, so a 26 px button with a 9 px radius (and the round Send above all) did not
   cover a centred 24 px square; the same `::before` fills it.
+- **The chat-mode composer is the same row** (review of #667). A `uiMode: chat` session's composer
+  (`WorkspaceStream`) had a rectangular "Send", a three-line box and the model, account, Auto and
+  Shell toggle in a row of their own under it. Both composers now use `ComposerSendButton`, Stop
+  is a mark there too, and the session's controls and the Shell toggle move into the composer's
+  row; the row under it remains only where there is no composer (a Viewer, a stopped session).
+- **A key or chip never shrinks under its label.** With `min-width` set, a flex item may shrink
+  below its text, and "Ctrl-C" ran over its border into ↑; the keys and the Shell toggle are
+  `flex: none`. `composer-controls.cjs` flags a control whose drawn text is wider than it.
 - **The text field is one line high while empty** with a pointer (it was two) and grows as you
   type; the placeholder is cut, not wrapped into a scrolled second line. On a touch screen the
   field stays a 44 px target.

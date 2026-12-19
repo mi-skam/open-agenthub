@@ -388,6 +388,7 @@ onBeforeUnmount(() => {
         <VoiceInput v-if="!sharedToken && !pendingTurn && ['hub', 'browser'].includes(dictation)"
           :key="session.id + ':' + dictation" :mode="dictation"
           @busy="dictating = $event" @transcript="appendSpeech" />
+        <slot name="controls" />
         <span class="row-gap"></span>
         <button v-if="busy && canSend" type="button" class="stop" data-chat-stop aria-label="Stop the agent" title="Stop the agent" @click="interrupt">
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" /></svg>
@@ -439,5 +440,5 @@ onBeforeUnmount(() => {
 .empty h2 { color: var(--strong); font-size: 24px; font-weight: 500; }
 .jump-latest { position: absolute; left: 50%; bottom: 240px; transform: translateX(-50%); border-radius: 20px; font-size: 12px; padding: 7px 14px; }
 @media(max-width: 640px) { .chat-inner { padding: 20px 16px; } .composer { width: calc(100% - 20px); } }
-@media (max-width: 640px) { .composer { padding-inline: 10px; } }
+@media (max-width: 640px) { .composer { padding-inline: 10px; } .composer-row :deep(.model-switch .chip .label) { display: none; } }
 </style>

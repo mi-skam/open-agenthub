@@ -390,12 +390,6 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
 .composer-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--composer-gap);
   margin-top: max(4px, calc((var(--composer-hit) - var(--composer-target)) / 2)); color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .controls-gap { flex: 1 1 0; min-width: 0; }
-.composer-controls :deep(.model-switch) { min-width: 0; flex: 0 1 auto; }
-/* Every chip in the row is drawn at the shared height (#665); the read-only ones are spans and get
-   it here, the buttons from the shared rule in style.css. */
-.composer-controls :deep(:is(.model-switch .chip, .auto-approve .badge, [data-session-account])) {
-  min-height: var(--composer-target); box-sizing: border-box; padding-block: 0; }
-.composer-controls :deep(.model-switch .chip) { max-width: 100%; min-width: var(--composer-target); padding-inline: 8px; }
 button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 .stop { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
 .stop:disabled { border-color: transparent; background: none; color: var(--muted-3); }
@@ -421,14 +415,6 @@ button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 @media(max-width: 640px) {
   .workspace-composer { padding-block: 4px 6px; }
   .composer-card { padding: 6px 8px; border-radius: 14px; }
-  /* "Auto" instead of "Auto-approve" on a phone (#648): the full words stay the accessible name
-     and the title; only their width goes. */
-  .composer-controls :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .composer-controls :deep(.auto-approve .badge) { justify-content: center; }
-  .composer-controls :deep(.auto-approve .short) { display: inline; }
-  /* The account is in the ⋯ menu (switch) and its details (billing); here it cost the model chip
-     its name ("CLI defa…", council S5). */
-  .composer-controls :deep([data-session-account]) { display: none; }
 }
 /* With a finger the whole field is a 44 px target, one line high. */
 @media (pointer: coarse) {

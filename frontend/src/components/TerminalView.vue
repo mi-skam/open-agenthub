@@ -441,6 +441,8 @@ const accountNote = ref('')
 // session bar: a flag that lets tools run unattended must stay in sight on every tab.
 const composerShown = computed(() => workspaceOpened.value && !isChat.value && !isStopped.value && capabilities.value.canWrite
   && String(props.session.mode).toLowerCase() === 'interactive')
+// The chat stream shows its composer exactly then (WorkspaceStream's canSend).
+const chatComposer = computed(() => isChat.value && ['Running', 'Pending'].includes(props.session?.phase) && !!capabilities.value.canWrite)
 const controlsAt = computed(() => !modern.value ? 'bar' : isChat.value ? 'drawer' : composerShown.value ? 'composer' : 'toolbar')
 const showModelSwitch = computed(() => !props.sharedToken && !replacementPending.value)
 const canToggleAutoApprove = computed(() => capabilities.value.canManage && !props.sharedToken && isLive.value)
@@ -837,7 +839,19 @@ function interruptWorkspaceAgent() {
             <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" title="Shell" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
           </template>
         </ConversationTimeline>
-        <WorkspaceStream v-if="isChat" v-show="modern" :dictation="modern && !sharedToken ? config.dictationMode : 'off'" :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" @status="statuses.agent = $event" @activity="agentActivity = $event" />
+        <WorkspaceStream v-if="isChat" v-show="modern" :dictation="modern && !sharedToken ? config.dictationMode : 'off'" :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" @status="statuses.agent = $event" @activity="agentActivity = $event">
+          <!-- The session's controls and the Shell drawer's toggle sit in the chat composer's row too
+               (#665), as in the terminal session's composer (#579): a row of their own under it cost
+               a line of conversation. -->
+          <template v-if="chatComposer" #controls>
+            <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+            <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
+            <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+              :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+            <button v-if="isLive && capabilities.canShell" type="button" class="shell-toggle" :aria-expanded="terminalOpened && drawerKind === 'shell'"
+              data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
+          </template>
+        </WorkspaceStream>
         <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
         <CliSignInNotice v-if="modern && !isChat && cliMenu?.kind === 'signin'" :menu="cliMenu" :agent="session.agent" :can-answer="capabilities.canWrite && isLive" :send="sendSignInCode"
           @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
@@ -877,7 +891,7 @@ function interruptWorkspaceAgent() {
           </div>
         </div>
         <!-- A streaming session has no conversation toolbar; its strip keeps the shell and the controls. -->
-        <div v-if="modern && isChat && ((isLive && capabilities.canShell) || showModelSwitch || showAutoApprove)" class="drawer-toolbar">
+        <div v-if="modern && isChat && !chatComposer && ((isLive && capabilities.canShell) || showModelSwitch || showAutoApprove)" class="drawer-toolbar">
           <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
           <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
           <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
@@ -1218,6 +1232,8 @@ function interruptWorkspaceAgent() {
 .drawer-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--bg); }
 .drawer-toolbar button { border: 0; background: transparent; color: var(--muted-2); font-size: 11px; padding: 5px 8px; }
 .drawer-toolbar button[aria-expanded=true] { color: var(--strong); background: var(--panel-2); }
+.shell-toggle { flex: none; padding: 0 8px; color: var(--muted-2); font-size: 11px; white-space: nowrap; }
+.shell-toggle[aria-expanded=true] { color: var(--strong); background: var(--panel-2); }
 @media(max-width: 640px) { .perm-actions { flex-wrap: wrap; } }
 /* The app's sidebar is hidden on a phone (App.vue, same breakpoint), so the bar brings back the
    way to it and says which session this is. */

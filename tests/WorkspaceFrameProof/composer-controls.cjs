@@ -76,8 +76,21 @@ async function measure(page) {
         const r = el.getBoundingClientRect()
         const interactive = el.matches('button, select')
         const hit = interactive ? hitSquare(el) : null
-        // A label wider than its control runs over the border into the next one.
-        const overflows = el.scrollWidth > el.clientWidth + 1
+        // A label wider than its control runs over the border into the next one. Measured from the
+        // laid-out text (scrollWidth also counts the hit area's ::before), and not for a label that
+        // truncates itself with an ellipsis on purpose (the model and account chips).
+        // Text hidden from sight only (clipped to 1 px for screen readers) is not drawn and not counted.
+        const truncates = [el, ...el.querySelectorAll('*')].some(n => getComputedStyle(n).textOverflow === 'ellipsis')
+        const hidden = n => { for (let p = n.parentElement; p && p !== el.parentElement; p = p.parentElement) {
+          const cs = getComputedStyle(p); if (cs.clipPath !== 'none' || cs.clip !== 'auto' || cs.display === 'none') return true } return false }
+        let left = Infinity, right = -Infinity
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+          if (!t.textContent.trim() || hidden(t)) continue
+          const range = document.createRange(); range.selectNodeContents(t)
+          const box = range.getBoundingClientRect(); left = Math.min(left, box.left); right = Math.max(right, box.right)
+        }
+        const overflows = !truncates && right > left && (left < r.left - 1 || right > r.right + 1)
         list.push({ name: name(el), drawn: `${Math.round(r.width)}x${Math.round(r.height)}`, top: Math.round(r.top), ...(overflows ? { overflows: true } : {}),
           hitOk: interactive ? hit.misses === 0 : null, ...(hit && hit.misses ? { hitMisses: hit.misses, stolenBy: hit.stolenBy } : {}) })
       }
@@ -93,7 +106,7 @@ async function measure(page) {
       coarse, min, horizontalScroll: document.documentElement.scrollWidth > window.innerWidth,
       composerHeight: h(composer), cardHeight: h(document.querySelector('.composer-card')),
       textareaHeight: h(document.querySelector('.composer-input textarea, [data-chat-input]')),
-      barHeight: h(bar), keysHeight: h(keys),
+      barHeight: h(bar), keysHeight: h(keys), drawerToolbarHeight: h(document.querySelector('.drawer-toolbar')),
       composerControls: controls(row), barControls: controls(bar), keyControls: keys && visible(keys) ? controls(keys) : null
     }
   })
@@ -151,7 +164,7 @@ async function capture(page, cdp, screen, scheme, who) {
     const all = [...(c?.list || []), ...(r.barControls?.list || []), ...(r.keyControls?.list || [])]
     const failed = all.filter(x => x.hitOk === false)
     const overflowing = all.filter(x => x.overflows).map(x => x.name)
-    console.log(`${r.name} coarse=${r.coarse} hs=${r.horizontalScroll} composer=${r.composerHeight} card=${r.cardHeight} bar=${r.barHeight}` +
+    console.log(`${r.name} coarse=${r.coarse} hs=${r.horizontalScroll} composer=${r.composerHeight} card=${r.cardHeight} bar=${r.barHeight} drawer=${r.drawerToolbarHeight}` +
       (c ? ` rows=${c.rows} controls=${c.list.map(x => x.name.split(' ')[0] + ':' + x.drawn).join(',')}` : '') +
       ` overflow=${overflowing.join(',') || 'none'} hitFail=${failed.map(x => `${x.name}(${x.hitMisses}${x.stolenBy ? ' by ' + x.stolenBy : ''})`).join(',') || 'none'}`)
   }
