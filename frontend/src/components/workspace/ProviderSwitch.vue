@@ -1,9 +1,11 @@
 <script setup>
+import { useProgressWarnings } from '../../lib/progress-warning.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../../api.js'
 import { focusableIn, trapKeydown } from '../../lib/focus-trap.js'
 // trigger: false hides the own button; the session bar's "⋯" menu opens the panel instead (#551).
 // The component stays mounted either way: it is what polls a running replacement's status.
+const progress = useProgressWarnings()
 const props = defineProps({ session: { type: Object, required: true }, client: { type: Object, default: () => api }, trigger: { type: Boolean, default: true } })
 const emit = defineEmits(['updated', 'pending'])
 const reviewElement = ref(null)
@@ -105,6 +107,7 @@ async function preview() {
 }
 async function start() {
   if (!review.value || busy.value) return
+  if (!await progress.confirm(props.session.id, 'Switch provider')) return
   busy.value = true; error.value = ''
   try {
     const value = await props.client.startProviderSwitch(props.session.id, { ...selection(), reviewHash: review.value.reviewHash })
@@ -114,6 +117,7 @@ async function start() {
 }
 async function act(action) {
   if (!operation.value || busy.value) return
+  if (action === 'retryProviderSwitch' && !await progress.confirm(props.session.id, 'Retry')) return
   busy.value = true; error.value = ''
   try {
     status.value = await props.client[action](props.session.id, operation.value.request.requestId)

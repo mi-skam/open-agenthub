@@ -17,3 +17,7 @@ CDP=<endpoint> UI_HOST=<host> SESSION=<id> OUT=<existing-directory> SIDE=before 
 The script measures the conversation, bar and button targets in both themes and widths. The
 second pass also opens the problems with Enter, checks Escape and focus return, then opens and
 cancels the pause confirmation after cycling focus in both directions. Keep captures outside git.
+
+For the final write check, set the same database flag back to false, then run
+`node pause.cjs` with the same CDP, UI_HOST and SESSION. This cancels once, confirms once,
+and expects exactly one successful pause request. It leaves the disposable session paused.

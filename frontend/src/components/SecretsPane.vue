@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 // Settings → Secrets (docs/session-secrets.md): named strings a session receives as environment
 // variables or files in ~/.secrets. Write-only like every credential here: the list shows name,
 // delivery and description, and a stored value is never sent back to fill a field.
@@ -8,6 +9,7 @@ import { DELIVERIES, deliveryLabel, provenanceLabel, secretPlace, secretUsage, s
 import SecretRestartNote from './SecretRestartNote.vue'
 import ProjectSecretsDialog from './ProjectSecretsDialog.vue'
 
+const progress = useProgressWarnings()
 const props = defineProps({
   // A form to open on arrival — name, delivery and purpose an agent asked for; the value is
   // always typed here, never handed in.
@@ -142,6 +144,7 @@ async function refuse(request) {
 // owner confirms — never one the page does on its own.
 async function restartSession() {
   if (!restartArmed.value) { restartArmed.value = true; return }
+  if (!await progress.confirm(granted.value.sessionId, 'Restart')) return
   restartBusy.value = true
   try {
     await api.pauseSession(granted.value.sessionId)
