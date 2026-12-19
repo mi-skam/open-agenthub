@@ -376,3 +376,38 @@ test('provider projections switch source identity without clearing or duplicatin
   assert.equal(fallback.body, files[snapshot]);
   assert.equal(fallback.headers['x-transcript-id'], before.headers['x-transcript-id']);
 });
+
+test('a restored pointer to an unwritten path switches to the same Claude conversation without a clear (#669)', async () => {
+  // Saved by a pod whose lookup named the current directory's slug, while the resumed CLI wrote
+  // its conversation under the directory the autonomous run had started in.
+  const phantom = '/home/agent/.claude/projects/-workspace-repo/33333333-3333-3333-3333-333333333333.jsonl';
+  const real = '/home/agent/.claude/projects/-workspace/33333333-3333-3333-3333-333333333333.jsonl';
+  const files = {
+    '/home/agent/.test-agent/agenthub-conversation.json': JSON.stringify({ file: phantom, cleared: false }),
+    [real]: '{"type":"user","message":{"content":"before"}}\n{"type":"user","message":{"content":"after convert"}}\n'
+  };
+  const driver = require('../../claude/driver');
+  const harness = createHarness({ AGENTHUB_CALLBACK_TOKEN: 'correct-token' },
+    { findTranscript: () => real, sameTranscriptConversation: driver.sameTranscriptConversation }, { files });
+  const page = await requestHttp(harness, 'GET', '/agenthub/transcript?from=0', auth);
+  assert.equal(page.body, files[real]);
+  assert(!page.body.includes('Conversation cleared'));
+});
+
+test('a switch to a transcript nobody writes waits and keeps the growing file (#669)', async () => {
+  const restored = '/home/agent/.claude/projects/-workspace/s.jsonl';
+  const named = '/home/agent/.claude/projects/-workspace-repo/new.jsonl';
+  const files = { [restored]: '{"type":"user","message":{"content":"before"}}\n' };
+  files['/home/agent/.test-agent/agenthub-conversation.json'] = JSON.stringify({ file: restored, cleared: false });
+  const restart = createHarness({ AGENTHUB_CALLBACK_TOKEN: 'correct-token' }, { findTranscript: () => named }, { files });
+  files[restored] += '{"type":"user","message":{"content":"after convert"}}\n';
+  const waiting = await requestHttp(restart, 'GET', '/agenthub/transcript?from=0', auth);
+  assert.equal(waiting.body, files[restored]);
+  assert(!waiting.body.includes('Conversation cleared'));
+
+  // The CLI writes the new file (the first turn after /clear): now it is a new conversation.
+  files[named] = '{"type":"user","message":{"content":"fresh"}}\n';
+  const switched = await requestHttp(restart, 'GET', '/agenthub/transcript?from=0', auth);
+  assert.ok(switched.body.indexOf('after convert') < switched.body.indexOf('Conversation cleared'));
+  assert.ok(switched.body.indexOf('Conversation cleared') < switched.body.indexOf('fresh'));
+});

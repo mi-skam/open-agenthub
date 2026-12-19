@@ -795,6 +795,13 @@ function createCommonServer(options = {}) {
       const sameConversation = previous && typeof driver.sameTranscriptConversation === 'function' &&
         driver.sameTranscriptConversation(previous, found);
       const switched = previous && previous !== found && !sameConversation;
+      // Adopted only once the CLI writes the new file. Until then the file that still grows is
+      // the conversation: a lookup that named a path nobody writes recorded a clear and left the
+      // Workspace on an empty file while the agent answered every message (#669). After /clear
+      // the old file is complete and the new one appears with the first turn, so waiting costs
+      // nothing there.
+      const written = file => { try { fs.statSync(file); return true; } catch { return false; } };
+      if (switched && !written(found) && written(previous)) return transcriptFile || previous;
       if (switched) {
         let history = '';
         try {

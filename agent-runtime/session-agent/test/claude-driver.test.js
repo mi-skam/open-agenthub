@@ -498,3 +498,34 @@ test('Claude sign-in.sh logs in only when nothing is there, then always starts t
   assert.deepEqual(interrupted.calls, ['auth status --json', 'auth login', tui]);
   assert.equal(interrupted.status, 0);
 });
+
+test('Claude follows a resumed conversation in the project directory that holds it (#669)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-claude-elsewhere-'));
+  const id = '33333333-3333-3333-3333-333333333333';
+  const projects = path.join(home, '.claude', 'projects');
+  // The autonomous run started in /workspace; the converted pod starts in /workspace/repo.
+  const original = path.join(projects, '-workspace', id + '.jsonl');
+  fs.mkdirSync(path.dirname(original), { recursive: true });
+  fs.writeFileSync(original, '{}\n');
+  fs.mkdirSync(path.join(projects, '-workspace-repo'), { recursive: true });
+  const env = environment({ HOME: home, AGENTHUB_CLAUDE_SESSION_ID: id });
+  assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs }), original);
+  assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs, pid: 4242 }), original);
+
+  // Once the current directory has the file, that one is the conversation.
+  const local = path.join(projects, '-workspace-repo', id + '.jsonl');
+  fs.writeFileSync(local, '{}\n');
+  assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs }), local);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('Claude still names the current directory for a conversation not written anywhere yet', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-claude-unwritten-'));
+  const id = '44444444-4444-4444-4444-444444444444';
+  const env = environment({ HOME: home, AGENTHUB_CLAUDE_SESSION_ID: id });
+  // After /clear the running CLI names its next id before writing it: followed in its own directory.
+  assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs, pid: 4242 }),
+    path.join(home, '.claude', 'projects', '-workspace-repo', id + '.jsonl'));
+  assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs }), null);
+  fs.rmSync(home, { recursive: true, force: true });
+});
