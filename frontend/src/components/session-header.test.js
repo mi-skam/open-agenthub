@@ -54,6 +54,31 @@ describe('session bar (#551)', () => {
   })
   afterEach(() => wrapper?.unmount())
 
+  it('counts current reports once and clears them on recovery', async () => {
+    wrapper = mountTerminal()
+    const terminal = wrapper.getComponent({ name: 'TerminalPane' })
+    terminal.vm.$emit('persistence', { withheld: true })
+    terminal.vm.$emit('persistence', { withheld: true })
+    terminal.vm.$emit('handover', { failed: true })
+    await flushPromises()
+    expect(wrapper.get('[data-session-problems] button').attributes('aria-label')).toBe('2 session problems')
+    expect(wrapper.get('.terminal-stack').text()).not.toContain('State not saved')
+    terminal.vm.$emit('handover', { failed: false })
+    terminal.vm.$emit('persistence', { withheld: false })
+    await flushPromises()
+    expect(wrapper.find('[data-session-problems]').exists()).toBe(false)
+  })
+
+  it.each(['Viewer', 'Collaborator'])('keeps management warnings and actions from a %s', async accessRole => {
+    wrapper = mountTerminal({ session: session({ accessRole, providerSwitchPending: true }) })
+    wrapper.getComponent({ name: 'TerminalPane' }).vm.$emit('persistence', { withheld: true })
+    await flushPromises()
+    const problems = wrapper.get('[data-session-problems]')
+    expect(problems.text()).toContain('Provider replacement pending')
+    expect(problems.text()).not.toContain('View replacement')
+    expect(problems.find('[data-state-withheld]').exists()).toBe(false)
+  })
+
   it('keeps only the primary controls in the bar for an owner', async () => {
     wrapper = mountTerminal()
     await flushPromises()
@@ -113,20 +138,20 @@ describe('session bar (#551)', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('marks the closed menu while a provider replacement is pending', async () => {
+  it('shows a problem while a provider replacement is pending', async () => {
     mocks.api.providerSwitchStatus.mockResolvedValue({ available: false,
       operation: { request: { target: { agent: 'Codex' } }, progress: { phase: 'requested' } } })
     wrapper = mountTerminal()
     await flushPromises()
-    expect(wrapper.get('[data-session-menu-toggle]').attributes('aria-label')).toBe('Session details and actions — provider replacement running')
+    expect(wrapper.get('[data-session-problems] button').attributes('aria-label')).toBe('1 session problem')
     expect(wrapper.get('[data-provider-switch-open]').text()).toBe('Provider replacement…')
     mocks.api.providerSwitchStatus.mockResolvedValue({ available: false, reason: 'Not now.' })
   })
 
-  it('marks the closed menu when the session record says a replacement is held', async () => {
+  it('shows a problem when the session record says a replacement is held', async () => {
     wrapper = mountTerminal({ session: session({ providerSwitchPending: true }) })
     await flushPromises()
-    expect(wrapper.find('[data-session-menu-attention]').exists()).toBe(true)
+    expect(wrapper.find('[data-session-problems]').exists()).toBe(true)
   })
 
   it('gives a viewer the view switch, the read-only model and Files only', async () => {
@@ -168,7 +193,7 @@ describe('session bar (#551)', () => {
     expect(dot.text()).toBe('')
   })
 
-  it('marks the closed menu when messages are open', async () => {
+  it('shows a problem when messages are open', async () => {
     mocks.api.listSessionMessages.mockResolvedValue([{ id: 'm1', body: 'hi', createdAt: '2026-11-08T10:00:00Z', deliveredAt: null }])
     wrapper = mountTerminal()
     await flushPromises()

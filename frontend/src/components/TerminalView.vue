@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 import SessionIcon from './SessionIcon.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import TerminalPane from './TerminalPane.vue'
@@ -42,6 +43,7 @@ import { AUTO_APPROVE_QUESTION, autoApproveWarning } from '../lib/auto-approve.j
 import { busyReason } from '../lib/model-switch.js'
 import { focusableIn, trapKeydown } from '../lib/focus-trap.js'
 
+const progress = useProgressWarnings()
 const props = defineProps({ session: Object, sharedToken: { type: String, default: null }, initialUi: { type: String, default: null },
   // No sidebar shows the session's title (collapsed to its rail), so the session bar does.
   showTitle: { type: Boolean, default: false },
@@ -53,6 +55,7 @@ const providerPending = ref(false)
 const replacementPending = computed(() => providerPending.value || props.session.providerSwitchPending === true)
 const runtimeUpdateConfirmation = ref(false)
 async function updateRuntime() {
+  if (!await progress.confirm(props.session.id, 'Update')) return
   runtimeUpdating.value = true
   runtimeUpdateError.value = ''
   runtimeUpdateConfirmation.value = false
@@ -64,6 +67,7 @@ async function updateRuntime() {
   finally { runtimeUpdating.value = false }
 }
 async function pauseAndResumeRuntime() {
+  if (!await progress.confirm(props.session.id, 'Restart')) return
   runtimeUpdating.value = true
   runtimeUpdateError.value = ''
   try {
@@ -97,9 +101,16 @@ const terminalOpened = ref(false)
 const drawerKind = ref('agent')
 // Keep menu detection independent of drawer visibility so answering never requires opening it.
 const cliMenu = ref(null)
-const stateWithheld = ref(false)
+const managesSession = computed(() => capabilities.value.canManage && !props.sharedToken)
+const stateWithheld = computed(() => managesSession.value && progress.withheld.has(props.session.id))
+function onPersistence({ withheld }) {
+  if (!managesSession.value) return
+  if (withheld) progress.withheld.add(props.session.id)
+  else progress.withheld.delete(props.session.id)
+}
 const handoverProblem = ref(null)
-watch(() => props.session.id, () => { stateWithheld.value = false; handoverProblem.value = null })
+watch(() => props.session.id, () => { handoverProblem.value = null; providerPending.value = false })
+const problemCount = computed(() => [stateWithheld.value, replacementPending.value, handoverProblem.value].filter(Boolean).length)
 const promptSuggestion = ref('')
 const agentActivity = ref({ state: 'unknown', source: 'hooks' })
 watch(() => agentActivity.value.state, state => { if (state === 'working') promptSuggestion.value = '' })
@@ -230,8 +241,7 @@ const connectionLabel = computed(() => `${activeTab.value === 'shell' && !modern
 // What the closed "⋯" menu must still signal, else open messages or an outdated image go unseen.
 const menuAttention = computed(() => [
   showMessages.value && visibleMessages.value.length ? `${visibleMessages.value.length} open message${visibleMessages.value.length === 1 ? '' : 's'}` : '',
-  props.session?.outdatedImage ? 'outdated image' : '',
-  replacementPending.value ? 'provider replacement running' : ''
+  props.session?.outdatedImage ? 'outdated image' : ''
 ].filter(Boolean).join(', '))
 
 // In-app approval of tool-permission requests (in addition to the messengers).
@@ -462,6 +472,7 @@ function chooseAccount(event) {
 async function confirmAccountSwitch() {
   const target = pendingAccount.value
   if (!target || accountBusy.value) return
+  if (!await progress.confirm(props.session.id, 'Switch account')) return
   accountBusy.value = true
   try {
     await api.switchSessionCredential(props.session.id, target.id)
@@ -809,13 +820,6 @@ function interruptWorkspaceAgent() {
     <DecisionBanner v-if="!sharedToken" :session-id="session.id" />
     <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :can-manage="capabilities.canManage" :shared-token="sharedToken" @updated="emit('runtime-updated')">
       <div class="terminal-stack">
-        <div v-if="replacementPending" class="session-input-state" role="status">Provider replacement pending. Input waits for the reviewed handover to be confirmed.</div>
-        <div v-if="stateWithheld && capabilities.canManage && !sharedToken" role="status" class="session-input-state" data-state-withheld>
-          State not saved: sign-in data is present or its privacy check could not finish. New resume state will be saved when the check passes; restarting now may lose recent progress.
-        </div>
-        <div v-if="handoverProblem" role="alert" class="session-input-state" data-handover-failed>
-          Context handover not delivered: the cleared conversation has not received the agent's handover yet ({{ handoverProblem.reason }}); {{ handoverProblem.next }}. Check the agent terminal.
-        </div>
         <ConversationTimeline v-if="modern && !isChat" :key="session.id" :session-id="session.id" :shared-token="sharedToken" :items="transcriptItems" :loading="transcriptBusy" :starting="conversationStarting"
           :error="transcriptError" :source="conversation?.source" :can-quote="canCompose" :inviting="canTask"
           :start-index="conversation?.source === 'native' ? conversation.offset : 0" :has-earlier="conversation?.offset > 0" @load-earlier="loadEarlier" :pending="pendingItems" @retry="loadTranscript" @quote="composer?.quote($event)" @dismiss-pending="dismissPending" @send-pending="sendPendingNow"
@@ -885,7 +889,7 @@ function interruptWorkspaceAgent() {
           <TerminalPane v-if="!isChat" ref="agentTerminal" v-show="activeTab === 'agent' || (modern && drawerKind === 'agent')"
             :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent"
             :active="activeTab === 'agent' || (modern && terminalOpened && drawerKind === 'agent')" @status="statuses.agent = $event"
-            @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="stateWithheld = $event.withheld" @handover="handoverProblem = $event.failed ? $event : null" />
+            @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="onPersistence" @handover="handoverProblem = $event.failed ? $event : null" />
           <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" ref="shellTerminal" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
             :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
         </div>
@@ -971,6 +975,24 @@ function interruptWorkspaceAgent() {
         <button class="bar-btn primary icon-btn wide-only" aria-label="Share" title="Share" :aria-expanded="shareOpen ? 'true' : 'false'" data-share-toggle
           @click="shareOpen = !shareOpen; localOpen = false"><span aria-hidden="true">↗</span><span class="btn-text"> Share</span></button>
       </template>
+      <SessionMenu v-if="problemCount" class="problems" placement="up" data-session-problems
+        :label="`${problemCount} session problem${problemCount === 1 ? '' : 's'}`">
+        <template #trigger><span class="warning" aria-hidden="true">⚠ {{ problemCount }}</span></template>
+        <div v-if="stateWithheld" class="menu-info" data-state-withheld>
+          <strong>State not saved</strong>
+          The privacy check found sign-in data or could not finish. Wait for the next successful save before restarting.
+        </div>
+        <div v-if="replacementPending" class="menu-info">
+          <strong>Provider replacement pending</strong>
+          Input will resume when the new provider confirms the handover.
+          <button v-if="managesSession" type="button" class="menu-item" data-menu-closes @click="providerSwitch?.toggle()">View replacement</button>
+        </div>
+        <div v-if="handoverProblem" class="menu-info" data-handover-failed>
+          <strong>Context handover delayed</strong>
+          The new conversation has not received the handover<template v-if="handoverProblem.next">, but {{ handoverProblem.next }}</template>.
+          <button v-if="!isChat" type="button" class="menu-item" data-menu-closes @click="selectTab('agent')">Check agent terminal</button>
+        </div>
+      </SessionMenu>
       <SessionMenu ref="sessionMenu" placement="up" :attention="menuAttention">
         <!-- What the old header said about the session next to its title (#648). -->
         <div class="menu-info" data-session-info>
@@ -991,7 +1013,7 @@ function interruptWorkspaceAgent() {
         <!-- Where the bar is too narrow to hold them, the session's own actions are in here rather
              than pushing the bar onto a second line; CSS displays one of each pair. -->
         <template v-if="capabilities.canManage">
-          <button v-if="canPause(session)" type="button" class="menu-item narrow-only" data-menu-closes data-menu-pause @click="$emit('pause', session.id)">❚❚ Pause</button>
+          <button v-if="canPause(session)" type="button" class="menu-item narrow-only" data-menu-closes data-menu-pause @click="sessionMenu.close({ refocus: true }); $emit('pause', session.id)">❚❚ Pause</button>
           <button v-if="session.canResume" type="button" class="menu-item narrow-only" data-menu-closes data-menu-resume @click="$emit('resume', session.id)">▶ Resume</button>
           <!-- In the menu on a phone: as a 44 px icon in the bar it left the session's name "R…"
                (council S1 over S9). -->
@@ -1083,6 +1105,11 @@ function interruptWorkspaceAgent() {
 /* Pointer targets are at least 24 px high (WCAG 2.2 target size, minimum). */
 .tabs button, .bar-btn { min-height: 26px; }
 .menu-item.narrow-only { display: none; }
+.warning { color: var(--warn); font-size: 12px; white-space: nowrap; }
+.problems .menu-info { font-size: 13px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.problems .menu-info:last-child { border-bottom: none; }
+.problems .menu-item { color: var(--accent); padding-inline: 0; }
+.problems :deep(.panel) { max-width: min(320px, calc(100vw - 80px)); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
 .menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
 .menu-meta { overflow-wrap: anywhere; }
@@ -1251,6 +1278,9 @@ function interruptWorkspaceAgent() {
   /* The title keeps a floor of about a fifth of the row (council S1): below it the name read "R…". */
   .bar-title, .nav-toggle { flex: 1 1 0; min-width: 30%; }
   .tabs button { padding-inline: 4px; }
+  /* Leave room for the warning without wrapping the controls onto a second row. */
+  .session-bar:has(.problems) .bar-gap { display: none; }
+  .session-bar:has(.problems) :is(.nav-toggle, .bar-title) { min-width: 44px; }
   .readonly { padding: 3px 7px; }
   /* Auto approve and Attach move from the bar into the terminal's key row, which keeps the bar in
      one row (council S2). */

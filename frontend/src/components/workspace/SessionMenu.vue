@@ -6,6 +6,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { focusableIn, trapKeydown } from '../../lib/focus-trap.js'
 
 const props = defineProps({
+  label: { type: String, default: 'Session details and actions' },
   // Shown as a dot on the button: something in the menu wants attention (open messages, an
   // outdated image) and would otherwise be invisible behind a closed menu.
   attention: { type: String, default: '' },
@@ -61,14 +62,14 @@ defineExpose({ close })
 
 <template>
   <div ref="root" class="session-menu" data-session-menu @keydown="onKeydown" @focusout="onFocusOut">
-    <button ref="button" type="button" class="menu-btn" data-session-menu-toggle :aria-expanded="open ? 'true' : 'false'"
-      :aria-controls="panelId" :aria-label="attention ? `Session details and actions — ${attention}` : 'Session details and actions'"
-      :title="attention || 'More session actions'" @click="toggle">
-      <span aria-hidden="true">⋯</span><span v-if="attention" class="attention" data-session-menu-attention aria-hidden="true"></span>
+    <button ref="button" type="button" class="menu-btn" :data-session-menu-toggle="$slots.trigger ? null : ''" :aria-expanded="open ? 'true' : 'false'"
+      :aria-controls="panelId" :aria-label="attention ? `${label} — ${attention}` : label"
+      :title="attention || label" @click="toggle">
+      <slot name="trigger"><span aria-hidden="true">⋯</span></slot><span v-if="attention" class="attention" data-session-menu-attention aria-hidden="true"></span>
     </button>
     <!-- v-show, not v-if: the items keep their state and the components inside (the account
          picker, the outdated-image action) stay mounted while the menu is closed. -->
-    <div v-show="open" :id="panelId" ref="panel" class="panel" :class="placement" role="group" aria-label="Session details and actions" tabindex="-1" data-session-menu-panel
+    <div v-show="open" :id="panelId" ref="panel" class="panel" :class="placement" role="group" :aria-label="label" tabindex="-1" data-session-menu-panel
       @click="$event.target.closest('[data-menu-closes]') && close()">
       <slot />
     </div>

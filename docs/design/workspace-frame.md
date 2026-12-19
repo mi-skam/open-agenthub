@@ -170,3 +170,21 @@ Chromium:
   (`composer-controls.cjs`, #665).
 
 The numbers are in the pull request.
+
+## Session problems (#666)
+
+A counted disclosure beside ⋯ uses the same keyboard handling and shows only current problems.
+Inline status paragraphs took conversation height even when the person could do nothing about
+them. A toast alone would disappear while the problem persisted. Provider replacement and
+handover status explain waiting input to shared readers, while the save warning and replacement
+controls stay with the people who manage the session.
+
+The last persistence frame is kept per session in the app so a pause from the sidebar or a
+conversion from the list gets the same confirmation as the Workspace. A component-local flag
+would disappear on navigation. Persisting it to browser storage could resurrect a warning for
+a different login or an old run. This remains a client-side precaution, limited to status
+received in this tab. The runtime reports recovery on the same socket.
+
+The native modal starts on Cancel and keeps the rest of the app inert, including when opened
+over a project move dialog. Live model changes keep the current conversation and skip the
+prompt. A restart-mode pick stores a choice for later, so its confirmation says Save anyway.
