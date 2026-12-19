@@ -60,6 +60,18 @@ CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> AXE=…/axe.min.js node m
 CDP=… UI_HOST=… SESSION=<id> OUT=<dir> node terminal-keys.cjs
 ```
 
+`composer-controls.cjs` (#665) signs in as the owner, the Viewer and the share link at 1440×900
+with a mouse and at 768×1024 and 390×844 with touch, light and dark, and captures the Workspace
+(and the owner's Terminal) with a close-up of the composer and the bar. For each control in the
+composer row, the bar and the key row it records the drawn size, whether the row is one line, and
+whether every pixel of the promised hit square — 44 px under `(pointer: coarse)`, 24 px otherwise,
+centred on the control — hit-tests to that control (`elementFromPoint`), which fails a hit area
+that is too small as well as one a neighbour's covers.
+
+```bash
+CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> OUT=<dir> SIDE=before node composer-controls.cjs
+```
+
 ## Pitfalls
 
 - Clear storage from a page of the app's own origin (the script uses `/__identity/keys`): a 404
