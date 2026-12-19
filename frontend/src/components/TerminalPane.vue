@@ -6,17 +6,16 @@ import { FitAddon } from '@xterm/addon-fit'
 import { api, getSharedTranscript, sharedTerminalUrl, shellUrl, terminalUrl } from '../api.js'
 import { limitHandshake } from '../lib/handshake.js'
 import { reconnectDelay, watchResume } from '../lib/reconnect.js'
-import { SUBMIT_ENTER_DELAY_MS, submitToAgent } from '../lib/terminal-input.js'
+import { SUBMIT_ENTER_DELAY_MS } from '../lib/terminal-input.js'
 import { FILE_PASTE_NOTICE, attachTerminalClipboard } from '../lib/terminal-clipboard.js'
 import { terminalAttachmentPaths, terminalSafeFile, uploadAttachmentFiles } from '../lib/attachments.js'
 import { readPromptSuggestion } from '../lib/prompt-suggestion.js'
 import { detectMenu, sameMenu } from '../lib/cli-menu.js'
 import { activeTheme, TERMINAL_MIN_CONTRAST, terminalTheme } from '../lib/theme.js'
 
-const props = defineProps({ session: Object, kind: { type: String, default: 'agent' }, active: { type: Boolean, default: true }, readonly: { type: Boolean, default: false }, sharedToken: { type: String, default: null }, showComposer: { type: Boolean, default: true } })
+const props = defineProps({ session: Object, kind: { type: String, default: 'agent' }, active: { type: Boolean, default: true }, readonly: { type: Boolean, default: false }, sharedToken: { type: String, default: null } })
 const emit = defineEmits(['status', 'menu', 'activity', 'suggestion', 'persistence', 'handover'])
 const host = ref(null)
-const mobileInput = ref('')
 const pasteNotice = ref('')
 let pasteNoticeTimer
 let term, fit, clipboard, ws, ro, reconnectTimer
@@ -127,7 +126,7 @@ function interruptQueue() {
   if (!canSend.value || ws?.readyState !== WebSocket.OPEN) throw new Error('Agent is disconnected')
   ws.send(JSON.stringify({ type: 'interrupt' }))
 }
-defineExpose({ submitMessage, interruptAgent, interruptQueue, sendKeys })
+defineExpose({ submitMessage, interruptAgent, interruptQueue, sendKeys, attachFiles: pasteFilesIntoAgent, canAttachFiles: canPasteFiles })
 
 function showPasteNotice(text) {
   pasteNotice.value = text
@@ -135,9 +134,6 @@ function showPasteNotice(text) {
   pasteNoticeTimer = setTimeout(() => { pasteNotice.value = '' }, 5000)
 }
 
-function sendComposerMessage() {
-  if (submitToAgent(send, mobileInput.value)) mobileInput.value = ''
-}
 
 function resize(force = false) {
   if (!term) return
@@ -429,5 +425,5 @@ onBeforeUnmount(() => {
   fit = undefined
 })
 </script>
-<template><div class="pane"><div ref="host" class="term"></div><div v-if="pasteNotice" class="paste-notice" role="status" data-paste-notice>{{ pasteNotice }}</div><div v-if="showComposer && canSend && kind === 'agent'" class="composer"><input v-model="mobileInput" placeholder="Message the agent…" @keyup.enter="sendComposerMessage" /><button class="primary" @click="sendComposerMessage">Send</button></div></div></template>
-<style scoped>.pane { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); } .term { flex: 1; min-height: 0; padding: 10px 12px; overflow: hidden; } .composer { display: flex; gap: 10px; padding: 12px 16px; background: var(--bg); border-top: 1px solid var(--border); } .composer input { flex: 1; background: var(--hover); border: 1px solid var(--border-2); border-radius: var(--radius); } .composer button { align-self: center; padding: 9px 18px; } .paste-notice { position: absolute; top: 10px; right: 16px; max-width: min(420px, calc(100% - 32px)); padding: 8px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius); font-size: 13px; }</style>
+<template><div class="pane"><div ref="host" class="term"></div><div v-if="pasteNotice" class="paste-notice" role="status" data-paste-notice>{{ pasteNotice }}</div></div></template>
+<style scoped>.pane { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); } .term { flex: 1; min-height: 0; padding: 10px 12px; overflow: hidden; } .paste-notice { position: absolute; top: 10px; right: 16px; max-width: min(420px, calc(100% - 32px)); padding: 8px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius); font-size: 13px; }</style>

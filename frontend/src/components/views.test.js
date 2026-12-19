@@ -180,8 +180,8 @@ describe('TerminalView session identity', () => {
       props: { session: sessions[0] },
       global: { stubs: { TerminalPane: true, ShareSessionDialog: true } }
     })
-    expect(wrapper.find('.meta').text()).toContain('Codex')
-    expect(wrapper.find('.meta').text()).toContain('API key')
+    expect(wrapper.find('[data-session-info]').text()).toContain('Codex')
+    expect(wrapper.find('[data-session-info]').text()).toContain('API key')
   })
 
   it('labels Cursor agent and billing in session detail', () => {
@@ -189,8 +189,8 @@ describe('TerminalView session identity', () => {
       props: { session: sessions[4] },
       global: { stubs: { TerminalPane: true, ShareSessionDialog: true } }
     })
-    expect(wrapper.find('.meta').text()).toContain('Cursor')
-    expect(wrapper.find('.meta').text()).toContain('Subscription')
+    expect(wrapper.find('[data-session-info]').text()).toContain('Cursor')
+    expect(wrapper.find('[data-session-info]').text()).toContain('Subscription')
   })
 
   it('renders streaming sessions only in Workspace and drops legacy tabs', () => {

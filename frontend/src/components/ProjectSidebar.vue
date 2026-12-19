@@ -117,11 +117,25 @@ async function removeProject(project) {
 .chevron { width: 10px; }
 .group-title i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 small { font-family: var(--mono); font-weight: 400; color: var(--faint); }
-.group-controls { display: flex; opacity: 0; transition: opacity .12s; }
-.group-head:hover .group-controls { opacity: .8; }
+.group-head { position: relative; }
+/* Over the end of the header rather than next to it: seven 24 px targets beside the name, even
+   invisible until hover, cut the project's name to its first letters. */
+.group-controls { display: flex; opacity: 0; transition: opacity .12s; position: absolute; top: 50%; right: 4px; transform: translateY(-50%); background: var(--sidebar); border-radius: 8px; pointer-events: none; }
+.group-head:hover .group-controls, .group-controls:focus-within { pointer-events: auto; }
+.group-head:hover .group-controls, .group-controls:focus-within { opacity: .8; }
 .group-controls button { border: 0; background: none; padding: 1px 3px; font-size: 12px; color: var(--muted-3); font-weight: 400; }
 .group-controls button:hover { color: var(--accent); border: 0; background: none; }
 .none { color: var(--muted-3); font-size: 13px; text-align: center; padding: 16px; }
 .new-project { display: block; border: 0; background: none; color: var(--faint); font-size: 12px; font-weight: 600; padding: 6px 8px; }
 .new-project:hover { color: var(--muted); background: none; }
+/* Target sizes (#654): 24 px with a pointer, 44 px on a phone, where this list is the drawer. */
+.group-title, .new-project, .group-controls button { min-height: 24px; min-width: 24px; }
+@media (max-width: 760px) { .group-title, .new-project { min-height: 44px; } }
+/* Without hover the project's controls never appeared on a touch screen. There, and in the phone's
+   drawer, they show as a row of full-size targets under the project's name. */
+@media (hover: none), (max-width: 760px) {
+  .group-head { flex-wrap: wrap; }
+  .group-controls { opacity: .8; flex-wrap: wrap; width: 100%; position: static; transform: none; pointer-events: auto; }
+  .group-controls button { min-width: 44px; min-height: 44px; font-size: 14px; }
+}
 </style>

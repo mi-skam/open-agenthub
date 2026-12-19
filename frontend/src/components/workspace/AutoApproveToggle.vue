@@ -42,10 +42,10 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
   <div v-if="canToggle || on" ref="root" class="auto-approve" :class="{ on }" data-auto-approve-state :data-on="on ? 'true' : 'false'">
     <button v-if="canToggle" type="button" class="badge" data-auto-approve-toggle :aria-pressed="on ? 'true' : 'false'"
       :aria-expanded="on ? undefined : (confirming ? 'true' : 'false')" :disabled="busy" :title="title" @click="click">
-      <span class="mark" aria-hidden="true">{{ on ? '⚠' : '○' }}</span><span class="text">{{ on ? 'Auto-approve on' : 'Auto-approve' }}</span>
+      <span class="mark" aria-hidden="true">{{ on ? '⚠' : '○' }}</span><span class="text">{{ on ? 'Auto-approve on' : 'Auto-approve' }}</span><span class="short" aria-hidden="true">Auto</span>
     </button>
     <span v-else class="badge" :title="title" data-auto-approve-badge>
-      <span class="mark" aria-hidden="true">⚠</span><span class="text">Auto-approve on</span>
+      <span class="mark" aria-hidden="true">⚠</span><span class="text">Auto-approve on</span><span class="short" aria-hidden="true">Auto</span>
     </span>
     <div v-if="confirming" class="confirm" :class="placement" role="dialog" aria-label="Turn on auto approve" data-auto-approve-confirm>
       <strong>{{ AUTO_APPROVE_QUESTION }}</strong>
@@ -63,6 +63,9 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid var(--border-2); border-radius: 8px; background: none; color: var(--muted-3); font-size: 11px; white-space: nowrap; }
 .on .badge { border-color: var(--warn); background: var(--warn-fill); color: var(--warn); font-weight: 700; }
 .mark { font-size: 11px; line-height: 1; }
+/* A narrow parent (the phone composer, the terminal key row) shows "Auto" and keeps the full words
+   as the accessible name; a bare ⚠ said nothing (council S5). */
+.short { display: none; }
 .confirm { position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 0; width: min(340px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--warn); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px var(--shadow-lg); font-size: 12px; color: var(--text); }
 .confirm.down { bottom: auto; top: calc(100% + 6px); left: auto; right: 0; }
 .confirm p { margin: 6px 0 10px; line-height: 1.5; color: var(--muted); }

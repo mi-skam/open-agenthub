@@ -304,7 +304,8 @@ async function openFiles() {
   if (generation !== loadGeneration || !filesOpen.value || selectedId.value) return
   selectedId.value = files.value.find(file => file.id === presentation.value?.fileId)?.id ?? files.value[0]?.id ?? null
 }
-defineExpose({ openFiles, openBrowser })
+// The session bar toggles both panes in one click (#648), so it needs to know which are shown.
+defineExpose({ openFiles, openBrowser, closeFiles, closeBrowser, filesShown: filesVisible, browserShown: browserDocked })
 
 function clamp(value) { return Math.min(75, Math.max(25, value)) }
 function resizeBy(delta) { splitPercent.value = clamp(splitPercent.value + delta) }

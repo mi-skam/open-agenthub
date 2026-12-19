@@ -5,9 +5,3 @@
 // therefore sends the text first and the Enter as its own delayed chunk.
 export const SUBMIT_ENTER_DELAY_MS = 150
 
-export function submitToAgent(send, text, schedule = (fn, ms) => setTimeout(fn, ms)) {
-  if (!text) return false
-  send({ type: 'input', data: text })
-  schedule(() => send({ type: 'input', data: '\r' }), SUBMIT_ENTER_DELAY_MS)
-  return true
-}

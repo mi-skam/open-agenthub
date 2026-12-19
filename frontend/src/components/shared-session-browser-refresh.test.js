@@ -49,7 +49,7 @@ describe('shared browser phase refresh', () => {
       .mockRejectedValueOnce(Object.assign(new Error('share revoked'), { status: 404 }))
     const wrapper = mount(SharedSessionView, {
       props: { token: 'share-token' },
-      global: { stubs: { TerminalView: { template: '<div data-terminal>terminal</div>' } } }
+      global: { stubs: { TerminalView: { props: ['session'], template: '<div data-terminal>{{ session.accessRole }}</div>' } } }
     })
     await flushPromises()
     expect(wrapper.find('[data-terminal]').exists()).toBe(true)
@@ -67,7 +67,7 @@ describe('shared browser phase refresh', () => {
       .mockRejectedValueOnce(Object.assign(new Error('backend unavailable'), { status: 503 }))
     const wrapper = mount(SharedSessionView, {
       props: { token: 'share-token' },
-      global: { stubs: { TerminalView: { template: '<div data-terminal>terminal</div>' } } }
+      global: { stubs: { TerminalView: { props: ['session'], template: '<div data-terminal>{{ session.accessRole }}</div>' } } }
     })
     await flushPromises()
 

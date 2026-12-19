@@ -109,7 +109,7 @@ describe('integrated workspace', () => {
     await wrapper.get('[data-workspace-composer]').trigger('submit')
     await flushPromises()
     expect(mocks.send).toHaveBeenCalledWith('Now improve it', undefined)
-    await wrapper.get('[aria-label="Interrupt agent"]').trigger('click')
+    await wrapper.get('[aria-label="Stop the agent"]').trigger('click')
     expect(mocks.stop).toHaveBeenCalledOnce()
     await wrapper.get('[data-drawer-agent]').trigger('click')
     await wrapper.get('[data-workspace-composer] textarea').setValue('Keep across views')

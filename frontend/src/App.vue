@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { orderedSessions } from './lib/session-order.js'
 import { api, auth, config } from './api.js'
 import ProjectSidebar from './components/ProjectSidebar.vue'
@@ -166,8 +166,16 @@ function restoreLocation() {
   activeId.value = sessionIdFromLocation()
 }
 
+// The search box lives in the sidebar (#648), so reaching it may first have to bring the sidebar
+// back: collapsed on a desktop, or hidden behind an open session on a phone.
+async function openSearch() {
+  if (sidebarCollapsed.value) toggleSidebar()
+  if (activeSession.value && !page.value || window.matchMedia?.('(max-width: 760px)').matches) mobileNavigationOpen.value = true
+  await nextTick()
+  searchBox.value?.focus()
+}
 function onKey(e) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchBox.value?.focus() }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); void openSearch() }
 }
 
 // Landing point of the license-service checkout redirect: activate the license
@@ -193,7 +201,15 @@ async function handleLicenseReturn() {
   return true
 }
 
-watch(activeId, () => { mobileNavigationOpen.value = false })
+watch([activeId, page, settingsTab], () => { mobileNavigationOpen.value = false })
+// The phone's navigation drawer closes on Escape and gives focus back to the button that opened
+// it, as the bar's other popovers do.
+function closeNavigation() {
+  mobileNavigationOpen.value = false
+  void nextTick(() => document.querySelector('[data-navigation-toggle]')?.focus())
+}
+const pageLabel = computed(() => page.value === 'settings' ? 'Settings' : page.value === 'usage' ? 'Usage & cost' : page.value === 'sessions' ? 'Sessions'
+  : page.value === 'new' ? 'New task' : page.value === 'admin' ? 'Admin' : page.value ? 'Open AgentHub' : 'Home')
 
 // The URL follows the state, never the other way round (except in restoreLocation). Only the
 // pathname is compared: a `?git=` or legacy `?session=` query on the same path must not push a
@@ -234,10 +250,11 @@ onBeforeUnmount(() => {
   <div v-else-if="needsLogin" class="login"><div class="login-card"><h1>Open AgentHub</h1><p>Please sign in to manage your agent sessions.</p><button class="primary" @click="auth.login()">Sign in</button></div></div>
   <div v-else class="shell" :class="{ 'session-open': activeSession && !page, 'mobile-navigation-open': mobileNavigationOpen, 'side-collapsed': sidebarCollapsed, 'side-resizing': sidebarResizing }"
     :style="{ '--side-width': `${sidebarWidth}px` }">
-    <aside class="side" id="app-sidebar" data-sidebar>
+    <aside class="side" id="app-sidebar" data-sidebar @keydown.esc="mobileNavigationOpen && closeNavigation()">
       <div class="brand"><span class="brand-home" @click="goHome"><img src="/favicon.svg" alt="" class="logo" /><span>Open AgentHub</span></span>
         <button type="button" class="side-toggle" data-sidebar-collapse aria-controls="app-sidebar" aria-expanded="true" title="Hide sidebar" aria-label="Hide sidebar" @click="toggleSidebar">«</button></div>
       <button class="primary task-btn" @click="openPage('new')">+ Give an agent a task</button>
+      <SessionSearch ref="searchBox" v-model="query" class="side-search" :sessions="sessions" @select="selectSession" />
       <nav class="nav">
         <button class="nav-item" :class="{ on: !page && !activeId }" data-nav-home @click="goHome">◈ Home<span v-if="inboxCount" class="wait-badge nav-badge" data-nav-needs-you :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
         <button class="nav-item" :class="{ on: page === 'usage' }" @click="openPage('usage')">∿ Usage &amp; cost</button>
@@ -247,22 +264,35 @@ onBeforeUnmount(() => {
         <span v-if="waitingCount" class="wait-badge">{{ waitingCount }}</span>
       </div>
       <ProjectSidebar class="side-sessions" :projects="projects" :sessions="sessions" :active="activeId" :query="query" @new="openPage('new')" @select="selectSession" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @share="openShare" @projects-changed="refresh" />
+      <!-- Settings and the profile sit at the foot of the sidebar (#648), where the person looks for
+           their own account; the top bar that held them cost every page a row above the content. -->
+      <div class="side-account" data-side-account>
+        <button type="button" class="side-profile" data-open-profile :class="{ on: page === 'settings' && settingsTab === 'profile' }"
+          :title="`Profile — ${auth.user}`" @click="openSettings('profile')"><span class="avatar" aria-hidden="true">{{ initials(auth.user) }}</span><span class="side-user">{{ auth.user }}</span></button>
+        <button type="button" class="icon-btn" :class="{ on: page === 'settings' && settingsTab !== 'profile' }" title="Settings" aria-label="Settings" @click="openSettings()">⚙</button>
+        <!-- Words, not a lone ⎋ next to ⚙ (council S10): signing out is not something to guess at. -->
+        <button v-if="auth.enabled" type="button" class="side-signout" title="Sign out" data-sign-out @click="auth.logout()">Sign out</button>
+      </div>
       <div class="side-foot" data-app-version>Open AgentHub {{ versionLabel(config.version) }} · <a :href="config.repoUrl || REPO_URL" target="_blank" rel="noopener" data-repo-link>GitHub ↗</a></div>
       <div class="side-resize" role="separator" tabindex="0" data-sidebar-resize aria-label="Sidebar width" aria-orientation="vertical" aria-controls="app-sidebar"
         :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" :aria-valuenow="sidebarWidth" title="Drag to resize · double-click to reset"
         @pointerdown="startSidebarResize" @pointermove="onSidebarResize" @pointerup="stopSidebarResize" @pointercancel="stopSidebarResize"
         @keydown="onSidebarResizeKey" @dblclick="resetSidebarWidth"></div>
     </aside>
+    <!-- A collapsed sidebar leaves a rail rather than nothing (#648): with the top bar gone, the
+         way back to the sidebar, Home, search, Settings and the profile has to stay on screen. -->
+    <nav v-if="sidebarCollapsed" class="rail" aria-label="Navigation" data-sidebar-rail>
+      <button type="button" class="icon-btn" data-sidebar-expand aria-controls="app-sidebar" aria-expanded="false" title="Show sidebar" aria-label="Show sidebar" @click="toggleSidebar">»</button>
+      <button type="button" class="icon-btn" title="Find a session (⌘K)" aria-label="Find a session" data-rail-search @click="openSearch">⌕</button>
+      <button type="button" class="icon-btn rail-home" :class="{ on: !page && !activeId }" title="Home" aria-label="Home" @click="goHome">◈<span v-if="inboxCount" class="wait-badge rail-badge" :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
+      <span class="spacer"></span>
+      <button type="button" class="icon-btn" :class="{ on: page === 'settings' && settingsTab !== 'profile' }" title="Settings" aria-label="Settings" @click="openSettings()">⚙</button>
+      <button type="button" class="avatar" :title="`Profile — ${auth.user}`" aria-label="Profile" @click="openSettings('profile')">{{ initials(auth.user) }}</button>
+    </nav>
+    <!-- On a phone the sidebar is a drawer over the page on every page (council S7); stacked above
+         Home or Settings it left the sessions list about one row high. -->
+    <div v-if="mobileNavigationOpen" class="scrim" aria-hidden="true" data-navigation-scrim @click="mobileNavigationOpen = false"></div>
     <div class="main">
-      <header class="topbar">
-        <button v-if="sidebarCollapsed" type="button" class="icon-btn side-expand" data-sidebar-expand aria-controls="app-sidebar" aria-expanded="false" title="Show sidebar" aria-label="Show sidebar" @click="toggleSidebar">»</button>
-        <button v-if="activeSession && !page" class="mobile-sessions" :aria-expanded="mobileNavigationOpen" @click="mobileNavigationOpen = !mobileNavigationOpen">Sessions</button>
-        <SessionSearch ref="searchBox" v-model="query" :sessions="sessions" @select="selectSession" />
-        <span class="spacer"></span>
-        <button class="icon-btn" :class="{ on: page === 'settings' }" title="Settings" @click="openSettings()">⚙</button>
-        <button v-if="auth.enabled" class="ghost" title="Sign out" @click="auth.logout()">Sign out</button>
-        <span class="avatar" :title="auth.user" @click="openSettings()">{{ initials(auth.user) }}</span>
-      </header>
       <div v-if="auth.insecure" class="banner error" role="alert" data-insecure-dev-banner>
         <span>Insecure development mode: there is no login, and anyone who can reach this instance acts as admin. Configure OIDC or an API key before exposing it.</span>
       </div>
@@ -283,12 +313,20 @@ onBeforeUnmount(() => {
         <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>
-        <TerminalView @runtime-updated="refresh" @transferred="refresh" v-else-if="activeSession" :key="activeSession.id" :session="activeSession" :initial-ui="initialUi" @back="activeId = null" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @converted="converted" />
+        <TerminalView @runtime-updated="refresh" @transferred="refresh" v-else-if="activeSession" :key="activeSession.id" :session="activeSession" :initial-ui="initialUi"
+          :show-title="sidebarCollapsed" :navigation-open="mobileNavigationOpen" @navigation="mobileNavigationOpen = !mobileNavigationOpen" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @converted="converted" />
         <SessionsView v-else-if="page === 'sessions'" :sessions="sessions" :projects="projects" :query="query" @select="selectSession" @new="openPage('new')" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @converted="converted" />
         <UsageView v-else-if="page === 'usage'" />
         <p v-else-if="activeId && sessionsLoaded" role="status" class="page">This session is unavailable or is not shared with this account. Sign in with the invited account or ask the owner for access.</p>
         <HomeView v-else :sessions="sessions" :needs-you="needsYouData" @changed="refresh" @select="selectSession" @sessions="openPage('sessions')" @usage="openPage('usage')" @new="openPage('new')" @resume="resume" />
       </section>
+      <!-- Pages other than a session have no session bar; on a phone this one holds the way to the
+           navigation, in the same place. -->
+      <nav v-if="!(activeSession && !page)" class="phone-bar" aria-label="Navigation" data-phone-bar>
+        <button type="button" class="phone-nav" data-navigation-toggle aria-controls="app-sidebar" :aria-expanded="mobileNavigationOpen ? 'true' : 'false'"
+          :aria-label="`${pageLabel} — sessions and navigation`" @click="mobileNavigationOpen = !mobileNavigationOpen">
+          <span aria-hidden="true">☰</span><span class="phone-page">{{ pageLabel }}</span><span v-if="inboxCount" class="wait-badge" :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
+      </nav>
     </div>
   </div>
 </template>
@@ -323,17 +361,29 @@ onBeforeUnmount(() => {
 .wait-badge { font-family: var(--mono); font-size: 11px; background: var(--badge); color: var(--warn); padding: 1px 7px; border-radius: 9px; }
 .nav-badge { margin-left: 8px; }
 .side-sessions { flex: 1; min-height: 0; overflow-y: auto; }
+.side-search { flex: none; max-width: none; margin: 0 2px 12px; }
+.side-search :deep(.search input) { padding: 6px 0; font-size: 13px; }
+.side-account { display: flex; align-items: center; gap: 4px; padding: 10px 2px 0; margin-top: 6px; border-top: 1px solid var(--border); }
+.side-profile { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 8px 4px 4px; border: none; border-radius: 10px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
+.side-profile:hover, .side-profile.on { background: var(--panel-2); color: var(--text); }
+.side-profile:hover .avatar, .side-profile.on .avatar { border-color: var(--accent); }
+.side-signout { flex: none; padding: 6px 10px; border: none; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.side-signout:hover { background: var(--panel-2); color: var(--text); }
+.scrim, .phone-bar { display: none; }
+.side-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail { width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0 12px; background: var(--sidebar); border-right: 1px solid var(--border); }
+.rail-home { position: relative; }
+.rail-badge { position: absolute; top: -4px; right: -8px; padding: 0 5px; font-size: 10px; }
 .side-foot { padding: 10px 12px 2px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .side-foot a { color: var(--faint); text-decoration: none; }
 .side-foot a:hover { color: var(--text); }
+.side-foot a { display: inline-block; padding-block: 6px; }
 
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.mobile-sessions { display: none; }
-.topbar { position: relative; height: 56px; flex-shrink: 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 24px; }
 .spacer { flex: 1; }
 .icon-btn { width: 34px; height: 34px; border-radius: 10px; border: none; background: none; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; padding: 0; }
 .icon-btn:hover, .icon-btn.on { background: var(--panel-2); color: var(--text); }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--avatar); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--btn-text); cursor: pointer; border: 2px solid var(--border); flex-shrink: 0; }
+.avatar { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--avatar); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: var(--btn-text); cursor: pointer; border: 2px solid var(--border); flex-shrink: 0; }
 .avatar:hover { border-color: var(--accent); }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--border); }
 .banner.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
@@ -343,15 +393,23 @@ onBeforeUnmount(() => {
 .page { display: flex; flex: 1; min-width: 0; }
 
 @media (max-width: 760px) {
-  .mobile-sessions { display: block; }
   /* On a phone the sidebar is the stacked navigation that the Sessions button opens, so the
      desktop width and the collapsed choice do not apply; a collapsed desktop layout must not
      leave a phone with no way to reach the session list. */
   .shell.side-collapsed .side { display: flex; }
-  .side-resize, .side-toggle, .side-expand { display: none; }
-  .shell.session-open:not(.mobile-navigation-open) .side { display: none; }
+  .side-resize, .side-toggle, .rail { display: none; }
+  /* Touch targets on a phone are 44 px (#654). */
+  .side-account .icon-btn, .side-profile, .side-signout, .task-btn, .nav-item, .sessions-head, .phone-nav { min-height: 44px; min-width: 44px; }
+  .side-search :deep(.search) { min-height: 44px; box-sizing: border-box; }
+  .side-search :deep(.search input) { min-height: 44px; padding-block: 0; font-size: 16px; }
   .shell { flex-direction: column; }
-  .side { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); max-height: 45%; }
-  .search { max-width: none; }
+  /* A drawer over the page, opened from the bar's ☰; closed, it takes no room at all. */
+  .shell .side, .shell.side-collapsed .side { display: none; }
+  .shell.mobile-navigation-open .side { display: flex; position: fixed; inset: 0 auto 0 0; z-index: 66; width: min(340px, 88vw); max-height: none;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-right: 1px solid var(--border); box-shadow: 0 16px 48px var(--shadow-lg); }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 65; background: var(--overlay); }
+  .phone-bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 5px 8px calc(5px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg); }
+  .phone-nav { display: inline-flex; align-items: center; gap: 10px; padding: 0 12px; border: none; border-radius: 10px; background: none; color: var(--text); font-size: 16px; }
+  .phone-page { font-family: var(--display); font-size: 14px; font-weight: 700; }
 }
 </style>

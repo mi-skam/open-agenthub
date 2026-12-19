@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { initAuth } from './api.js'
 import { applyTheme, watchSystemTheme } from './lib/theme.js'
+import { watchKeyboardInset } from './lib/viewport-keyboard.js'
 import '@xterm/xterm/css/xterm.css'
 import './fonts.js'
 import './theme.css'
@@ -11,6 +12,7 @@ import './style.css'
 // old cached index.html) still ends up in the chosen theme, only a moment later.
 applyTheme()
 watchSystemTheme()
+watchKeyboardInset()
 
 // Initialize OIDC first (runtime config + possible callback), then mount the app.
 initAuth().then(async () => {
