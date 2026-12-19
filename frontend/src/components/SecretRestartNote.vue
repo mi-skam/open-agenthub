@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 // A running container keeps the environment it started with; files in ~/.secrets follow a change
 // within about a minute, variables do not (#255, docs/session-secrets.md). The hub reports that
 // difference as `secretsPendingRestart`, and this says so where the change was made, with the
@@ -7,6 +8,7 @@ import { ref } from 'vue'
 import { api } from '../api.js'
 import { canApplyNow } from '../lib/resources.js'
 
+const progress = useProgressWarnings()
 const props = defineProps({
   session: { type: Object, required: true },
   // Shown in lists of several sessions (Settings → Secrets) so each note names its session.
@@ -32,6 +34,7 @@ const error = ref('')
 async function restart() {
   // A schedule's template update restarts nothing, so it needs no second click.
   if (!armed.value && !props.session.scheduleSecretsOutdated) { armed.value = true; return }
+  if (!props.session.scheduleSecretsOutdated && !await progress.confirm(props.session.id, 'Restart')) return
   busy.value = true
   error.value = ''
   try {

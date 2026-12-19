@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import {
@@ -18,6 +19,7 @@ import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { canApplyNow, resourceForm, resourcePayload, resourcesChanged } from '../lib/resources.js'
 
+const progress = useProgressWarnings()
 const props = defineProps({ session: Object, projects: Array, embedded: { type: Boolean, default: false } })
 const emit = defineEmits(['close', 'updated'])
 
@@ -191,6 +193,7 @@ async function save() {
     if (f.value.autoUpdateRuntimeImages !== (props.session.autoUpdateRuntimeImages ?? 'default'))
       payload.autoUpdateRuntimeImages = f.value.autoUpdateRuntimeImages === 'default' ? null : f.value.autoUpdateRuntimeImages
     const restart = offerRestart.value && restartNow.value
+    if (restart && !await progress.confirm(props.session.id, 'Restart')) return
     let updated = await api.updateSession(props.session.id, payload)
     if (restart) {
       // Saved first, so a refused restart loses nothing: the values then apply at the next start.

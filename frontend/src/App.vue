@@ -16,6 +16,9 @@ import AdminView from './components/AdminView.vue'
 import SharedSessionView from './components/SharedSessionView.vue'
 import SessionSearch from './components/SessionSearch.vue'
 import ApiKeyLogin from './components/ApiKeyLogin.vue'
+import { sessionCapabilities } from './lib/access.js'
+import ProgressWarning from './components/ProgressWarning.vue'
+import { provideProgressWarnings } from './lib/progress-warning.js'
 import ToastHost from './components/ToastHost.vue'
 import { clearToast, notify } from './lib/toasts.js'
 import { readableError } from './lib/errors.js'
@@ -29,6 +32,7 @@ import { inboxItems } from './lib/needs-you.js'
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, clampSidebarWidth, loadSidebarLayout, saveSidebarLayout } from './lib/sidebar-layout.js'
 
 const sessions = ref([])
+const { dialog: progressDialog, withheld, confirm: confirmProgress } = provideProgressWarnings()
 const projects = ref([])
 const activeId = ref(null)
 const initialUi = ref(null)
@@ -115,6 +119,9 @@ async function refresh() {
     const loadedBefore = sessionsLoaded.value
     const [listed, projectList, order] = await Promise.all([api.listSessions(), api.listProjects(), api.listSessionOrder?.().catch(() => []) || [], refreshNeedsYou()])
     sessions.value = orderedSessions(listed, order)
+    for (const id of withheld) {
+      if (!listed.some(s => s.id === id && sessionCapabilities(s).canManage)) withheld.delete(id)
+    }
     sessionsLoaded.value = true
     projects.value = projectList
     if (loadedBefore) for (const alert of detectAlerts(prevSessions, sessions.value)) showAlert(alert, selectSession)
@@ -143,7 +150,11 @@ async function resume(id) { await api.resumeSession(id); await refresh(); select
 // The card already made the call; the list has to pick up the new mode before the session page
 // renders it, or the key'd TerminalView would keep showing the autonomous header.
 async function converted(id, surface) { await refresh(); selectSession(id); initialUi.value = surface || null }
-async function pause(id) { await api.pauseSession(id); await refresh() }
+async function pause(id) {
+  if (!await confirmProgress(id, 'Pause')) return
+  await api.pauseSession(id)
+  await refresh()
+}
 async function remove(id) { if (!confirm('Really delete this session? (S3 artifacts are kept)')) return; await api.deleteSession(id); if (activeId.value === id) activeId.value = null; await refresh() }
 async function created(session, ui) { closePage(); await refresh(); initialUi.value = ui || null; activeId.value = session.id }
 
@@ -306,6 +317,7 @@ onBeforeUnmount(() => {
           or hand it over to its owner under Admin → Users &amp; seats.</span>
       </div>
       <ToastHost />
+      <ProgressWarning ref="progressDialog" />
       <section class="content">
         <SettingsView v-if="page === 'settings'" :initial-tab="settingsTab" :is-admin="isAdmin" @navigate="settingsTab = $event" @close="closePage" />
         <AdminView v-else-if="page === 'admin'" @close="closePage" />

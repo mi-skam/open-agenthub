@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { conversionErrorText, conversionHint } from '../lib/conversion.js'
@@ -6,6 +7,7 @@ import { preferredUi } from '../lib/ui-preference.js'
 
 // Inline card offering to continue a finished autonomous run interactively. One component for
 // the session page and the sessions list, so the two cannot drift on what they send.
+const progress = useProgressWarnings()
 const props = defineProps({
   session: { type: Object, required: true },
   // In a list row the card is folded out on demand and can be closed again.
@@ -26,6 +28,7 @@ watch(() => props.session?.id, () => { keepAutoApprove.value = false; busy.value
 
 async function convert(surface) {
   if (busy.value) return
+  if (!await progress.confirm(props.session.id, 'Convert')) return
   busy.value = surface
   error.value = ''
   try {

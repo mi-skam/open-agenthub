@@ -1,6 +1,8 @@
 <script setup>
+import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
+const progress = useProgressWarnings()
 const props = defineProps({ session: Object, projects: Array, target: String, sessions: Array })
 const emit = defineEmits(['close', 'changed', 'reorder'])
 const dialog = ref(null)
@@ -24,6 +26,7 @@ const siblings = computed(() => props.sessions.filter(s => (!s.accessRole || s.a
 const index = computed(() => siblings.value.findIndex(s => s.id === props.session.id))
 onMounted(() => dialog.value.showModal())
 async function move() {
+  if (active.value && !scheduled.value && !await progress.confirm(props.session.id, 'Pause and move')) return
   busy.value = true; error.value = ''
   try {
     if (scheduled.value) {
