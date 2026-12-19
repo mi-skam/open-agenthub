@@ -841,7 +841,7 @@ function interruptWorkspaceAgent() {
         <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
         <CliSignInNotice v-if="modern && !isChat && cliMenu?.kind === 'signin'" :menu="cliMenu" :agent="session.agent" :can-answer="capabilities.canWrite && isLive" :send="sendSignInCode"
           @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
-        <CliMenuNotice v-else-if="modern && !isChat && questionMenu" :menu="questionMenu" :can-answer="capabilities.canWrite && isLive"
+        <CliMenuNotice v-else-if="modern && !isChat && questionMenu" :menu="questionMenu" :can-answer="capabilities.canWrite && isLive" :readonly="!capabilities.canWrite"
           @choose="answerCliMenu" @answer="answerCliMenuText" @step="stepCliMenu" @confirm="confirmCliMenu" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
         <!-- Pending approvals sit next to the composer (#579), one compact row each, in the warning
              colour: where the answer is typed, and impossible to miss without a banner over the
@@ -1086,7 +1086,9 @@ function interruptWorkspaceAgent() {
 .bar-status.sep { color: var(--muted-3); font-weight: 400; }
 .share-attrib { color: var(--muted-2); font-size: 12px; white-space: nowrap; }
 .term-keys { display: none; flex: none; align-items: center; gap: 6px; padding: 4px 12px; border-top: 1px solid var(--border); background: var(--bg); overflow-x: auto; }
-.term-key { min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 9px; font: 600 13px var(--mono); white-space: nowrap; }
+/* A key is as wide as its label: with min-width set, a flex item may otherwise shrink under its text
+   and "Ctrl-C" ran over its border into the next key. */
+.term-key { flex: none; min-width: 44px; min-height: 36px; padding: 0 8px; border-radius: 9px; font: 600 13px var(--mono); white-space: nowrap; }
 /* .term-wrap raises these above a child component's own display rule (the icon button's grid). */
 .term-wrap .narrow-only-inline { display: none; }
 /* The composer's icon button, reused for Attach, takes its size from the place it sits in: with a
@@ -1236,7 +1238,7 @@ function interruptWorkspaceAgent() {
 @media (pointer: coarse) {
   .session-bar, .term-keys { --composer-target: 32px; --composer-hit: 44px; }
   .session-bar { padding-top: 7px; }
-  .term-keys { padding-block: 7px; padding-inline: 8px; }
+  .term-keys { padding-block: 7px; padding-inline: 8px; gap: 4px; }
   .nav-toggle, .tabs button, .bar-btn, .term-key, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge), .term-keys :deep(.auto-approve .badge),
   [data-terminal-attach], [data-terminal-attach-narrow] {
     position: relative; height: auto; min-height: var(--composer-target); min-width: var(--composer-hit); box-sizing: border-box; }

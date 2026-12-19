@@ -15,6 +15,9 @@ const path = require('node:path')
 const host = process.env.UI_HOST
 const session = process.env.SESSION
 const share = process.env.SHARE
+// Optional: a chat-mode session (uiMode chat) and its Viewer link; its composer is WorkspaceStream's.
+const chatSession = process.env.CHAT_SESSION
+const chatShare = process.env.CHAT_SHARE
 const side = process.env.SIDE || 'after'
 const origin = `https://${host}:${Number(process.env.PORT || 5173)}`
 const out = process.env.OUT || path.join(process.cwd(), 'out')
@@ -73,21 +76,23 @@ async function measure(page) {
         const r = el.getBoundingClientRect()
         const interactive = el.matches('button, select')
         const hit = interactive ? hitSquare(el) : null
-        list.push({ name: name(el), drawn: `${Math.round(r.width)}x${Math.round(r.height)}`, top: Math.round(r.top),
+        // A label wider than its control runs over the border into the next one.
+        const overflows = el.scrollWidth > el.clientWidth + 1
+        list.push({ name: name(el), drawn: `${Math.round(r.width)}x${Math.round(r.height)}`, top: Math.round(r.top), ...(overflows ? { overflows: true } : {}),
           hitOk: interactive ? hit.misses === 0 : null, ...(hit && hit.misses ? { hitMisses: hit.misses, stolenBy: hit.stolenBy } : {}) })
       }
       const tops = list.map(c => c.top)
       return { rows: new Set(tops.map(t => Math.round(t / 8))).size, spread: tops.length ? Math.max(...tops) - Math.min(...tops) : 0, list }
     }
-    const composer = document.querySelector('.workspace-composer')
-    const row = document.querySelector('.composer-controls')
+    const composer = document.querySelector('.workspace-composer') || document.querySelector('.composer.message-composer')
+    const row = document.querySelector('.composer-controls') || document.querySelector('.message-composer .composer-row')
     const bar = document.querySelector('[data-session-bar]')
     const keys = document.querySelector('[data-terminal-keys]')
     const h = el => el && visible(el) ? Math.round(el.getBoundingClientRect().height) : null
     return {
       coarse, min, horizontalScroll: document.documentElement.scrollWidth > window.innerWidth,
       composerHeight: h(composer), cardHeight: h(document.querySelector('.composer-card')),
-      textareaHeight: h(document.querySelector('.composer-input textarea')),
+      textareaHeight: h(document.querySelector('.composer-input textarea, [data-chat-input]')),
       barHeight: h(bar), keysHeight: h(keys),
       composerControls: controls(row), barControls: controls(bar), keyControls: keys && visible(keys) ? controls(keys) : null
     }
@@ -103,11 +108,13 @@ async function capture(page, cdp, screen, scheme, who) {
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
   if (who !== 'share') await signIn(page, who)
   const url = who === 'share' ? share : `/s/${session}`
-  const views = [['workspace', null]]
-  if (who === 'alice') views.push(['terminal', async () => {
+  const views = [['workspace', url, null]]
+  if (who === 'alice') views.push(['terminal', url, async () => {
     await page.locator('[data-open-terminal]').filter({ visible: true }).first().click({ timeout: 4000 })
   }])
-  for (const [view, prepare] of views) {
+  if (chatSession && who !== 'share') views.push(['chat', `/s/${chatSession}`, null])
+  if (chatShare && who === 'share') views.push(['chat', chatShare, null])
+  for (const [view, url, prepare] of views) {
     await page.goto(origin + url, { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(2500)
     if (prepare) await prepare().catch(e => results.push({ view, error: String(e).slice(0, 200) }))
@@ -116,7 +123,7 @@ async function capture(page, cdp, screen, scheme, who) {
     await page.screenshot({ path: path.join(out, name + '.png') })
     // A close-up of the composer and the bar, where the change is.
     const bottom = await page.evaluate(() => {
-      const el = document.querySelector('.workspace-composer') || document.querySelector('[data-session-bar]')
+      const el = document.querySelector('.workspace-composer, .composer.message-composer') || document.querySelector('[data-session-bar]')
       return el ? Math.max(0, Math.floor(el.getBoundingClientRect().top) - 8) : null
     })
     if (bottom !== null) await page.screenshot({ path: path.join(out, name + '-bottom.png'), clip: { x: 0, y: bottom, width: screen.width, height: screen.height - bottom } })
@@ -141,10 +148,12 @@ async function capture(page, cdp, screen, scheme, who) {
   for (const r of results) {
     if (!r.name) { console.log(JSON.stringify(r)); continue }
     const c = r.composerControls
-    const failed = [...(c?.list || []), ...(r.barControls?.list || []), ...(r.keyControls?.list || [])].filter(x => x.hitOk === false)
+    const all = [...(c?.list || []), ...(r.barControls?.list || []), ...(r.keyControls?.list || [])]
+    const failed = all.filter(x => x.hitOk === false)
+    const overflowing = all.filter(x => x.overflows).map(x => x.name)
     console.log(`${r.name} coarse=${r.coarse} hs=${r.horizontalScroll} composer=${r.composerHeight} card=${r.cardHeight} bar=${r.barHeight}` +
       (c ? ` rows=${c.rows} controls=${c.list.map(x => x.name.split(' ')[0] + ':' + x.drawn).join(',')}` : '') +
-      ` hitFail=${failed.map(x => `${x.name}(${x.hitMisses}${x.stolenBy ? ' by ' + x.stolenBy : ''})`).join(',') || 'none'}`)
+      ` overflow=${overflowing.join(',') || 'none'} hitFail=${failed.map(x => `${x.name}(${x.hitMisses}${x.stolenBy ? ' by ' + x.stolenBy : ''})`).join(',') || 'none'}`)
   }
   process.exit(0)
 })()

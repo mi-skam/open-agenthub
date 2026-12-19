@@ -1,5 +1,6 @@
 <script setup>
 import ComposerIconButton from './ComposerIconButton.vue'
+import ComposerSendButton from './ComposerSendButton.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { workspaceDrafts as drafts, workspaceQueues as queues } from '../../lib/session-drafts.js'
 import { completeCommand, leadingCommand, rankCommands, slashQuery } from '../../lib/slash-commands.js'
@@ -353,13 +354,9 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         </button>
         <!-- One round button for Send and Queue; a queued send carries a small clock, as the queue's
              rows above say "will be sent when the agent is ready". -->
-        <button type="submit" class="primary send" :class="{ queue: !enabled }" :aria-label="sendLabel" :title="sendLabel"
+        <ComposerSendButton type="submit" class="send" :queue="!enabled" :aria-label="sendLabel" :title="sendLabel"
           :aria-busy="pending ? 'true' : undefined" data-composer-send
-          :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3ZM10 13l5-5" /></svg>
-          <span v-if="!enabled" class="queue-mark" aria-hidden="true"></span>
-        </button>
+          :disabled="dictating || !accepting || pending || !hasContent || !attachmentsSettled" />
       </div>
     </div>
     <p v-if="disabledHint" class="composer-hint">{{ disabledHint }}</p>
@@ -402,14 +399,6 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
 button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 .stop { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
 .stop:disabled { border-color: transparent; background: none; color: var(--muted-3); }
-.send { position: relative; display: inline-grid; place-items: center; width: var(--composer-target); height: var(--composer-target); padding: 0; border-radius: 50%; }
-.queue-mark { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid var(--panel); border-radius: 50%; background: var(--warn); }
-/* A circle is as wide as it is high, under the 36 px every other touch control keeps: its hit area
-   reaches 6 px sideways instead of half the gap, and the margin keeps that clear of Stop's. */
-@media (pointer: coarse) {
-  .composer-controls .send { min-width: 0; margin-left: calc((var(--composer-hit) - var(--composer-target) - var(--composer-gap)) / 2); }
-  .message-composer .composer-controls .send::before { inset: calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px); }
-}
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
 .file-input { display: none; }

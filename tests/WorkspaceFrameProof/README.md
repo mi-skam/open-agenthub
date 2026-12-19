@@ -66,10 +66,12 @@ with a mouse and at 768×1024 and 390×844 with touch, light and dark, and captu
 composer row, the bar and the key row it records the drawn size, whether the row is one line, and
 whether every pixel of the promised hit square — 44 px under `(pointer: coarse)`, 24 px otherwise,
 centred on the control — hit-tests to that control (`elementFromPoint`), which fails a hit area
-that is too small as well as one a neighbour's covers.
+that is too small as well as one a neighbour's covers. It also flags a control whose label is wider than the control
+(`scrollWidth > clientWidth`). With `CHAT_SESSION` and `CHAT_SHARE` (a `uiMode: chat` session and its
+Viewer link) it measures the chat-stream composer too.
 
 ```bash
-CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> OUT=<dir> SIDE=before node composer-controls.cjs
+CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> CHAT_SESSION=<chat id> CHAT_SHARE=/shared/<chat token> OUT=<dir> SIDE=before node composer-controls.cjs
 ```
 
 ## Pitfalls
