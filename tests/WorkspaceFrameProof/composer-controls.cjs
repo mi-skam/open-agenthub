@@ -57,7 +57,9 @@ async function measure(page) {
       const r = el.getBoundingClientRect()
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2
       let misses = 0, stolenBy = null
-      for (let dx = -min / 2 + 0.5; dx < min / 2; dx++) for (let dy = -min / 2 + 0.5; dy < min / 2; dy++) {
+      // Sampled at whole pixels 1 px inside the square's edge: a control at a fractional position
+      // otherwise loses a whole column to rounding although its hit area covers the square.
+      for (let dx = -min / 2 + 1; dx <= min / 2 - 1; dx++) for (let dy = -min / 2 + 1; dy <= min / 2 - 1; dy++) {
         const hit = document.elementFromPoint(cx + dx, cy + dy)
         if (!hit || !(hit === el || el.contains(hit))) { misses++; if (hit && !stolenBy && hit.closest('button, select, a, textarea')) stolenBy = name(hit.closest('button, select, a, textarea')) }
       }
@@ -97,7 +99,7 @@ async function capture(page, cdp, screen, scheme, who) {
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() }).catch(() => {})
   await page.context().clearCookies()
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: screen.width, height: screen.height, deviceScaleFactor: 1, mobile: screen.touch })
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: screen.touch, maxTouchPoints: screen.touch ? 5 : 0 })
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: screen.touch, maxTouchPoints: screen.touch ? 5 : 1 })
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
   if (who !== 'share') await signIn(page, who)
   const url = who === 'share' ? share : `/s/${session}`

@@ -407,8 +407,8 @@ button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 /* A circle is as wide as it is high, under the 36 px every other touch control keeps: its hit area
    reaches 6 px sideways instead of half the gap, and the margin keeps that clear of Stop's. */
 @media (pointer: coarse) {
-  .send { min-width: 0; margin-left: calc((var(--composer-hit) - var(--composer-target) - var(--composer-gap)) / 2); }
-  .send::before { inset: calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px); }
+  .composer-controls .send { min-width: 0; margin-left: calc((var(--composer-hit) - var(--composer-target) - var(--composer-gap)) / 2); }
+  .message-composer .composer-controls .send::before { inset: calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px); }
 }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
