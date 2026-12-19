@@ -11,11 +11,11 @@ namespace AgentHub.Api.Chat;
 // Keep the long poll and Socket Mode receiver available while the pod starts. A session
 // always hashes to the same reader so that a second reply cannot overtake the first.
 public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store, ISessionExpiryLock locks,
-    IAgentPodRequests pods, ChatCompletions completions, IConfiguration cfg, ILogger<ChatFollowUps> log)
+    IAgentPodRequests pods, ChatCompletions completions, IConfiguration cfg, ILogger<ChatFollowUps> log, ChatFiles uploads)
     : BackgroundService
 {
     private sealed record Work(SessionInfo Session, string Platform, string Text,
-        Func<CancellationToken, Task<bool>> Allowed, Func<string, CancellationToken, Task> Notice);
+        Func<CancellationToken, Task<bool>> Allowed, Func<string, CancellationToken, Task> Notice, ChatAttachments? Attachments);
 
     private readonly Channel<Work>[] _queues = Enumerable.Range(0, 4)
         .Select(_ => Channel.CreateBounded<Work>(32)).ToArray();
@@ -26,7 +26,7 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
             && session.Phase is "Pending" or "Running";
 
     public async Task EnqueueAsync(SessionInfo session, string platform, string text,
-        Func<CancellationToken, Task<bool>> allowed, Func<string, CancellationToken, Task> notice, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> allowed, Func<string, CancellationToken, Task> notice, CancellationToken ct, ChatAttachments? attachments = null)
     {
         if (text.Length > AgentMessaging.MaxBodyChars)
         {
@@ -34,7 +34,7 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
             return;
         }
         var queue = _queues[(uint)session.Id.GetHashCode(StringComparison.Ordinal) % _queues.Length];
-        if (!queue.Writer.TryWrite(new Work(session, platform, text, allowed, notice)))
+        if (!queue.Writer.TryWrite(new Work(session, platform, text, allowed, notice, attachments)))
             await notice("Too many sessions are starting. Please try again shortly.", ct);
     }
 
@@ -70,7 +70,7 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
 
     private async Task<string?> DeliverAsync(Work work, CancellationToken ct)
     {
-        var (source, platform, text, allowed, notice) = work;
+        var (source, platform, text, allowed, notice, attachments) = work;
         // The expiry sweep must not delete the session between validation and resume.
         // Another replica handling a burst must re-read the mode after the first conversion.
         IAsyncDisposable? lease;
@@ -105,8 +105,13 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
             }
             else id = copy;
         }
-        else if (record.ConvertedFrom != SessionMode.Autonomous || record.Status is not ("Pending" or "Running"))
-            return "The session is no longer available for interactive restart.";
+        else
+        {
+            var runningUpload = attachments is not null && record.Status == "Running";
+            var resuming = record.ConvertedFrom == SessionMode.Autonomous && record.Status is "Pending" or "Running";
+            if (record.Mode != SessionMode.Interactive || !(runningUpload || resuming))
+                return "This session is not running. Check its status in the web app.";
+        }
 
         while (true)
         {
@@ -117,6 +122,23 @@ public sealed class ChatFollowUps(ISessionService sessions, ISessionStore store,
                 await sessions.GetSessionAsync(source.Owner, id, ct) is { Phase: "Running", PodIp: { Length: > 0 } ip })
             {
                 if (!await allowed(ct)) return "Delivery refused. Check your account and write access.";
+                if (attachments is not null)
+                {
+                    try
+                    {
+                        var paths = await uploads.UploadAsync(current, attachments, ct);
+                        text = text.Length == 0 ? paths : $"{paths} {text}";
+                        attachments = null;
+                    }
+                    catch (Files.SessionFileException ex) { return ChatFiles.Refusal(ex.Code); }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    {
+                        // Provider exceptions can contain authenticated URLs.
+                        return ChatFiles.Refusal("download_failed");
+                    }
+                    if (text.Length > AgentMessaging.MaxBodyChars) return "Files uploaded. Please shorten the caption.";
+                    if (!await allowed(ct)) return "Delivery refused. Check your account and write access.";
+                }
                 await completions.BeginAsync(id, source.Owner, platform, ct);
                 using var request = new HttpRequestMessage(HttpMethod.Post,
                     new UriBuilder("http", ip, cfg.GetValue("AgentHub:AgentPort", 7681), "agenthub/messages").Uri);

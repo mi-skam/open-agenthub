@@ -139,14 +139,21 @@ public sealed class SlackSocketModeService : BackgroundService
     {
         if (!root.TryGetProperty("payload", out var payload) ||
             !payload.TryGetProperty("event", out var ev)) return;
-        if (ev.TryGetProperty("type", out var et) && et.GetString() != "message") return;
+        // The channel-wide file_shared notification normally lacks thread_ts.
+        // Its matching file_share message carries both the thread and caption.
+        var shared = ev.TryGetProperty("type", out var et) && et.GetString() == "file_shared";
+        if (!shared && et.ValueKind != JsonValueKind.Undefined && et.GetString() != "message") return;
         // Ignore edits/deletes and anything the bot itself posted (avoid loops).
-        if (ev.TryGetProperty("subtype", out _)) return;
+        if (ev.TryGetProperty("subtype", out var subtype) && subtype.GetString() != "file_share") return;
         if (ev.TryGetProperty("bot_id", out _)) return;
         var textReply = ev.TryGetProperty("text", out var txt) ? txt.GetString() ?? "" : "";
-        if (string.IsNullOrWhiteSpace(textReply)) return;
+        var ids = shared ? new[] { ev.GetProperty("file_id").GetString()! }
+            : ev.TryGetProperty("files", out var items) ? items.EnumerateArray()
+                .Select(item => item.GetProperty("id").GetString()!).ToArray() : [];
+        if (ids.Length == 0 && (string.IsNullOrWhiteSpace(textReply) || subtype.ValueKind != JsonValueKind.Undefined)) return;
         if (!ev.TryGetProperty("thread_ts", out var tts) || tts.GetString() is not { } threadTs)
         {
+            if (ids.Length > 0) return;
             // Outside a session thread only "!new <prompt>" (starts a session and opens
             // its thread right here) and "!repos [query]" are understood.
             if (ChatFormatting.TryParseNewCommand(textReply, out var prompt))
@@ -177,30 +184,38 @@ public sealed class SlackSocketModeService : BackgroundService
 
         // Everything below drives the session or reports on it, so the sender has to be
         // someone who may write to it — before "!status" too, which shows the pending tool.
-        var sender = ev.TryGetProperty("user", out var su) ? su.GetString() : null;
-        if (!await AllowSenderAsync(sender, thread.Owner, thread.SessionId, thread.Channel, threadTs, ct))
-            return;
+        var sender = ev.TryGetProperty(shared ? "user_id" : "user", out var su) ? su.GetString() : null;
+        var writer = await AllowedPrincipalAsync(sender, thread.Owner, thread.SessionId, thread.Channel, threadTs, ct);
+        if (writer is null) return;
 
         // "!status" is answered by the hub itself instead of being typed into the session.
-        if (textReply.Trim().Equals("!status", StringComparison.OrdinalIgnoreCase))
+        if (ids.Length == 0 && textReply.Trim().Equals("!status", StringComparison.OrdinalIgnoreCase))
         {
             if (await CurrentAsync(ct)) await PostStatusAsync(thread, threadTs, info, ct);
             return;
         }
 
-        if (_followUps is not null && ChatFollowUps.Qualifies(info))
+        if (_followUps is not null && (ids.Length > 0 || ChatFollowUps.Qualifies(info)))
         {
-            if (!ev.TryGetProperty("channel", out var origin) || origin.GetString() != thread.Channel) return;
+            if (!ev.TryGetProperty(shared ? "channel_id" : "channel", out var origin) || origin.GetString() != thread.Channel) return;
+            ChatAttachments? attachments = null;
+            if (ids.Length > 0)
+            {
+                attachments = new ChatAttachments(writer,
+                    ids.Select<string, Func<CancellationToken, Task<ChatFile>>>(id => token => _slack.ResolveFileAsync(id, token)).ToArray());
+            }
             await _followUps.EnqueueAsync(info, "slack", textReply,
-                async token => _license.Enabled && (await _senders.CheckAsync(sender, thread.Owner, thread.SessionId, token)).Allowed,
+                async token => _license.Enabled &&
+                    await _senders.CheckAsync(sender, thread.Owner, thread.SessionId, token) is { Allowed: true } check &&
+                    (attachments is null || attachments.Principal == check.Principal),
                 async (message, token) =>
                 {
                     if (sender is not null && await CurrentAsync(token))
                         await _slack.PostEphemeralAsync(thread.Channel, sender, message, threadTs, token);
-                }, ct);
+                }, ct, attachments);
             return;
         }
-        if (info.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
+        if (ids.Length > 0 || info.PodIp is not { Length: > 0 } podIp || info.Phase != "Running")
         {
             if (await CurrentAsync(ct)) await _slack.PostMessageAsync(thread.Channel, ":warning: Session is not running — cannot deliver the reply.", threadTs, ct);
             return;
@@ -382,7 +397,7 @@ public sealed class SlackSocketModeService : BackgroundService
         if (request is null) return;
         var threadTs = container.ValueKind == JsonValueKind.Object && container.TryGetProperty("thread_ts", out var tts)
             ? tts.GetString() : null;
-        if (!await AllowSenderAsync(slackUserId, request.Owner, request.SessionId, channel ?? request.Channel, threadTs, ct))
+        if (await AllowedPrincipalAsync(slackUserId, request.Owner, request.SessionId, channel ?? request.Channel, threadTs, ct) is null)
             return;
 
         var resolved = await _permissions.ResolveAsync(reqId, decision, request.SessionId, ct);
@@ -501,16 +516,16 @@ public sealed class SlackSocketModeService : BackgroundService
 
     // Refusals go to the sender alone and never repeat what they sent: the thread belongs to
     // the owner, and quoting a refused message would publish it a second time.
-    private async Task<bool> AllowSenderAsync(string? slackUser, string owner, string sessionId, string? channel,
+    private async Task<string?> AllowedPrincipalAsync(string? slackUser, string owner, string sessionId, string? channel,
         string? threadTs, CancellationToken ct)
     {
         var decision = await _senders.CheckAsync(slackUser, owner, sessionId, ct);
-        if (decision.Allowed) return true;
+        if (decision.Allowed) return decision.Principal;
         _log.LogInformation("Ignoring Slack input for session {Id} from Slack user {User}: {Verdict}",
             sessionId, slackUser ?? "(none)", decision.Verdict);
         if (decision.Notice is { } notice && channel is not null && slackUser is not null)
             await _slack.PostEphemeralAsync(channel, slackUser, notice, threadTs, ct);
-        return false;
+        return null;
     }
 
     private const string DeletedThreadAnswer = ":wastebasket: This session was deleted. This thread remains as its history.";

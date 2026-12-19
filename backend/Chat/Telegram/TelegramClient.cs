@@ -22,6 +22,26 @@ public sealed class TelegramClient
     public TelegramClient(IHttpClientFactory http, TelegramOptions opts, ILogger<TelegramClient> log)
     { _http = http; _opts = opts; _log = log; }
 
+    public async Task<ChatFile> ResolveFileAsync(TelegramFile file, CancellationToken ct)
+    {
+        using var client = _http.CreateClient(ChatFiles.ClientName);
+        using var response = await client.PostAsJsonAsync(Url("getFile"), new { file_id = file.Id }, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest &&
+            (await response.Content.ReadAsStringAsync(ct)).Contains("too big", StringComparison.OrdinalIgnoreCase))
+            throw new Files.SessionFileException("file_too_large");
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var result = doc.RootElement.GetProperty("result");
+        var path = result.GetProperty("file_path").GetString();
+        if (string.IsNullOrEmpty(path) || path.Split('/').Any(part => part is "" or "." or ".." ||
+            part.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.'))))
+            throw new InvalidDataException();
+        var size = result.TryGetProperty("file_size", out var bytes) ? bytes.GetInt64() : file.Size;
+        var url = $"https://api.telegram.org/file/bot{_opts.BotToken}/{path}";
+        return new ChatFile(file.Name, size ?? throw new InvalidDataException(),
+            token => _http.CreateClient(ChatFiles.ClientName).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token));
+    }
+
     private string Url(string method) => $"https://api.telegram.org/bot{_opts.BotToken}/{method}";
 
     /// <summary>POSTs a Bot API method. Returns (doc, null) when ok=true, (null, description) on an API

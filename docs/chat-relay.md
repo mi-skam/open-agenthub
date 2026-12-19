@@ -179,3 +179,17 @@ automatic approval off and reuse it for three minutes to group quick replies.
 Converting the schedule would remove future runs. The queue is in memory, so a
 backend restart during startup can interrupt delivery. Check the conversation
 before retrying a message whose delivery is uncertain.
+
+## Files in follow-ups (#660)
+
+Queue provider file IDs with the caption. Downloading in the receiver would stall
+polling and socket acknowledgements. Downloading before the sender check would
+also let a reader spend the owner's quota. Use the thread message for a Slack
+file share because the separate file_shared notification has neither the parent
+thread timestamp nor the caption. Consuming both would duplicate the turn.
+
+Reserve against the destination session after conversion, stream through the
+Workspace upload service and ask the runtime to materialize the completed IDs.
+Hard-coded paths would miss object storage and provider-specific paste paths.
+Keep the resulting paths across prompt-readiness retries so a delayed CLI does
+not cause a second upload. No relay spool or archive extraction is needed.
