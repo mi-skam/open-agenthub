@@ -376,3 +376,20 @@ test('provider projections switch source identity without clearing or duplicatin
   assert.equal(fallback.body, files[snapshot]);
   assert.equal(fallback.headers['x-transcript-id'], before.headers['x-transcript-id']);
 });
+
+test('a restored pointer to an unwritten path switches to the same Claude conversation without a clear (#669)', async () => {
+  // Saved by a pod whose lookup named the current directory's slug, while the resumed CLI wrote
+  // its conversation under the directory the autonomous run had started in.
+  const phantom = '/home/agent/.claude/projects/-workspace-repo/33333333-3333-3333-3333-333333333333.jsonl';
+  const real = '/home/agent/.claude/projects/-workspace/33333333-3333-3333-3333-333333333333.jsonl';
+  const files = {
+    '/home/agent/.test-agent/agenthub-conversation.json': JSON.stringify({ file: phantom, cleared: false }),
+    [real]: '{"type":"user","message":{"content":"before"}}\n{"type":"user","message":{"content":"after convert"}}\n'
+  };
+  const driver = require('../../claude/driver');
+  const harness = createHarness({ AGENTHUB_CALLBACK_TOKEN: 'correct-token' },
+    { findTranscript: () => real, sameTranscriptConversation: driver.sameTranscriptConversation }, { files });
+  const page = await requestHttp(harness, 'GET', '/agenthub/transcript?from=0', auth);
+  assert.equal(page.body, files[real]);
+  assert(!page.body.includes('Conversation cleared'));
+});

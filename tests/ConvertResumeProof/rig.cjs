@@ -14,13 +14,16 @@ const WebSocket = require(R + '/rt/node_modules/ws');
 const HUB = Number(process.env.HUB_PORT || 47690), AGENT = HUB + 1;
 const TOKEN = 'rig-token-669', KEY = 'sk-ant-rig-0000000000000000000000000669';
 const GENERATION = process.env.GENERATION ?? '1';
-const home = R + '/home', work = R + '/work', tmp = R + '/tmp', out = R + '/out';
-for (const d of [home, work, tmp, out]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
+const home = R + '/home', work = R + '/work/repo', tmp = R + '/tmp', out = R + '/out';
+// AUTO_WORKDIR=parent starts the autonomous pod one directory above the converted one, as
+// /workspace and /workspace/repo: a session whose two pods were launched in different directories.
+const autoWork = process.env.AUTO_WORKDIR === 'parent' ? path.dirname(work) : work;
+for (const d of [home, R + '/work', work, tmp, out]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = fs.createWriteStream(out + '/rig.log');
 const say = text => { const line = new Date().toISOString().slice(11, 23) + ' ' + text; log.write(line + '\n'); console.log(line); };
 const writeClaudeJson = () => fs.writeFileSync(home + '/.claude.json', JSON.stringify({ hasCompletedOnboarding: true, autoUpdates: false,
-  customApiKeyResponses: { approved: [KEY.slice(-20)], rejected: [] }, projects: { [work]: { hasTrustDialogAccepted: true } } }));
+  customApiKeyResponses: { approved: [KEY.slice(-20)], rejected: [] }, projects: { [work]: { hasTrustDialogAccepted: true }, [path.dirname(work)]: { hasTrustDialogAccepted: true } } }));
 writeClaudeJson();
 // The pod's hooks (entrypoint.sh writes them into settings.json on every start) and the fleet mod.
 function writeSettings() {
@@ -103,7 +106,7 @@ function shown() {
 hub.listen(HUB, async () => {
   say('session ' + SESSION + ' generation ' + GENERATION);
   // Pod 1: the autonomous run.
-  const auto = start('autonomous', { AGENTHUB_MODE: 'autonomous', AGENTHUB_UI_MODE: 'terminal', AGENTHUB_PROMPT: 'MSG-AUTO the task', AGENTHUB_RESUME: '0', ...(process.env.RT_AUTO ? { AGENTHUB_DRIVER: path.resolve(process.env.RT_AUTO) + '/claude/driver.js', CLAUDE_CODE_PLUGIN_DIRS: path.resolve(process.env.RT_AUTO) + '/claude/mods/agenthub-fleet' } : {}) }, process.env.RT_AUTO ? path.resolve(process.env.RT_AUTO) : undefined);
+  const auto = start('autonomous', { AGENTHUB_MODE: 'autonomous', AGENTHUB_UI_MODE: 'terminal', AGENTHUB_PROMPT: 'MSG-AUTO the task', AGENTHUB_RESUME: '0', AGENTHUB_WORKDIR: autoWork, ...(process.env.RT_AUTO ? { AGENTHUB_DRIVER: path.resolve(process.env.RT_AUTO) + '/claude/driver.js', CLAUDE_CODE_PLUGIN_DIRS: path.resolve(process.env.RT_AUTO) + '/claude/mods/agenthub-fleet' } : {}) }, process.env.RT_AUTO ? path.resolve(process.env.RT_AUTO) : undefined);
   for (let i = 0; i < 600 && auto.exitCode === null; i++) await sleep(100);
   if (auto.exitCode === null) { say('autonomous server still running after the run; pausing it'); await stop(auto); }
   say('autonomous exit ' + auto.exitCode + ', archive ' + (state ? state.length + ' bytes' : 'MISSING'));
@@ -132,7 +135,7 @@ hub.listen(HUB, async () => {
   polling = false; await sleep(600);
   const rows = shown();
   const native = fs.readdirSync(path.join(home, '.claude', 'projects')).flatMap(d => fs.readdirSync(path.join(home, '.claude', 'projects', d)).filter(f => f.endsWith('.jsonl')).map(f => {
-    const t = fs.readFileSync(path.join(home, '.claude', 'projects', d, f), 'utf8'); return f + ':' + JSON.stringify(t.match(/MSG-[A-Z]+|ANSWER-\d+-TO-MSG-[A-Z]+/g) || []); }));
+    const t = fs.readFileSync(path.join(home, '.claude', 'projects', d, f), 'utf8'); return d.split('-').slice(-2).join('-') + '/' + f + ':' + JSON.stringify(t.match(/MSG-[A-Z]+|ANSWER-\d+-TO-MSG-[A-Z]+/g) || []); }));
   const result = {
     session: SESSION,
     modelTurns,
