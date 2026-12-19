@@ -1,4 +1,5 @@
 <script setup>
+import { useProgressWarnings } from '../../lib/progress-warning.js'
 // The model of a running session, next to the composer (#579; in the session bar before that, #478,
 // docs/design/live-model-switch.md). Owners and
 // collaborators pick from the account's list (#461) or type an id; the hub switches the running
@@ -9,6 +10,7 @@ import { api } from '../../api.js'
 import { capabilityText, modelOptions } from '../../lib/model-catalog.js'
 import { currentModel, switchErrorText, switchModeNote, validModelId } from '../../lib/model-switch.js'
 
+const progress = useProgressWarnings()
 const props = defineProps({
   session: { type: Object, required: true },
   // Why a switch would be refused now (lib/model-switch.js busyReason), '' when it would not.
@@ -64,6 +66,7 @@ function toggle() {
 }
 async function apply() {
   if (!ready.value) return
+  if (mode.value === 'restart' && !await progress.confirm(props.session.id, 'Save')) return
   applying.value = true
   result.value = null
   const model = choice.value
