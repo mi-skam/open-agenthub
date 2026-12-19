@@ -1064,7 +1064,7 @@ function interruptWorkspaceAgent() {
 .bar-status.sep { color: var(--muted-3); font-weight: 400; }
 .share-attrib { color: var(--muted-2); font-size: 12px; white-space: nowrap; }
 .term-keys { display: none; flex: none; align-items: center; gap: 6px; padding: 4px 12px; border-top: 1px solid var(--border); background: var(--bg); overflow-x: auto; }
-.term-key { min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 9px; font: 600 13px var(--mono); }
+.term-key { min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 9px; font: 600 13px var(--mono); white-space: nowrap; }
 /* .term-wrap raises these above a child component's own display rule (the icon button's grid). */
 .term-wrap .narrow-only-inline { display: none; }
 /* The composer's icon button, reused for Attach, takes its size from the place it sits in: with a
