@@ -196,3 +196,21 @@ received in this tab. The runtime reports recovery on the same socket.
 The native modal starts on Cancel and keeps the rest of the app inert, including when opened
 over a project move dialog. Live model changes keep the current conversation and skip the
 prompt. A restart-mode pick stores a choice for later, so its confirmation says Save anyway.
+
+## Touch actions and conversation overlays (#670, #671)
+
+- A popover can scroll and its rows sit close together. Reserve the full shared hit height
+  inside each menu row on a coarse pointer. Extending a smaller row into its neighbours could
+  send a tap to another action. A viewport cutoff missed touch tablets. The text and the
+  closed bar keep their sizes.
+- Both conversation views float Jump to latest over arbitrary content. Use the opaque panel
+  colour at rest and the existing hover colour. A shadow alone leaves table rules and letters
+  visible through the button.
+- At 768 px the default sidebar leaves exactly 520 px. In a 480–520 px session with the
+  sidebar visible, keep the existing action icons beside the tabs and leave terminal tools
+  in their separate row. Moving everything back at once would crowd the terminal. The phone
+  still needs that space for navigation and the title. Reusing the icons gives direct access
+  without adding a label or another row.
+
+The problems.cjs check in tests/WorkspaceFrameProof measures both the ordinary bar and the
+bar with warnings, then checks the open popover separately so it cannot hide a missed tap.
