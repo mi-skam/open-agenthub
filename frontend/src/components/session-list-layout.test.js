@@ -68,4 +68,15 @@ describe('session list row layout', () => {
     expect(getComputedStyle(selected.get('.act').element).width).toBe('44px')
     wrapper.unmount(); extra.remove()
   })
+
+  it('gives every row a keyboard stop and every action a spoken name', () => {
+    const wrapper = render()
+    const picks = wrapper.findAll('[data-session-pick]')
+    expect(picks.map(p => p.element.tagName)).toEqual(['BUTTON', 'BUTTON'])
+    expect(picks.map(p => p.attributes('aria-current') ?? null)).toEqual(['true', null])
+    for (const button of wrapper.findAll('.acts button')) expect(button.attributes('aria-label')).toBeTruthy()
+    // Delete is a bin, not a ✕ that reads as "close".
+    expect(wrapper.find('[aria-label="Delete session"] [data-session-icon="delete"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })

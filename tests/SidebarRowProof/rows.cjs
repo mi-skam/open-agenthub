@@ -32,7 +32,7 @@ function measure() {
     const text = range.getBoundingClientRect()
     const textBox = { left: t.left, right: Math.min(t.right, text.right), top: t.top, bottom: t.bottom, width: Math.min(t.right, text.right) - t.left, height: t.height }
     const a = shown ? acts.getBoundingClientRect() : null
-    const hits = [textBox.left + 2, textBox.right - 2].map(x => { const el = document.elementFromPoint(x, t.top + t.height / 2); return !!el && !el.closest('button') && li.contains(el) })
+    const hits = [textBox.left + 2, textBox.right - 2].map(x => { const el = document.elementFromPoint(x, t.top + t.height / 2); return !!el && !el.closest('.acts') && li.contains(el) })
     const buttons = shown ? [...acts.querySelectorAll('button')].map(b => {
       const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2
       let ok = true

@@ -11,7 +11,7 @@ For every sidebar row it records:
 - `titleCovered`, `statusCovered`: the share of the title's rendered text and of the status line
   that a visible action strip covers.
 - `titleTappable`: whether a tap on the title's first and last characters reaches the row rather
-  than a button.
+  than one of its actions.
 - `buttons`: each action's size, and whether every sampled pixel of the promised square (44 px
   with a coarse pointer, 24 px with a fine one, 1 px inset) hits that button. Rounded corners are
   not hit-tested, so a plain `border-radius` fails this check.
@@ -37,4 +37,21 @@ in the tab.
 
 ```bash
 CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 SELECT=<long-titled session id> OUT=<dir> SIDE=after node rows.cjs
+```
+
+## Keyboard (`keyboard.cjs`)
+
+This script starts without a selection, at 1440 with a mouse, at 768 with touch and at 390 with
+the drawer open. It tabs from the session search through the sidebar and checks:
+
+- Every row is exactly one Tab stop, and the stop shows a focus ring.
+- With touch, no unselected row's actions are in the tab order.
+- Shift+Tab goes back to the previous row.
+- Enter selects the bottom row and Space switches to the one above.
+- After each selection, Tab reaches the selected row's actions.
+- The selected row and its actions are fully inside the scrolled sidebar. On the phone this is
+  checked after closing the drawer with Escape and opening it again.
+
+```bash
+CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 OUT=<dir> SIDE=after node keyboard.cjs
 ```
