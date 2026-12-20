@@ -1108,7 +1108,7 @@ function interruptWorkspaceAgent() {
 /* The composer's icon button, reused for Attach, takes its size from the place it sits in: with a
    pointer the bar's 26 px, like its other buttons and the composer's controls (#665). Its hit
    area is the drawn square: the rounded corners are not hit-tested as part of the button. */
-.session-bar, .term-keys { --composer-target: 26px; --composer-hit: 24px; }
+.session-bar, .term-keys { --composer-target: 26px; }
 :is([data-terminal-attach], [data-terminal-attach-narrow]) { position: relative; }
 :is([data-terminal-attach], [data-terminal-attach-narrow])::before { content: ''; position: absolute; inset: min(-1px, calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px)) -1px; }
 /* The title gives way first, down to a floor: a zero min-width let the flex row squeeze the
@@ -1252,7 +1252,9 @@ function interruptWorkspaceAgent() {
    control is 44 px wide instead. The rows' padding keeps the reach of the key row, the bar and the
    composer above apart. */
 @media (pointer: coarse) {
-  .session-bar, .term-keys { --composer-target: 32px; --composer-hit: 44px; }
+  .session-bar, .term-keys { --composer-target: 32px; }
+  /* The popover scrolls, so reserve the full hit area inside each row. */
+  .menu-item { min-height: var(--composer-hit); }
   .session-bar { padding-top: 7px; }
   .term-keys { padding-block: 7px; padding-inline: 8px; gap: 4px; }
   .nav-toggle, .tabs button, .bar-btn, .term-key, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge), .term-keys :deep(.auto-approve .badge),
@@ -1267,7 +1269,6 @@ function interruptWorkspaceAgent() {
 }
 @media (max-width: 760px) and (pointer: coarse), (max-width: 520px) {
   .share-pop :deep(:is(button, input, select)), .share-head .ghost { min-height: 44px; min-width: 44px; }
-  .menu-item { min-height: 44px; }
   .tabs { align-items: stretch; }
 }
 /* Last in the sheet: these override the bar rules above at equal specificity. */
@@ -1307,6 +1308,15 @@ function interruptWorkspaceAgent() {
   .term-wrap .wide-only { display: none; }
   .term-keys :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .term-keys :deep(.auto-approve .short) { display: inline; }
+}
+/* With the sidebar visible the title costs no space. Keep the action icons in the
+   bar even when the terminal tools already need their own row. */
+@media (width > 760px) {
+  @container session-view (480px <= width <= 520px) {
+    .session-bar .bar-btn.wide-only { display: inline-flex; align-items: center; justify-content: center; }
+    .menu-item.narrow-only { display: none; }
+    .session-bar:has(.problems) .bar-gap { display: block; }
+  }
 }
 /* Wide enough to say which session the bar acts on and in what state, sidebar or not (council S1). */
 @container session-view (min-width: 1100px) {
