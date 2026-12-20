@@ -21,7 +21,6 @@ const chatShare = process.env.CHAT_SHARE
 const side = process.env.SIDE || 'after'
 const origin = `https://${host}:${Number(process.env.PORT || 5173)}`
 const out = process.env.OUT || path.join(process.cwd(), 'out')
-fs.mkdirSync(out, { recursive: true })
 
 // 1440 with a mouse, 768 as a tablet and 390 as a phone, both with touch.
 const screens = [
@@ -101,8 +100,10 @@ async function measure(page) {
     const row = document.querySelector('.composer-controls') || document.querySelector('.message-composer .composer-row')
     const bar = document.querySelector('[data-session-bar]')
     const keys = document.querySelector('[data-terminal-keys]')
+    const jump = document.querySelector('.jump-latest')
     const h = el => el && visible(el) ? Math.round(el.getBoundingClientRect().height) : null
     return {
+      jump: jump && { fill: getComputedStyle(jump).backgroundColor, ...hitSquare(jump) },
       coarse, min, horizontalScroll: document.documentElement.scrollWidth > window.innerWidth,
       composerHeight: h(composer), cardHeight: h(document.querySelector('.composer-card')),
       textareaHeight: h(document.querySelector('.composer-input textarea, [data-chat-input]')),
@@ -144,7 +145,10 @@ async function capture(page, cdp, screen, scheme, who) {
   }
 }
 
-;(async () => {
+module.exports = { measure }
+
+if (require.main === module) (async () => {
+  fs.mkdirSync(out, { recursive: true })
   const browser = await chromium.connectOverCDP(process.env.CDP)
   const ctx = browser.contexts()[0]
   const page = ctx.pages()[0] || await ctx.newPage()

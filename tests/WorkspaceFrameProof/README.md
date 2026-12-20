@@ -82,3 +82,22 @@ CDP=… UI_HOST=… SESSION=<id> SHARE=/shared/<token> CHAT_SESSION=<chat id> CH
 - A background tab never paints, so `page.screenshot` waits forever: keep one tab and raise it.
 - Playwright's `touchscreen` needs a context created with `hasTouch`, which the session browser's
   one default context is not; send `Input.dispatchTouchEvent` over CDP instead.
+
+## Problem actions and jump button (#670, #671)
+
+Run the frontend dev server on an isolated origin reachable from a fresh Chromium tab.
+Use the same script with the baseline frontend, then the changed frontend.
+
+```sh
+ORIGIN=http://example.com:5173 CDP=http://example.com:9222 OUT=/path/to/evidence SIDE=before node problems.cjs
+ORIGIN=http://example.com:5173 CDP=http://example.com:9222 OUT=/path/to/evidence SIDE=after node problems.cjs
+```
+
+This layout check runs the full app with local API and socket fixtures. It supplies a long
+conversation, then reloads with the replacement pending and the status frames from
+SessionProblemsProof. It does not exercise authentication, persistence or the handover worker.
+It captures both states for an owner and a Viewer in light and dark at 1440×900, 768×1024
+and 390×844. Only the latter two emulate touch. The after run fails on missed hits, missing
+or unexpected actions, a transparent jump button, overflow, a wrapped bar or a broken
+Enter / Tab / Escape focus cycle. Set PLAYWRIGHT to the path of playwright-core if needed.
+Keep OUT outside the worktree.
