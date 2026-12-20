@@ -49,4 +49,23 @@ describe('session list row layout', () => {
     expect(hidden.pointerEvents).toBe('none')
     wrapper.unmount()
   })
+
+  // happy-dom matches no (hover: none) query, so the touch block's rules are applied on their own,
+  // as a touch screen would apply them on top of the base rules.
+  it('on touch, puts the selected row\'s actions under its title instead of over it (#675)', () => {
+    const touch = css.match(/@media \(hover: none\), \(max-width: 760px\) \{([\s\S]*?)\n\}/)[1]
+    const wrapper = render()
+    const extra = document.createElement('style')
+    extra.textContent = touch
+    document.head.append(extra)
+    const [selected, other] = wrapper.findAll('li')
+    const actions = getComputedStyle(selected.get('.acts').element)
+    expect(actions.position).toBe('static')
+    expect(actions.flexWrap).toBe('wrap')
+    expect(actions.opacity).toBe('1')
+    expect(getComputedStyle(selected.element).flexWrap).toBe('wrap')
+    expect(getComputedStyle(other.get('.acts').element).display).toBe('none')
+    expect(getComputedStyle(selected.get('.act').element).width).toBe('44px')
+    wrapper.unmount(); extra.remove()
+  })
 })
