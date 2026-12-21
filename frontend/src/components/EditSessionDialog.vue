@@ -8,6 +8,7 @@ import {
   toolsPlaceholder, commandsPlaceholder
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
+import DeveloperSettings from './DeveloperSettings.vue'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
 import { sessionCapabilities } from '../lib/access.js'
@@ -46,7 +47,8 @@ const offerRestart = computed(() => !scheduled.value && canApplyNow(props.sessio
 const restartWhat = computed(() => [resourcesPending.value && 'resources', secretsPending.value && 'secret variables'].filter(Boolean).join(' and '))
 const autoDelete = ref(autoDeleteForm(null))
 const repos = ref([])
-const advOpen = ref(false)
+const developer = ref(null)
+const connected = ref(false)
 const busy = ref(false)
 const error = ref('')
 const credentialStatus = ref({})
@@ -150,7 +152,7 @@ async function save() {
   busy.value = true; error.value = ''
   if (f.value.mcpConfigJson.trim()) {
     try { JSON.parse(f.value.mcpConfigJson) }
-    catch { error.value = 'MCP config is not valid JSON.'; busy.value = false; return }
+    catch { error.value = 'MCP config is not valid JSON.'; developer.value?.reveal(error.value); busy.value = false; return }
   }
   try {
     const ephemeralApiSources = buildEphemeralApiSources({
@@ -212,7 +214,10 @@ async function save() {
       }
     }
     emit('updated', updated)
-  } catch (e) { error.value = String(e.message || e) }
+  } catch (e) {
+    error.value = String(e.message || e)
+    developer.value?.reveal(error.value)
+  }
   finally { busy.value = false }
 }
 </script>
@@ -221,6 +226,7 @@ async function save() {
   <div :class="embedded ? 'embed' : 'overlay'" @click.self="embedded || $emit('close')">
     <div :class="embedded ? 'embed-inner' : 'modal'">
       <h3 class="form-title">Edit session</h3>
+      <h4 class="general">General</h4>
       <p class="note" v-if="scheduled">Schedule changes apply to future runs and leave an active Job running. Delete and recreate the session to change its agent, billing, policy, or runtime settings.</p>
       <p class="note" v-else>The title, auto approve and auto-delete apply immediately. Image, root mode, resources and the system prompt take effect the next time the session is resumed; new resources can also restart a running session at once.</p>
 
@@ -263,13 +269,6 @@ async function save() {
           </p>
         </div>
       </div>
-      <label>Automatic runtime image updates
-        <select v-model="f.autoUpdateRuntimeImages">
-          <option value="default">Deployment default</option>
-          <option :value="true">On when safe</option>
-          <option :value="false">Off</option>
-        </select>
-      </label>
       <AutoDeleteCard v-model="autoDelete" :scheduled="scheduled" :expires-at="session.expiresAt || null" />
       <template v-if="!scheduled">
         <AgentDecisionCard v-model:agent="f.agent" v-model:auth-mode="f.authMode"
@@ -287,17 +286,25 @@ async function save() {
           </button>
           <p class="note failover-note">Applies at once. Off keeps the session on its account when that hits a limit; the hub still marks the account so new sessions avoid it.</p>
         </div>
+      </template>
+
+      <DeveloperSettings ref="developer" :scheduled="scheduled" :connected="connected">
         <div class="card sect">
-          <label>Repositories</label>
-          <RepoPicker v-model="repos" />
-          <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
+          <label>Automatic runtime image updates
+            <select v-model="f.autoUpdateRuntimeImages">
+              <option value="default">Deployment default</option>
+              <option :value="true">On when safe</option>
+              <option :value="false">Off</option>
+            </select>
+          </label>
         </div>
-        <div class="card adv">
-          <button type="button" class="adv-head" data-advanced :aria-expanded="advOpen" @click="advOpen = !advOpen">
-            <span><b>Advanced</b><span class="dim adv-sub">policy, MCP, container, resources</span></span>
-            <span class="dim">{{ advOpen ? '▾' : '▸' }}</span>
-          </button>
-          <div v-if="advOpen" class="adv-body">
+        <template v-if="!scheduled">
+          <div class="card sect">
+            <label>Repositories</label>
+            <RepoPicker v-model="repos" @connected="connected = $event" />
+            <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
+          </div>
+          <div class="card sect">
             <div v-if="automated" class="policy-block">
               <p class="policy-note">Automation is default-deny. Add one entry per line; empty fields allow nothing.</p>
               <p v-if="f.agent === 'Claude'" class="policy-note" data-claude-command-semantics>
@@ -336,17 +343,17 @@ async function save() {
             </div>
             <div class="field">
               <label>Extra tools <span class="dim">— MCP servers (.mcp.json), empty = none</span></label>
-              <textarea v-model="f.mcpConfigJson" placeholder='{ "mcpServers": { … } }'></textarea>
+              <textarea data-mcp-config v-model="f.mcpConfigJson" placeholder='{ "mcpServers": { … } }'></textarea>
             </div>
-            <div class="field"><label>Container image</label><input v-model="f.image" class="mono" placeholder="default agent image" /></div>
+            <div class="field"><label>Container image</label><input data-image v-model="f.image" class="mono" placeholder="default agent image" /></div>
             <SessionResourceFields v-model="resources" :session="session" />
             <label class="check">
-              <input type="checkbox" v-model="f.runAsRoot" />
+              <input data-root type="checkbox" v-model="f.runAsRoot" />
               <span><b>Run as root</b> — install tools via apt, npm&nbsp;-g, …</span>
             </label>
           </div>
-        </div>
-      </template>
+        </template>
+      </DeveloperSettings>
 
       <div v-if="offerRestart" class="card sect restart-note" data-resources-restart>
         <label class="check">
@@ -374,17 +381,13 @@ async function save() {
 .overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50; }
 .modal { width: 620px; max-width: 100%; background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius-lg); padding: 22px; }
 .embed-inner { max-width: 720px; }
+.general { margin: 0 0 16px; }
 .form-title { font-size: 20px; margin: 0 0 6px; }
 .note { color: var(--muted-2); font-size: 12px; line-height: 1.5; margin: 0 0 16px; }
 .sect { padding: 18px 20px; margin-bottom: 16px; }
 .field.last { margin-bottom: 0; }
 .dim { color: var(--faint); font-weight: 400; }
 .mono { font-family: var(--mono); font-size: 13px; }
-.adv { overflow: hidden; margin-bottom: 16px; }
-.adv-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border: none; background: none; border-radius: 0; font-size: 13px; color: var(--text); }
-.adv-head:hover { background: var(--hover); }
-.adv-sub { margin-left: 10px; font-size: 12px; }
-.adv-body { padding: 14px 20px 20px; border-top: 1px solid var(--border); }
 .policy-block { margin-bottom: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .policy-note { margin: 0 0 12px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
 .grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }
