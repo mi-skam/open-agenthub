@@ -51,3 +51,30 @@ bob or carol, and go to `/getting-started`.
 - A real agent answering: the assistant's question is posted with the session's callback token
   rather than by a running CLI calling `decision_request`.
 - Telegram/Slack: the relays are off in the rig, which is the "not set up" branch of that step.
+
+## #700: ready-made tasks, glossary, "Where to find my answer tomorrow"
+
+`templates.cjs` runs on the same rig (start the kube-controller-manager with the `job,cronjob`
+controllers so the CronJob exists, as `rootless-kube-apiserver-admission-proof` describes). With the
+browser's time zone pinned to `TZ_NAME` (default Europe/Berlin) it records:
+
+- keyboard: Tab reaches the first glossary word, Enter opens it, Escape closes it and leaves the
+  guide open, a second Escape skips the guide from the first screen;
+- mouse: hover opens the card, the pointer can move onto it, leaving closes it;
+- a ready-made task with "Every weekday": the "no saved sign-in" note for a user without
+  credentials, then — after storing a fake Anthropic key through the app's API module — New session
+  in Scheduled mode with the converted cron and the local-time hint, the real session it creates
+  (phase, title) and its CronJob on the kube-apiserver (`schedule`, `timeZone: Etc/UTC`);
+- the card's *Started* after a reload (server-side state), and "Open Home" listing the task by title;
+- every theme and width: the first screen, a template, each glossary card (inside the window), the
+  assistant's example row, the schedule step's answer box and New session's schedule hint, with
+  the same overflow and 44/24 px checks as `shots.cjs`.
+
+```sh
+KUBE_URL=https://127.0.0.1:16443 KUBE_TOKEN=admintoken NODE_EXTRA_CA_CERTS=<k8s rig>/ca.crt \
+NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 UI=https://$IP:5173 \
+OUT=$HOME/rig/shots700 USER_NAME=bob node templates.cjs
+```
+
+Not covered: a scheduled run actually executing (no kubelet, so the Job's pod stays Pending) and
+the note's daylight-saving shift, which is arithmetic covered by the unit tests.

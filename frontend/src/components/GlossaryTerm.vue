@@ -63,7 +63,9 @@ onBeforeUnmount(hide)
 .term-btn { display: inline; min-height: 0; padding: 3px 1px; margin: -3px -1px; border: none; border-radius: 3px; background: none;
   color: inherit; font: inherit; font-weight: inherit; text-decoration: underline dotted; text-decoration-color: var(--accent);
   text-underline-offset: 3px; cursor: help; }
-.term-btn:hover { background: var(--hover); color: inherit; }
+/* No hover fill: the padding that makes the target 44 px tall reaches into the lines above and
+   below, and a fill there covers their text. The underline turning solid is the hover cue. */
+.term-btn:hover, .term-btn[aria-expanded="true"] { background: none; color: inherit; text-decoration-style: solid; }
 .term-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* No gap below the word: the pointer must be able to move onto the card without leaving the term,
    or the card would close on the way (WCAG 1.4.13, hoverable). */
@@ -74,6 +76,6 @@ onBeforeUnmount(hide)
 .term-pop strong { color: var(--strong); }
 /* Touch targets on a phone are 44 px (#654); inline padding keeps the sentence's line height. */
 @media (max-width: 760px) {
-  .term-btn { padding: 11px 4px; margin: -11px -4px; }
+  .term-btn { padding: 13px 4px; margin: -13px -4px; }
 }
 </style>

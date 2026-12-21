@@ -110,7 +110,7 @@ describe('the guide', () => {
     await toStep(wrapper, 'browser', 'Make it regular')
     expect(wrapper.text()).toContain('Every run uses your AI account')
     await click(wrapper, '[data-guide-scheduled-task]')
-    expect(wrapper.emitted('new')[0][0]).toMatchObject({ prompt: SCHEDULED_PROMPTS.browser, mode: 'Scheduled' })
+    expect(wrapper.emitted('new')[0][0]).toMatchObject({ prompt: SCHEDULED_PROMPTS.browser, mode: 'Scheduled', title: 'Weekly comparison' })
   })
 
   it('shows a connected sign-in as done and offers only the allowed agents', async () => {
@@ -283,7 +283,7 @@ describe('ready-made tasks by job (#700)', () => {
   it('hands a template to New session once, or every weekday at 8:00 local time converted to UTC', async () => {
     const wrapper = open()
     await click(wrapper, '[data-guide-template-start="research"]')
-    expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
+    expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, title: TEMPLATES[2].title, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
     expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
     // What a run costs is on the screen before anything is switched on.
     expect(wrapper.get('.templates').text()).toContain(RUN_COST_TEXT)
@@ -292,6 +292,18 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
     await click(wrapper, '[data-guide-template-start="personal"]')
     expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
+  })
+
+  it('warns that a scheduled run needs a saved sign-in, only when none is stored', async () => {
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('[data-guide-template-weekday="office"]').setValue(true)
+    expect(wrapper.find('[data-guide-template-needs-login]').exists()).toBe(true)
+    vi.mocked(api.getCredentialStatus).mockResolvedValue({ anthropicApiKey: true })
+    const signedIn = open()
+    await flushPromises()
+    await signedIn.get('[data-guide-template-weekday="office"]').setValue(true)
+    expect(signedIn.find('[data-guide-template-needs-login]').exists()).toBe(false)
   })
 
   it('marks a started template', async () => {

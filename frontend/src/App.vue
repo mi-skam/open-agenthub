@@ -146,7 +146,7 @@ function openEdit(id) { editId.value = id; page.value = 'edit' }
 function openDuplicate(id) { editId.value = id; page.value = 'duplicate' }
 function openShare(id) { editId.value = id; page.value = 'share' }
 function openSettings(tab = SETTINGS_DEFAULT_TAB) { initialUi.value = null; settingsTab.value = tab; page.value = 'settings' }
-function closePage() { page.value = null; editId.value = null; newPrompt.value = ''; newMode.value = ''; newSchedule.value = '' }
+function closePage() { page.value = null; editId.value = null; newPrompt.value = ''; newMode.value = ''; newSchedule.value = ''; newTitle.value = '' }
 
 // The getting-started guide (#692). `guideResume` remembers where the guide was while the person
 // is on a page it sent them to — { kind: 'demo' | 'settings' | 'task' | 'home', path, step } — so
@@ -157,6 +157,9 @@ const guideStep = ref(null)
 const newPrompt = ref('')
 const newMode = ref('')
 const newSchedule = ref('')
+// The guide names the tasks it hands over, so "Where to find my answer tomorrow" can point at a
+// row on Home by its title: left empty, every one of them is listed as "Session".
+const newTitle = ref('')
 function openGuide() { initialUi.value = null; page.value = 'guide'; activeId.value = null }
 async function updateGuide(state) { guideState.value = state; guideState.value = await saveGuideState(state) }
 function closeGuide() { guideResume.value = null; closePage() }
@@ -164,12 +167,13 @@ function guideSettings(tab) { guideResume.value = { kind: 'settings', ...(guideS
 function guideHome() { guideResume.value = { kind: 'home', ...(guideStep.value || {}) }; goHome() }
 // `done` names what starting the task completes: a path's first task by default, or a
 // ready-made task from the first screen (#700), which belongs to no path.
-function guideNewSession({ prompt, mode, schedule, path, step, done }) {
+function guideNewSession({ prompt, mode, schedule, title, path, step, done }) {
   guideResume.value = { kind: 'task', path, step, done: done || `${path}:started` }
   openPage('new')
   newPrompt.value = prompt
   newMode.value = mode === 'Scheduled' ? 'Scheduled' : ''
   newSchedule.value = mode === 'Scheduled' && schedule ? schedule : ''
+  newTitle.value = title || ''
 }
 // Cancelling the task the guide prefilled returns to the guide, at the step it came from.
 function closeNew() { if (guideResume.value?.kind === 'task') openGuide(); else closePage() }
@@ -404,7 +408,7 @@ onBeforeUnmount(() => {
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
         <div v-else-if="page === 'guide' && guideState" class="page"><OnboardingGuide :state="guideState" :resume="guideResume" :sessions="sessions"
           @update="updateGuide" @step="guideStep = $event" @close="closeGuide" @settings="guideSettings" @home="guideHome" @new="guideNewSession" @open-session="guideOpenSession" @demo-started="guideOpenSession" /></div>
-        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded @project-updated="projectUpdated" :projects="projects" :initial-prompt="newPrompt" :initial-mode="newMode" :initial-schedule="newSchedule" @close="closeNew" @created="created" /></div>
+        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded @project-updated="projectUpdated" :projects="projects" :initial-prompt="newPrompt" :initial-mode="newMode" :initial-schedule="newSchedule" :initial-title="newTitle" @close="closeNew" @created="created" /></div>
         <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog @project-updated="projectUpdated" :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>

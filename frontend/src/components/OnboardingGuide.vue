@@ -4,7 +4,7 @@ import { api, config } from '../api.js'
 import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
-  BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
+  BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
   RUN_COST_TEXT, WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
@@ -146,7 +146,7 @@ async function removeDemos() {
   removing.value = false
 }
 const showLarge = ref(false)
-function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, path: path.value, step: step.value }) }
+function startTask(prompt, mode = 'Interactive', title = '') { emit('new', { prompt, mode, ...(title ? { title } : {}), path: path.value, step: step.value }) }
 
 // Ready-made tasks (#700). The toggle only preselects Scheduled mode and the time in New session;
 // the person still sees and can change both before anything starts.
@@ -156,9 +156,12 @@ const utcTime = utcTimeOf(cron)
 const zone = localZoneLabel()
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
-  emit('new', { prompt: t.prompt, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
+  emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
     path: null, step: 'goal', done: `template:${t.key}` })
 }
+// A scheduled run has nobody to sign in, so it needs a saved plan login or API key; without one
+// the backend fails the session at once ("Subscription credential is not stored", seen on the rig).
+const hasStoredCredential = computed(() => Object.values(signIn.value).some(a => a.subscription || a.apiKey))
 function templateStarted(key) { return props.state.done.includes(`template:${key}`) }
 </script>
 <template>
@@ -208,6 +211,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
               <div v-if="weekday[t.key]" class="small schedule-note" data-guide-template-schedule-note>
                 <p>Every weekday at {{ utcTime }} UTC — that is {{ WEEKDAY_HOUR }}:00 in {{ zone }} today. Your {{ WEEKDAY_HOUR }}:00 is converted once, when you create the task: the UTC time stays fixed; your local run time may change when the clocks change.</p>
                 <p>Scheduled runs work unattended. With <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) the agent uses its tools without asking; with it off, a step that needs your permission waits under Needs you for a limited time and is not done if nobody answers. These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>
+                <p v-if="loaded && !hasStoredCredential" class="warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs. A key your administrator provides also works.</p>
               </div>
               <div class="actions template-actions">
                 <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Give an agent this task</button>
@@ -356,9 +360,10 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
         <div class="prompt-box">
           <pre tabindex="0" aria-label="Example scheduled task" data-guide-scheduled-prompt>{{ SCHEDULED_PROMPTS[path] }}</pre>
         </div>
+        <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-schedule-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: start your first task by hand and sign in there — the sign-in is saved for later runs. A key your administrator provides also works.</p>
         <p class="small">Every run uses your AI account. Start with a weekly schedule and look at the cost after the first runs under Usage &amp; cost.</p>
         <div class="actions">
-          <button type="button" class="primary" data-guide-scheduled-task @click="startTask(SCHEDULED_PROMPTS[path], 'Scheduled')">Give an agent a scheduled task</button>
+          <button type="button" class="primary" data-guide-scheduled-task @click="startTask(SCHEDULED_PROMPTS[path], 'Scheduled', SCHEDULED_TITLES[path])">Give an agent a scheduled task</button>
         </div>
         <aside class="answer card" aria-labelledby="guide-answer" data-guide-answer>
           <h3 id="guide-answer">Where to find my answer tomorrow</h3>
@@ -513,6 +518,7 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .template pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .template .toggle { margin: 0; }
 .schedule-note p { margin: 0 0 6px; }
+.warn-text { padding: 6px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); }
 .template-actions { margin-top: auto; padding-top: 4px; }
 .job { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
 .example { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }

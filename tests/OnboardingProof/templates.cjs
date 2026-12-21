@@ -9,6 +9,8 @@
 //      KUBE_URL=https://127.0.0.1:16443 KUBE_TOKEN=admintoken NODE_EXTRA_CA_CERTS=<k8s rig>/ca.crt \
 //      OUT=<dir> USER_NAME=dave [TZ_NAME=Europe/Berlin] [THEMES=light,dark] [WIDTHS=1440,768,390] node templates.cjs
 // The browser's time zone is pinned (TZ_NAME) so the 8:00 → UTC conversion is a known value.
+// Use a user without stored credentials: the script first records the "no saved sign-in" note,
+// then stores a fake Anthropic API key (a Kubernetes secret on the rig) and creates the session.
 const { chromium } = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -67,6 +69,8 @@ async function measure(page, width) {
   async function guide() {
     await page.goto(UI + '/getting-started')
     await page.waitForSelector('[data-onboarding-guide]')
+    // The guide reads the stored credentials after it opens; the sign-in note depends on them.
+    await page.waitForLoadState('networkidle').catch(() => {})
     await sleep(400)
   }
   const body = () => page.locator('.guide-body')
@@ -129,22 +133,36 @@ async function measure(page, width) {
   await guide()
   await scrollTo('[data-guide-template="personal"]')
   await page.click('[data-guide-template="personal"] [data-guide-template-weekday]')
+  await shot('template-weekday-note-no-login', 'light', 1440)
+  const needsLoginBefore = await page.locator('[data-guide-template-needs-login]').count()
+  // A scheduled run cannot sign in by itself; the backend fails it without a stored credential.
+  // Store a (fake) API key for this user through the app's own API module, as Settings does.
+  await page.evaluate(async () => { const m = await import('/src/api.js'); await m.api.storeCredentials({ anthropicApiKey: 'sk-ant-proof-not-a-real-key' }) })
+  await guide()
+  await scrollTo('[data-guide-template="personal"]')
+  await page.click('[data-guide-template="personal"] [data-guide-template-weekday]')
   await shot('template-weekday-note', 'light', 1440)
+  const needsLoginAfter = await page.locator('[data-guide-template-needs-login]').count()
   const note = await page.locator('[data-guide-template-schedule-note]').innerText()
   await page.click('[data-guide-template-start="personal"]')
   await page.waitForSelector('[data-submit]')
   await sleep(800)
   const form = {
+    needsLoginBefore, needsLoginAfter,
     note,
+    title: await page.locator('input').first().inputValue().catch(() => ''),
     mode: (await page.locator('[data-mode-option].on, [data-mode-option][aria-pressed="true"]').first().innerText().catch(() => '')).trim(),
     schedule: await page.locator('input.mono.short').inputValue(),
     localHint: await page.locator('[data-new-schedule-local]').innerText(),
     prompt: (await page.locator('textarea.task').inputValue()).slice(0, 60)
   }
+  // The form says by itself that a scheduled run needs a stored login; with only a key stored,
+  // the person picks "API key", as here.
+  form.readinessSubscription = (await page.locator('[data-readiness]').innerText().catch(() => '')).trim()
+  await page.click('[data-auth-option="ApiKey"]')
+  form.readinessApiKey = (await page.locator('[data-readiness]').innerText().catch(() => '')).trim()
   await page.locator('[data-new-schedule-local]').scrollIntoViewIfNeeded()
   await shot('new-session-from-template', 'light', 1440)
-  const titleInput = page.locator('input[placeholder*="itle"], [data-new-title]').first()
-  if (await titleInput.count()) await titleInput.fill('Price watch (proof #700)')
   await page.click('[data-submit]')
   await page.waitForURL(/\/s\//, { timeout: 30000 }).catch(() => {})
   await sleep(1500)
@@ -154,6 +172,7 @@ async function measure(page, width) {
     const res = await fetch(`${process.env.KUBE_URL}/apis/batch/v1/namespaces/agenthub-sessions/cronjobs`, { headers: { Authorization: `Bearer ${process.env.KUBE_TOKEN}` } })
     const list = await res.json()
     const cj = (list.items || []).find(c => JSON.stringify(c.metadata).includes(sessionId))
+    form.phase = await page.evaluate(async id => { const m = await import('/src/api.js'); const all = await m.api.listSessions(); const s = all.find(x => x.id === id); return s && { phase: s.phase, failureReason: s.failureReason, authMode: s.authMode, title: s.title } }, sessionId)
     form.cronJob = cj ? { name: cj.metadata.name, schedule: cj.spec.schedule, timeZone: cj.spec.timeZone } : { found: false, status: res.status, count: (list.items || []).length }
   }
   results.push({ name: 'template-to-scheduled-session', ...form })
@@ -171,7 +190,7 @@ async function measure(page, width) {
   const home = {
     startedAfterReload: started,
     path: new URL(page.url()).pathname,
-    listed: await page.locator('.row', { hasText: 'Price watch' }).count() || await page.locator('.row', { hasText: 'price' }).count(),
+    listed: await page.locator('.list .row', { hasText: 'Keep an eye on a price' }).count(),
     row: (await page.locator('.list .row').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 120),
     bar: await page.locator('[data-guide-return]').count()
   }

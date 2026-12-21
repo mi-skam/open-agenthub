@@ -129,6 +129,9 @@ export const GLOSSARY = {
   'needs-you': { term: 'Needs you', text: 'Questions and tool-approval requests you are allowed to answer, shown on Home.' }
 }
 
+// Titles for the scheduled tasks above, so the task can be found on Home by name the next day.
+export const SCHEDULED_TITLES = { browser: 'Weekly comparison', assistant: 'Morning summary' }
+
 // The small team is the first example; the larger one is an illustration only, which is why it
 // gets no prompt of its own: a team of ten costs real money and should be grown step by step.
 export const SMALL_TEAM = {
