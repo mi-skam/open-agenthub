@@ -1716,13 +1716,14 @@ function createCommonServer(options = {}) {
         }
         term.write(message.data);
       } else if (message.type === 'interrupt') {
-        // "Send now" for messages the CLI holds in its own queue (#261): the driver's interruption
-        // key, not Ctrl+C. The pinned CLIs with such a queue submit it at once when interrupted
-        // with that key (verified per CLI, docs/agent-workspace.md). Each key goes through the
-        // input path above, as if pressed in the terminal, so the activity and typing rules see
-        // it the same way.
+        // Stop can race a completed turn or a second tap. At an idle prompt Ctrl+C can
+        // discard a draft or quit. Without hooks a quiet CLI may still be working (#686).
+        const stop = message.stop === true;
+        if (stop && nextTurn && (nextTurn.state !== 'busy' || activityIdleOverride)) return;
+        // Send now (#261) also interrupts, but must keep the queue's native shortcut.
+        const keys = (stop && driver.stopKeys) || driver.interruptKeys || [ESCAPE];
         void (async () => {
-          for (const [index, key] of (driver.interruptKeys || [ESCAPE]).entries()) {
+          for (const [index, key] of keys.entries()) {
             if (index) await new Promise(resolve => setTimeoutImpl(resolve, INTERRUPT_PAUSE_MS));
             socket.emit('message', JSON.stringify({ type: 'input', data: key }));
           }

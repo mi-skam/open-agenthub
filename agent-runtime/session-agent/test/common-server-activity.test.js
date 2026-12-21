@@ -237,3 +237,22 @@ test('an open question dialog goes to the hub as its own state, with a short mas
   await settle();
   assert.deepEqual(calls.splice(0), [{ open: true, title: '' }, { open: false }, { open: true, title: 'Again [2J ?' }, { open: false }]);
 });
+
+test('Stop uses the driver override only during a live turn and ignores late clicks', async () => {
+  const h = createHarness({ AGENTHUB_CALLBACK_TOKEN: 'activity-token' }, {
+    turnHooks: true, stopKeys: ['\x03'], isTurnInterrupt: data => data === '\x03'
+  });
+  const socket = new FakeSocket();
+  h.runtime.webSocketServer.connect(socket, '/');
+  const stop = () => socket.emit('message', JSON.stringify({ type: 'interrupt', stop: true }));
+  stop();
+  await turn(h, 'prompt');
+  await turn(h, 'permission');
+  stop();
+  stop();
+  await turn(h, 'idle');
+  stop();
+  assert.deepEqual(h.terminals[0].writes, ['\x03']);
+  socket.emit('message', JSON.stringify({ type: 'interrupt' }));
+  assert.deepEqual(h.terminals[0].writes, ['\x03', '\x1b']);
+});

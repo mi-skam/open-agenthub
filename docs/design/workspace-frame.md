@@ -278,7 +278,7 @@ bar with warnings, then checks the open popover separately so it cannot hide a m
   elsewhere.
 - **A focused Stop that hides hands focus to the text field.** Left alone, focus fell to the page
   body, and the next keystroke went nowhere.
-- **Ctrl+C ends the turn for Claude.** The terminal composer's Stop sends it. Claude cancels the
+- **Ctrl+C ends the turn for Claude.** The Claude driver selects it for Stop (#704). Claude cancels the
   turn without a Stop hook, and the driver counted only Escape, so Stop and "Working…" stayed
   until the next prompt. That bug predates #686; the hidden-when-idle Stop made it visible.
 
