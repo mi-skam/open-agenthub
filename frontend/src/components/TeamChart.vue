@@ -31,7 +31,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 .node.worker { padding: 5px 10px; background: var(--panel); }
 
 /* Tree: each level is a row under its parent, joined by lines drawn with borders. */
-.level { display: flex; justify-content: center; gap: 12px; position: relative; padding-top: 18px; }
+.level { display: flex; justify-content: center; position: relative; padding-top: 18px; }
+/* Padding, not gap, between siblings: the connector over them is drawn per item and must meet. */
+.level > li { padding: 0 6px; }
+/* Siblings share the row equally, so a long note does not make one box wider than its neighbours. */
+.level:not(.root) > li > .node { align-self: stretch; justify-content: flex-start; }
 .root { padding-top: 0; }
 .level > li { display: flex; flex-direction: column; align-items: center; position: relative; flex: 1 1 0; min-width: 0; }
 .root > li { flex: none; }
@@ -41,13 +45,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 .level:not(.root) > li:only-child::before { display: none; }
 .level:not(.root) > li::after { content: ''; position: absolute; top: -9px; left: 50%; height: 9px; border-left: 1px solid var(--border-3); }
 .level:not(.root)::before { content: ''; position: absolute; top: 0; left: 50%; height: 9px; border-left: 1px solid var(--border-3); }
-.leaves { gap: 6px; padding-top: 14px; }
+.leaves { padding-top: 14px; }
+.leaves > li { padding: 0 3px; }
 
 /* Narrow: an indented list with a guide line, readable at 390 px without horizontal scrolling. */
 @container (max-width: 560px) {
   .level, .leaves { display: block; padding: 0 0 0 18px; margin-top: 6px; border-left: 1px solid var(--border-3); }
   .root { padding-left: 0; border-left: none; margin-top: 0; }
-  .level > li { display: block; margin-top: 6px; }
+  .level > li { display: block; margin-top: 6px; padding: 0; }
   .level::before, .level > li::before, .level > li::after { display: none; }
   .node { text-align: left; display: flex; }
 }

@@ -861,6 +861,9 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     // Same for the community Telegram/Signal integrations.
     telegramEnabled = telegramOpts.Enabled,
     signalEnabled = signalOpts.Enabled,
+    // The getting-started guide offers its live browser demo only where a session can get a
+    // browser; elsewhere a demo would promise a pane that never appears (#692).
+    browserEnabled = (app.Configuration.GetSection("Browser").Get<AgentHub.Api.Browser.BrowserOptions>() ?? new()).Enabled,
     // Only with this source does the frontend send its ID token along; otherwise it stays in the browser.
     sendIdToken = hubAuth.Mode == AgentHub.Api.Auth.HubAuthMode.Oidc
         && app.Services.GetRequiredService<AgentHub.Api.Ee.Identity.GroupSourceOptions>().Source

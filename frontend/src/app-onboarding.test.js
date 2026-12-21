@@ -5,15 +5,20 @@ import { flushPromises, mount } from '@vue/test-utils'
 import App from './App.vue'
 
 const mocks = vi.hoisted(() => ({
-  api: { listSessions: vi.fn(), listProjects: vi.fn(), adminAccess: vi.fn(), getOnboarding: vi.fn(), saveOnboarding: vi.fn() },
+  api: { listSessions: vi.fn(), listProjects: vi.fn(), adminAccess: vi.fn(), getOnboarding: vi.fn(), saveOnboarding: vi.fn(), needsYou: vi.fn() },
   auth: { enabled: true, isAuthenticated: true, user: 'alice', login: vi.fn(), logout: vi.fn() },
   config: { gitEnabled: false, version: 'dev', repoUrl: '' }
 }))
 vi.mock('./api.js', () => ({ api: mocks.api, auth: mocks.auth, config: mocks.config }))
-const stubs = { ProjectSidebar: true, SettingsView: true, AdminView: true, NewSessionDialog: { props: ['initialPrompt'], template: '<div data-new-stub>{{ initialPrompt }}</div>' },
-  EditSessionDialog: true, DuplicateSessionDialog: true, ShareSessionDialog: true, SharedSessionView: true, TerminalView: true,
+const stubs = { ProjectSidebar: true, SettingsView: true, AdminView: true,
+  NewSessionDialog: { props: ['initialPrompt', 'initialMode'], emits: ['close', 'created'],
+    template: `<div data-new-stub :data-mode="initialMode">{{ initialPrompt }}<button data-stub-cancel @click="$emit('close')" /></div>` },
+  EditSessionDialog: true, DuplicateSessionDialog: true, ShareSessionDialog: true, SharedSessionView: true,
+  TerminalView: { props: ['session'], template: '<div data-terminal-stub>{{ session.id }}</div>' },
   HomeView: { template: '<div data-home-stub />' },
-  OnboardingGuide: { props: ['state'], emits: ['new', 'close'], template: `<div data-guide-stub><button data-stub-new @click="$emit('new', 'Do this')" /></div>` } }
+  OnboardingGuide: { props: ['state', 'resume'], emits: ['new', 'close', 'open-session'],
+    template: `<div data-guide-stub :data-resume-step="resume?.step"><button data-stub-new @click="$emit('new', { prompt: 'Do this', mode: 'Scheduled', path: 'browser', step: 'schedule' })" />
+      <button data-stub-demo @click="$emit('open-session', { id: 'd1', kind: 'assistant', path: 'assistant', step: 'assistant-demo' })" /></div>` } }
 
 beforeEach(() => {
   localStorage.clear()
@@ -22,6 +27,8 @@ beforeEach(() => {
   mocks.api.listProjects.mockResolvedValue([])
   mocks.api.adminAccess.mockResolvedValue({ isAdmin: false })
   mocks.api.getOnboarding.mockResolvedValue(null)
+  mocks.api.saveOnboarding.mockResolvedValue(null)
+  mocks.api.needsYou.mockResolvedValue({ decisions: [], approvals: [] })
 })
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -60,10 +67,48 @@ describe('getting-started guide in the app', () => {
     wrapper.unmount()
   })
 
-  it('hands the example task to the New session page', async () => {
+  it('hands the task and mode to New session, and Cancel returns to the guide at the same step', async () => {
     const wrapper = await app('/getting-started')
     await wrapper.get('[data-stub-new]').trigger('click')
+    await flushPromises()
     expect(wrapper.get('[data-new-stub]').text()).toBe('Do this')
+    expect(wrapper.get('[data-new-stub]').attributes('data-mode')).toBe('Scheduled')
+    expect(wrapper.get('[data-guide-return]').text()).toContain('Cancel takes you back')
+    await wrapper.get('[data-stub-cancel]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-guide-stub]').attributes('data-resume-step')).toBe('schedule')
+    wrapper.unmount()
+  })
+
+  it('shows the demo bar only on that demo, drops it elsewhere, and closes the loop once the question is answered', async () => {
+    const demo = { id: 'd1', title: 'Demo · Assistant', phase: 'Running', mode: 'Interactive' }
+    const other = { id: 'o1', title: 'Other', phase: 'Running', mode: 'Interactive', accessRole: 'Viewer' }
+    mocks.api.listSessions.mockResolvedValue([demo, other])
+    const wrapper = await app('/getting-started')
+    await wrapper.get('[data-stub-demo]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-terminal-stub]').text()).toBe('d1')
+    expect(wrapper.find('[data-guide-return]').exists()).toBe(true)
+    // The question arrives in Needs you, then is answered.
+    mocks.api.needsYou.mockResolvedValue({ decisions: [{ id: 'q', sessionId: 'd1', question: 'Which?' }], approvals: [] })
+    setInterval.mock.calls[0][0](); await flushPromises()
+    expect(wrapper.get('[data-guide-return]').text()).toContain('Answer it under Needs you')
+    mocks.api.needsYou.mockResolvedValue({ decisions: [], approvals: [] })
+    setInterval.mock.calls[0][0](); await flushPromises()
+    expect(wrapper.get('[data-guide-return]').text()).toContain('your agent asked, you decided')
+    expect(mocks.api.saveOnboarding.mock.calls.at(-1)[0].done).toContain('assistant:answered')
+    await wrapper.get('[data-guide-return-continue]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-guide-stub]').attributes('data-resume-step')).toBe('reach')
+    // A fresh demo, then an unrelated session: the bar does not follow.
+    await wrapper.get('[data-stub-demo]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-guide-return]').exists()).toBe(true)
+    await wrapper.get('[data-nav-guide]').trigger('click')
+    await flushPromises()
+    history.pushState({}, '', '/s/o1'); window.dispatchEvent(new PopStateEvent('popstate')); await flushPromises()
+    expect(wrapper.get('[data-terminal-stub]').text()).toBe('o1')
+    expect(wrapper.find('[data-guide-return]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

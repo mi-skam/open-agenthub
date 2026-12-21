@@ -4,7 +4,8 @@
 // (44 px on a phone, 24 px on a desktop; #654).
 //
 // Run: NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 \
-//      OUT=<dir> USER_NAME=bob [DEMOS=1] [THEMES=light,dark] [WIDTHS=1440,768,390] node shots.cjs
+//      OUT=<dir> USER_NAME=bob [DEMOS=1] [KEYS=1] [THEMES=light,dark] [WIDTHS=1440,768,390] node shots.cjs
+// KEYS=1 first runs a keyboard-only pass (focus order, Enter, Escape) and records where focus is.
 // DEMOS=1 also starts both demo sessions once (light, 1440) and shows the assistant's question in
 // Needs you. The question is posted the way the in-pod MCP server does, with the callback token
 // read from the demo pod's spec on the rig's kube-apiserver: KUBE_URL, KUBE_TOKEN (and
@@ -77,6 +78,52 @@ async function measure(page, width) {
 
   const runDemos = process.env.DEMOS === '1'
   const demoIds = {}
+  // The assistant demo's question, posted as the in-pod MCP server does, with the session's
+  // callback token from its pod spec.
+  async function askAsTheDemo(id) {
+    const pod = await (await fetch(`${process.env.KUBE_URL}/api/v1/namespaces/agenthub-sessions/pods/session-${encodeURIComponent(id)}`,
+      { headers: { Authorization: `Bearer ${process.env.KUBE_TOKEN}` } })).json()
+    const token = pod.spec.containers.flatMap(c => c.env || []).find(e => e.name === 'AGENTHUB_CALLBACK_TOKEN')?.value
+    const res = await fetch(`${process.env.BACKEND || 'http://127.0.0.1:8080'}/internal/sessions/${encodeURIComponent(id)}/decisions`, {
+      method: 'POST', headers: { 'X-Agent-Token': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Which of these do you want first?', options: ['A short research summary', 'A draft e-mail', 'A weekly to-do list'], allowText: true })
+    })
+    console.log('decision posted:', res.status)
+  }
+
+  // Keyboard only (light, 1440): focus lands on each step's heading, a goal opens with Enter, the
+  // demo confirmation takes focus, Escape closes it and gives focus back, and Escape skips the
+  // guide only from the first screen.
+  if (process.env.KEYS === '1') {
+    await view('light', 1440)
+    await page.goto(UI + '/getting-started')
+    await page.waitForSelector('[data-onboarding-guide]')
+    const focused = () => page.evaluate(() => { const el = document.activeElement; return el?.id || el?.getAttribute('data-guide-path') || [...(el?.attributes || [])].map(a => a.name).find(n => n.startsWith('data-guide')) || el?.tagName })
+    const keys = { start: await focused() }
+    await page.keyboard.press('Tab'); keys.tab1 = await focused()
+    await page.keyboard.press('Tab'); keys.tab2 = await focused()
+    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab')
+    keys.firstGoal = await focused()
+    await page.focus('[data-guide-path="browser"]'); await page.keyboard.press('Enter'); await sleep(200)
+    keys.afterEnter = await focused()
+    keys.heading = (await page.locator('#guide-heading').textContent()).trim()
+    await page.focus('[data-guide-next]'); await page.keyboard.press('Enter'); await sleep(200)
+    const demoButton = page.locator('[data-guide-demo]')
+    if (await demoButton.count()) {
+      await demoButton.focus(); await page.keyboard.press('Enter'); await sleep(200)
+      keys.confirmFocused = await page.evaluate(() => document.activeElement?.hasAttribute('data-guide-demo-confirm'))
+      await shot('keys-demo-confirm-focused', 'light', 1440)
+      await page.keyboard.press('Escape'); await sleep(200)
+      keys.afterEscapeConfirm = { confirmOpen: await page.locator('[data-guide-demo-confirm]').count(), focus: await focused(), guideOpen: await page.locator('[data-onboarding-guide]').count() }
+    }
+    await page.keyboard.press('Escape'); await sleep(200)
+    keys.escapeDeeper = { guideOpen: await page.locator('[data-onboarding-guide]').count() }
+    await page.goto(UI + '/getting-started'); await page.waitForSelector('[data-onboarding-guide]')
+    await page.keyboard.press('Escape'); await sleep(300)
+    keys.escapeFirstScreen = { guideOpen: await page.locator('[data-onboarding-guide]').count() }
+    results.push({ name: 'keyboard', ...keys })
+    console.log('keyboard:', JSON.stringify(keys))
+  }
   for (const theme of THEMES) for (const width of WIDTHS) {
     await view(theme, width)
     await page.goto(UI + '/getting-started')
@@ -100,6 +147,24 @@ async function measure(page, width) {
             await sleep(2500)
             await shot(`${key}-${i + 1}-demo-session`, theme, width)
             demoIds[key] = decodeURIComponent(new URL(page.url()).pathname.split('/')[2] || '')
+            results.push({ name: `${key}-demo-bar`, text: await page.locator('[data-guide-return]').innerText() })
+            if (key === 'assistant') {
+              await askAsTheDemo(demoIds[key])
+              await page.waitForFunction(() => document.querySelector('[data-guide-return]')?.innerText.includes('Needs you'), null, { timeout: 30000 })
+              await shot(`${key}-${i + 1}-demo-asked`, theme, width)
+              await page.click('[data-guide-return-home]')
+              await page.getByRole('button', { name: /A short research summary/ }).first().waitFor({ timeout: 15000 })
+              await shot(`${key}-${i + 1}-home-needs-you`, theme, width)
+              // Answer in the real inbox, as the person would.
+              await page.getByRole('button', { name: /A short research summary/ }).first().click()
+              await page.waitForSelector('[data-guide-return-continue]', { timeout: 30000 })
+              await shot(`${key}-${i + 1}-demo-answered`, theme, width)
+              results.push({ name: 'assistant-loop', text: await page.locator('[data-guide-return]').innerText() })
+              await page.click('[data-guide-return-continue]')
+              await page.waitForSelector('[data-onboarding-guide]')
+              results.push({ name: 'assistant-loop-continued-to', heading: (await page.locator('#guide-heading').textContent()).trim() })
+              continue
+            }
             await page.click('[data-guide-return-open]')
             await page.waitForSelector('[data-onboarding-guide]')
             await shot(`${key}-${i + 1}-demo-running`, theme, width)
@@ -118,22 +183,6 @@ async function measure(page, width) {
       }
     }
     if (runDemos && theme === 'light' && width === 1440) {
-      // The assistant demo's question, posted as the in-pod MCP server does, shows in Needs you.
-      const id = demoIds.assistant
-      const pod = await (await fetch(`${process.env.KUBE_URL}/api/v1/namespaces/agenthub-sessions/pods/session-${encodeURIComponent(id)}`,
-        { headers: { Authorization: `Bearer ${process.env.KUBE_TOKEN}` } })).json()
-      const token = pod.spec.containers.flatMap(c => c.env || []).find(e => e.name === 'AGENTHUB_CALLBACK_TOKEN')?.value
-      {
-        const res = await fetch(`${process.env.BACKEND || 'http://127.0.0.1:8080'}/internal/sessions/${encodeURIComponent(id)}/decisions`, {
-          method: 'POST', headers: { 'X-Agent-Token': token, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question: 'Which of these do you want first?', options: ['A short research summary', 'A draft e-mail', 'A weekly to-do list'], allowText: true })
-        })
-        console.log('decision posted:', res.status)
-      }
-      await page.goto(UI + '/')
-      await page.waitForSelector('[data-sidebar]')
-      await sleep(6000)
-      await shot('home-needs-you', theme, width)
       await page.goto(UI + '/getting-started')
       await page.click('[data-guide-path="assistant"]')
       while (!(await page.locator('[data-guide-next]').textContent()).includes('Done')) await page.click('[data-guide-next]')

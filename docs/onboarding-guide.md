@@ -9,7 +9,7 @@ where it keeps its progress, what it starts on its own and why.
 
 The first screen asks "What would you like to get done first?" with three outcomes: *Build or
 improve something*, *Get a recurring browser task done*, *Set up a personal work assistant*. Each
-path ends in **one** copyable task with guard rails written into it ("ask me before you change
+path ends in **one** task with guard rails written into it ("ask me before you change
 anything", "do not sign in anywhere or buy anything", "get my decision before you contact anyone").
 
 - *Rejected: a feature tour* (sessions, projects, secrets, MCP …). It explains the product in the
@@ -18,6 +18,12 @@ anything", "do not sign in anywhere or buy anything", "get my decision before yo
   It reads as a hosted service or a ChatGPT integration. The guide says the agents run on *this*
   server with the person's own provider account, and that a ChatGPT plan signs in the Codex agent,
   not the ChatGPT app. "Even when your laptop is closed" is the goal, not an availability promise.
+
+"Edit this task" opens New session with the task (and, from the schedule step, the Scheduled mode)
+filled in; cancelling it returns to the guide at the same step, and starting it marks the path
+**Done** on the first screen — merely looking at a path marks it **Viewed**. The browser and
+assistant paths have a "Make it regular" step with a scheduled version of the task and the note
+that every run uses the person's account.
 
 All visible text lives in `frontend/src/lib/onboarding.js`, so a wording change is one edit.
 
@@ -31,6 +37,9 @@ Shared sessions do not count: someone invited into a colleague's session is stil
 - A direct link (a session, a settings page) is never replaced by the guide; it opens from Home only.
 - An error while reading the state is not a first visit: the guide stays closed rather than
   opening on a guess during an outage.
+
+Every screen has "Skip guide" and Back. Escape closes an open demo confirmation first and skips the
+guide only from the first screen: deeper in, a stray Escape would throw away the step the person is on.
 
 It is reachable again from the sidebar ("Getting started", `?` on the collapsed rail), from
 Settings → Interface, and at `/getting-started`, which the website can link to.
@@ -58,17 +67,29 @@ checks every step name against the backend's shape.
 Two demos exist: *Demo · Browser* (opens example.com and describes it) and *Demo · Assistant*
 (introduces itself and asks one question with `decision_request`, which shows in Needs you).
 
-- Nothing is started by opening the guide. "Start the demo" first shows a note that the demo uses
-  the person's AI account (a small amount of cost or plan quota) with Start and Cancel.
-- They are ordinary Interactive sessions on the user's own account, so session limits, budgets,
-  allowed agents and the admin's session defaults apply unchanged.
-- That includes auto-approve: a demo takes the instance's session default and does not set it
-  itself. The default is the owner's choice (#607), and the demo prompts only open a public page
-  or ask one question. *Rejected: forcing auto-approve off for demos* — the demo would then behave
-  differently from the first real session the person starts right after it.
-- The agent is the one the person can start right away: a stored subscription login first, then a
-  stored API key; with neither, Subscription, so the session shows its own sign-in card — the
-  sign-in step in its real place, instead of an imitation of it.
+- Nothing is started by opening the guide. "Start the demo" first opens a confirmation (focused,
+  Escape or Cancel closes it and returns focus) that names what it runs on and how it is billed.
+- **Which account.** The confirmation lists every stored login and API key of the allowed agents
+  (Claude, Codex) — "plan" or "pay per use" — and the chosen one is sent as `credentialId`/`authMode`.
+  With nothing stored it lists the allowed agents to sign in to inside the demo, so the sign-in is
+  shown in its real place. *Rejected: a silent fallback to Claude.* On a Codex-only instance, or
+  for someone who only has a ChatGPT plan, it started a session the person could not use.
+- **Auto-approve.** The confirmation has "Let the demo act without asking", preset to the
+  instance's session default (#607). The demos are otherwise ordinary Interactive sessions, so
+  limits, budgets and allowed agents apply unchanged. *Rejected: forcing it off* — the demo would
+  behave differently from the first real session the person starts after it; *rejected: no
+  choice* — whether newcomers should see an agent act unasked is an open owner decision, so it is
+  a visible switch rather than a hidden one.
+- **Only where it can work.** `/api/config` reports `browserEnabled`; without the browser runtime the
+  browser step explains what the demo would show instead of starting a session whose browser pane
+  never appears.
+- **The real state, not "started".** The guide and the bar over the demo session read the session's
+  phase and its browser's phase: starting (about 30 seconds), opening its browser, browser open in
+  the Browser pane, or failed with its reason. The bar also explains the "Auto-approve on" chip.
+- **The assistant loop closes.** When the demo's question appears in Needs you, the bar points
+  there; once it is gone again, the bar says "your agent asked, you decided" and continues the guide
+  at the next step. The bar belongs to that demo session (and Home for the assistant demo) only, and
+  is dropped on any other navigation.
 - Each demo is created with `autoDeleteAfterSeconds: 7200` from its last activity (the existing
   expiry, docs/session-expiry.md), so a demo walked away from disappears. The last screen also has
   "Remove demo sessions", which deletes the ones the guide recorded and that still exist.
@@ -85,9 +106,12 @@ agent and a reviewer, for one purpose (a product decision), marked as example ro
 Both are a real component (`TeamChart.vue`, nested lists), not an image: it follows the theme,
 reads out as a hierarchy, and turns into an indented list at phone width.
 
-Only the small team has a prompt. It makes the lead ask with `decision_request` for criteria and a
-limit on helper sessions before it starts any, gives the helpers auto-delete, and forbids outreach,
-purchases and publishing. A team of ten costs real money; the larger chart says to grow step by step.
+Only the small team has a prompt, in plain language without tool names ("ask me", "start a
+helper", "message me", "delete the helpers") — the agent knows its tools, the reader should not
+have to. It makes the lead ask for the criteria and how many helpers it may start (none, one or
+two; one helper combines research and review), gives the helpers auto-delete, and forbids
+outreach, purchases and publishing. The screen puts what to do and what it costs above the Copy
+button; the full text is behind "Show the full instructions". A team of ten costs real money; the larger chart says to grow step by step.
 
 Sharing a project with colleagues is labelled Enterprise; the guide states that sessions in a
 project are not shared with other people automatically, so nobody assumes their work is visible.

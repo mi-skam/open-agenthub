@@ -1,4 +1,5 @@
 import { api } from '../api.js'
+import { accountOptionLabel, accountsFor } from './agent.js'
 
 // The getting-started guide (#692, docs/onboarding-guide.md). Every visible text lives in this
 // file so a wording change is one edit here, not a hunt through the component.
@@ -9,11 +10,11 @@ const LOCAL_KEY = 'agenthub.onboarding'
 export const PATHS = [
   {
     key: 'build', icon: '</>', title: 'Build or improve something',
-    text: 'An agent works on your code or app and shows you every change before it is kept.'
+    text: 'For people who already have code: an agent works on your app and shows you what it changed.'
   },
   {
     key: 'browser', icon: '◎', title: 'Get a recurring browser task done',
-    text: 'An agent uses a real browser for research or data collection. You watch it live.'
+    text: 'An agent uses a real browser for research or data collection — once, or on a schedule.'
   },
   {
     key: 'assistant', icon: '☼', title: 'Set up a personal work assistant',
@@ -24,24 +25,35 @@ export const PATHS = [
 // Steps per path. `signin` is shared; `team` is the optional last screen of every path.
 export const STEPS = {
   build: ['goal', 'signin', 'git', 'session', 'outcome', 'team'],
-  browser: ['goal', 'signin', 'browser-demo', 'browser-can', 'outcome', 'team'],
+  browser: ['goal', 'signin', 'browser-demo', 'browser-can', 'schedule', 'outcome', 'team'],
   assistant: ['goal', 'signin', 'assistant-demo', 'reach', 'schedule', 'outcome', 'team']
+}
+
+export function nextStep(path, step) {
+  const steps = STEPS[path] || []
+  return steps[steps.indexOf(step) + 1] || null
 }
 
 export const PROMPTS = {
   build: 'Look at this repository and suggest the three smallest improvements with the biggest benefit. Explain each in two sentences. Ask me before you change anything.',
   browser: 'Collect five suitable offers for [what you need] from public pages. Make a comparison table with price, key facts and the source link for each. Do not sign in anywhere and do not buy anything.',
   assistant: 'Compare [3 concrete options] for [my goal]. First ask me about missing must-have criteria. Deliver a table with cost, fit and sources and a reasoned recommendation. Get my decision before you contact anyone, buy or publish anything.',
+  // Plain language on purpose: the agent knows its own tools; the person reading this should not
+  // have to. "Ask me" is what makes the agent use its question tool, which reaches Needs you.
   team: [
-    'You are the lead of a small team for one job: prepare a well-reasoned decision on [question]. Work in this project.',
-    '1. First ask me with decision_request for the must-have criteria and a limit: how many helper sessions you may start (at most 2) and when they must stop. Do not start any before I confirm.',
-    '2. After I confirm, start two helper sessions in this project with session_create, each with a clear description of its role and auto-delete after one day:',
-    '   - "Research": find 3 to 5 options with sources and report to you with agent_send.',
-    '   - "Reviewer": check the research for weak points and counter-arguments and report to you.',
-    '3. Collect their reports from your inbox, write a one-page decision (options, a table with cost, fit and sources, your recommendation, open risks) and send it to me.',
-    '4. Do not contact anyone outside this team, buy, sign in anywhere or publish anything. Ask me first.',
-    '5. When you are done, delete the helper sessions with session_delete and tell me.'
+    'You lead a small team with one job: prepare a well-reasoned decision on [question]. Work in this project.',
+    '1. First ask me for the must-have criteria and how many helpers you may start: none, one or two. Start no helper before I answer.',
+    '2. With none, do the research and the review yourself. With one, start one helper that finds the options and then checks them for weak points. With two, start a "Research" helper that finds 3 to 5 options with sources, and a "Reviewer" helper that checks them for weak points and counter-arguments. Start helpers in this project and let them delete themselves after one day.',
+    '3. Have the helpers message you their results. Then write me a one-page decision: the options, a table with cost, fit and sources, your recommendation and the open risks.',
+    '4. Do not contact anyone outside this team, buy anything, sign in anywhere or publish anything without asking me first.',
+    '5. When you are done, delete the helpers and tell me.'
   ].join('\n')
+}
+
+// A scheduled version of the first task, for the "Make it regular" step.
+export const SCHEDULED_PROMPTS = {
+  browser: 'Every Monday: collect five suitable offers for [what you need] from public pages and update the comparison table with price, key facts and source links. Tell me what changed since last week. Do not sign in anywhere and do not buy anything.',
+  assistant: 'Every weekday morning: give me a short summary of [topic or sources] and list anything I should decide today. Ask me before you contact anyone, buy or publish anything.'
 }
 
 // The small team is the first example; the larger one is an illustration only, which is why it
@@ -63,6 +75,8 @@ export const LARGE_TEAM = {
   ]
 }
 
+export const TOKEN_GUIDE_URL = 'https://open-agenthub.github.io/docs/git'
+
 // The demos run as ordinary sessions on the user's own account. They delete themselves two hours
 // after their last activity, so a demo that is walked away from does not linger in the list.
 export const DEMO_AUTO_DELETE_SECONDS = 2 * 60 * 60
@@ -75,6 +89,8 @@ export const DEMOS = {
   assistant: {
     step: 'assistant-demo',
     title: 'Demo · Assistant',
+    // Names the tool on purpose: the loop back to the guide (S10) depends on the question reaching
+    // Needs you, and a demo that asks in its own chat instead would leave the person waiting.
     prompt: 'Introduce yourself in three sentences as my work assistant. Then use decision_request to ask me which of these I want first: a short research summary, a draft e-mail, or a weekly to-do list. Do the one I choose in a few lines, then stop.'
   }
 }
@@ -129,6 +145,14 @@ export function markDone(state, step) {
   return state.done.includes(step) ? state : { ...state, done: [...state.done, step] }
 }
 
+// "Done" means the person got the path's result (started its task, or finished the path);
+// "Viewed" only that they looked at it. A tick for merely clicking Next promised too much.
+export function pathProgress(state, path) {
+  const done = state?.done || []
+  if (done.includes(`${path}:started`) || done.includes(`${path}:team`)) return 'done'
+  return done.some(step => step.startsWith(`${path}:`)) ? 'viewed' : null
+}
+
 // Opens by itself only for someone who has never seen it and owns no session yet: a person who
 // has been using AgentHub before this release must not be greeted by a tutorial.
 export function shouldAutoOpen({ stored, sessions }) {
@@ -136,9 +160,6 @@ export function shouldAutoOpen({ stored, sessions }) {
   return !(sessions || []).some(s => !s.accessRole || s.accessRole === 'Owner')
 }
 
-// Which of the two main agents the user can start right away, and how. Subscription wins when a
-// login is stored; with only a key, the demo uses the key; with nothing, Subscription lets the
-// session show its own sign-in card, which is the sign-in step in its real place.
 export function signInStatus(status = {}) {
   return {
     Claude: { subscription: !!status.claudeSubscription, apiKey: !!status.anthropicApiKey },
@@ -146,15 +167,42 @@ export function signInStatus(status = {}) {
   }
 }
 
-export function demoAgent(status = {}, allowed = ['Claude', 'Codex']) {
-  const s = signInStatus(status)
-  const ready = agent => s[agent].subscription || s[agent].apiKey
-  const agent = ['Claude', 'Codex'].find(a => allowed.includes(a) && ready(a)) || ['Claude', 'Codex'].find(a => allowed.includes(a)) || 'Claude'
-  const authMode = !s[agent]?.subscription && s[agent]?.apiKey ? 'ApiKey' : 'Subscription'
-  return { agent, authMode }
+export const DEMO_AGENTS = ['Claude', 'Codex']
+const PROVIDER = { Claude: 'Claude', Codex: 'Codex (OpenAI)' }
+
+// What a demo can run on, one option per stored login or key of an allowed agent. With nothing
+// stored, the person picks an agent and signs in inside the demo — never a silent choice of an
+// agent they cannot use (a Codex-only instance must not be offered Claude).
+export function demoAccountOptions({ status = {}, accounts = {}, allowed = DEMO_AGENTS } = {}) {
+  const agents = DEMO_AGENTS.filter(a => allowed.includes(a))
+  const signIn = signInStatus(status)
+  const ready = []
+  for (const agent of agents) {
+    const logins = accountsFor(accounts, agent).filter(a => !a.needsLogin)
+    for (const account of logins) {
+      ready.push({ key: `${agent}:sub:${account.id}`, agent, authMode: 'Subscription', credentialId: account.id, billing: 'plan',
+        label: `${PROVIDER[agent]} — ${accountOptionLabel(account)}` })
+    }
+    // An older backend has the flag but no account listing.
+    if (!logins.length && signIn[agent].subscription) {
+      ready.push({ key: `${agent}:sub`, agent, authMode: 'Subscription', credentialId: null, billing: 'plan', label: `${PROVIDER[agent]} — your plan` })
+    }
+    if (signIn[agent].apiKey) {
+      ready.push({ key: `${agent}:key`, agent, authMode: 'ApiKey', credentialId: null, billing: 'key', label: `${PROVIDER[agent]} — API key` })
+    }
+  }
+  if (ready.length) return ready
+  return agents.map(agent => ({ key: `${agent}:signin`, agent, authMode: 'Subscription', credentialId: null, billing: 'signin',
+    label: `${PROVIDER[agent]} — sign in when the demo opens` }))
 }
 
-export function demoPayload(kind, status, allowed) {
+export const BILLING_TEXT = {
+  plan: 'It counts against your plan’s usage limits.',
+  key: 'It is billed per use to your API key — usually a few cents.',
+  signin: 'You sign in to your plan when it opens; it then counts against your plan’s usage limits.'
+}
+
+export function demoPayload(kind, option, autoApprove) {
   const demo = DEMOS[kind]
   return {
     title: demo.title,
@@ -163,8 +211,27 @@ export function demoPayload(kind, status, allowed) {
     // (initialUi), exactly as New session does it.
     uiMode: 'terminal',
     prompt: demo.prompt,
-    ...demoAgent(status, allowed),
+    agent: option.agent,
+    authMode: option.authMode,
+    ...(option.credentialId ? { credentialId: option.credentialId } : {}),
+    autoApprove: !!autoApprove,
     autoDeleteAfterSeconds: DEMO_AUTO_DELETE_SECONDS,
     autoDeleteFrom: 'lastActivity'
   }
+}
+
+// The one line the bar over a demo session shows, from the session's real state rather than
+// from the fact that it was created.
+export function demoStatus(kind, session, { asked = false, answered = false } = {}) {
+  if (!session) return { tone: 'muted', text: 'This demo session is gone. Start it again from the guide.' }
+  if (answered) return { tone: 'ok', text: 'That’s it — your agent asked, you decided.' }
+  if (session.phase === 'Failed') return { tone: 'error', text: `The demo could not start${session.failureReason ? `: ${session.failureReason}` : '.'} You can skip this step.` }
+  if (session.phase === 'Pending' || !session.phase) return { tone: 'muted', text: 'Your demo agent is starting — this usually takes about 30 seconds.' }
+  if (kind === 'browser') {
+    return (session.browser?.phase || 'Stopped') === 'Running'
+      ? { tone: 'ok', text: 'The browser is open: watch it in the Browser pane. You can click into it at any time.' }
+      : { tone: 'muted', text: 'Your demo agent is opening its browser. The Browser pane appears as soon as it is ready.' }
+  }
+  if (asked) return { tone: 'warn', text: 'Your agent asked you something. Answer it under Needs you on Home.' }
+  return { tone: 'muted', text: 'Your agent is introducing itself. Its question will appear under Needs you on Home.' }
 }
