@@ -7,7 +7,14 @@ import { accountOptionLabel, accountsFor } from './agent.js'
 export const GUIDE_VERSION = 1
 const LOCAL_KEY = 'agenthub.onboarding'
 
+// The assistant comes first and is marked as the suggestion (#700): it needs neither code nor the
+// browser runtime, so it is the one path that works for everybody on every instance.
+export const SUGGESTED_PATH = 'assistant'
 export const PATHS = [
+  {
+    key: 'assistant', icon: '☼', title: 'Set up a personal work assistant',
+    text: 'Research, drafts and follow-ups. It keeps working when your laptop is closed.'
+  },
   {
     key: 'build', icon: '</>', title: 'Build or improve something',
     text: 'For people who already have code: an agent works on your app and shows you what it changed.'
@@ -16,10 +23,6 @@ export const PATHS = [
     key: 'browser', icon: '◎', title: 'Get a recurring browser task done',
     text: 'An agent uses a real browser for research or data collection — once, or on a schedule.'
   },
-  {
-    key: 'assistant', icon: '☼', title: 'Set up a personal work assistant',
-    text: 'Research, drafts and follow-ups. It keeps working when your laptop is closed.'
-  }
 ]
 
 // Steps per path. `signin` is shared; `team` is the optional last screen of every path.
@@ -48,6 +51,13 @@ export const PROMPTS = {
     '4. Do not contact anyone outside this team, buy anything, sign in anywhere or publish anything without asking me first.',
     '5. When you are done, delete the helpers and tell me.'
   ].join('\n')
+}
+
+// One finished row of the assistant's comparison (#700), so "a table with cost, fit and sources"
+// is something a person can picture before they start. Marked as an example in the guide.
+export const EXAMPLE_RESULT = {
+  columns: ['Option', 'Cost', 'Fit', 'Source'],
+  row: ['B · Online project board', '12 € per person and month', 'Meets 4 of 5 must-haves — no offline mode', 'example.com/pricing']
 }
 
 // A scheduled version of the first task, for the "Make it regular" step.
@@ -95,6 +105,13 @@ export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().get
   minutes -= shift * 1440
   const days = shift < 0 ? '0-4' : shift > 0 ? '2-6' : '1-5'
   return `${minutes % 60} ${Math.floor(minutes / 60)} * * ${days}`
+}
+// "Europe/Berlin, UTC+1": the zone the 8:00 is read in, so nobody has to guess whose morning it is.
+export function localZoneLabel(offsetMinutes = -new Date().getTimezoneOffset(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const sign = offsetMinutes < 0 ? '−' : '+'
+  const abs = Math.abs(offsetMinutes)
+  const offset = `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? `:${String(abs % 60).padStart(2, '0')}` : ''}`
+  return zone ? `${zone}, ${offset}` : offset
 }
 export function utcTimeOf(cron) {
   const [m, h] = cron.split(' ').map(Number)

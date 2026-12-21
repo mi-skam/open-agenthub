@@ -122,3 +122,49 @@ No step needs an admin. Where something depends on the operator, the guide says 
 sending a normal user into an admin page: no git service configured (a personal access token under
 Credentials instead), no chat relay enabled (the administrator can enable Telegram or Slack),
 agents the allowlist excludes are not offered.
+
+## Follow-up (#700): ready-made tasks, a glossary, and where the answer is
+
+**Ready-made tasks by job.** The first screen has four tasks below the paths — Office (a short
+briefing from pages the person follows), Sales (possible customers with public sources), Research
+(a question answered with sources), Personal (watch a price). Each is titled by its outcome, says
+what comes back, and ends in what the agent must not do. "Give an agent this task" opens New
+session with it; starting it records `template:<job>`, which the card shows as *Started*.
+
+- *Rejected: a fifth path.* A path is a sequence of screens the backend validates by name; a
+  ready-made task is one click to New session and needs no screens of its own.
+- *Rejected: tasks that need a connected mailbox or calendar.* Most instances have none, and a
+  first task that cannot work is worse than none. All four work on public pages.
+
+**"Every weekday at 8:00".** The toggle preselects Scheduled mode and a cron in New session, where
+the person still sees and can change both. Schedules are cron in UTC (the CronJob's `timeZone` is
+`Etc/UTC`), so 8:00 is converted with the browser's offset today, the weekdays move with it when
+the morning falls on the previous UTC day (8:00 Monday in Sydney is Sunday in UTC), and both the
+guide and New session show the zone and the UTC time and say that the run moves by an hour when the
+clocks change. *Rejected: a per-session time zone* — the CronJob supports one, but it is a backend
+and edit-dialog change for every schedule, not a guide change.
+
+The note under the toggle says what the code does, checked against `InternalController`: a
+scheduled run approves its own tools only when *Auto approve* is on; with it off, a tool its
+policy does not cover becomes a permission request that waits under Needs you. The guide shows the
+instance's default instead of promising either. The tasks' own rules ("do not buy anything") are
+what keeps a run in bounds in both cases.
+
+**Glossary.** *Agent*, *session*, *project* and *Needs you* are toggletips (`GlossaryTerm.vue`) on
+their first appearance **per screen**: Back, a resumed step and `/getting-started` all enter the
+guide in the middle, so "first in the guide" could not be known. A button that opens on click or
+tap, on mouse hover, closes on Escape, a click elsewhere or leaving with the mouse; the text sits in
+a `role="status"` region so it is announced. Escape is captured on the document while one is open,
+because on the first screen the guide's own Escape skips the guide.
+*Rejected: a `title` tooltip* — it shows neither on touch nor on keyboard focus. On a phone the
+word's padding grows to 44 px without changing the line height.
+
+**Where to find my answer tomorrow.** The first screen and "Make it regular" say where a result is
+the next day: Home, under "What your agents are up to", by the task's title; a question is at the
+top under Needs you. "Open Home" goes there with the bar back to the guide.
+
+**Suggested path and an example result.** The work assistant is first and marked *Suggested*: it
+needs neither code nor the browser runtime, so it is the one path that works everywhere. Its first
+task shows one finished row of the comparison (marked *example*, `example.com` as the source), so
+"a table with cost, fit and sources" is something one can picture; on a phone the row turns into
+labelled lines.

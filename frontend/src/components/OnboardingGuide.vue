@@ -4,8 +4,8 @@ import { api, config } from '../api.js'
 import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
-  BILLING_TEXT, DEMOS, DEMO_AGENTS, LARGE_TEAM, PATHS, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
-  WEEKDAY_HOUR, demoAccountOptions, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
+  BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
+  WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
 import TeamChart from './TeamChart.vue'
@@ -153,6 +153,7 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
 const weekday = ref({})
 const cron = weekdayCron()
 const utcTime = utcTimeOf(cron)
+const zone = localZoneLabel()
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
   emit('new', { prompt: t.prompt, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
@@ -183,11 +184,12 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
               <span class="path-icon" aria-hidden="true">{{ p.icon }}</span>
               <strong>{{ p.title }}</strong>
               <span>{{ p.text }}</span>
+              <span v-if="p.key === SUGGESTED_PATH" class="pill chip suggested" data-guide-suggested>Suggested</span>
               <span v-if="progress(p.key)" class="pill chip" :class="progress(p.key)" data-guide-progress>{{ progress(p.key) === 'done' ? 'Done' : 'Viewed' }}</span>
             </button>
           </li>
         </ul>
-        <p class="hint"><GlossaryTerm term="agent">Agents</GlossaryTerm> are AI tools such as Claude Code and Codex. They run on this AgentHub server and use <strong>your own</strong> AI account. Not sure? Start with the work assistant.</p>
+        <p class="hint"><GlossaryTerm term="agent">Agents</GlossaryTerm> are AI tools such as Claude Code and Codex. They run on this AgentHub server and use <strong>your own</strong> AI account. Not sure? Start with the suggested one.</p>
 
         <section class="templates" aria-labelledby="guide-templates">
           <h3 id="guide-templates">Or start from a ready-made task</h3>
@@ -203,7 +205,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
               </details>
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
                 <span>Every weekday at {{ WEEKDAY_HOUR }}:00 <small>· your time</small></span></label>
-              <p v-if="weekday[t.key]" class="small" data-guide-template-schedule-note>Runs Monday to Friday at {{ WEEKDAY_HOUR }}:00 your time ({{ utcTime }} UTC; schedules use UTC, so it moves by an hour when the clocks change). A scheduled run does not ask before each step — the rules in the task keep it in bounds.</p>
+              <p v-if="weekday[t.key]" class="small" data-guide-template-schedule-note>Runs Monday to Friday at {{ WEEKDAY_HOUR }}:00 your time ({{ zone }}) — {{ utcTime }} UTC, because schedules use UTC; when the clocks change it moves by an hour. Nobody watches a scheduled run: with <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) it acts without asking you; with it off, a step that needs your permission waits under Needs you. Either way, the rules in the task keep it in bounds.</p>
               <div class="actions template-actions">
                 <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Give an agent this task</button>
                 <span v-if="templateStarted(t.key)" class="pill chip done" data-guide-template-started>Started</span>
@@ -376,6 +378,16 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
           <p v-if="copied === `${path}:failed`" class="err" role="alert">Could not copy. Select the text and copy it.</p>
         </div>
         <p v-if="path === 'build'" class="hint">Pick your repository in the form before you start.</p>
+        <figure v-if="path === 'assistant'" class="example card" data-guide-example-result>
+          <figcaption><strong>What you get back</strong> <span class="pill muted-pill">example</span></figcaption>
+          <div class="example-scroll" tabindex="0" role="region" aria-label="Example result: one row of the comparison">
+            <table>
+              <thead><tr><th v-for="c in EXAMPLE_RESULT.columns" :key="c" scope="col">{{ c }}</th></tr></thead>
+              <tbody><tr><td v-for="(v, i) in EXAMPLE_RESULT.row" :key="i" :data-label="EXAMPLE_RESULT.columns[i]">{{ v }}</td></tr></tbody>
+            </table>
+          </div>
+          <p class="small">… one row per option, then a recommendation with its reasons.</p>
+        </figure>
       </template>
 
       <!-- Every path · projects and teams -->
@@ -443,6 +455,8 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .path-icon { font-family: var(--mono); font-size: 18px; color: var(--accent) !important; }
 .path .chip { margin-top: auto; font-size: 11px; }
 .chip.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.chip.suggested { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.path .chip.suggested { margin-top: 0; }
 .chip.viewed { color: var(--muted); background: var(--badge); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 0 0 14px; padding: 0; list-style: none; }
 .info { padding: 16px 18px; }
@@ -497,6 +511,14 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .template .toggle { margin: 0; }
 .template-actions { margin-top: auto; padding-top: 4px; }
 .job { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
+.example { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }
+.example figcaption { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+.example-scroll { overflow-x: auto; }
+.example-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.example table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.example th, .example td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.example th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--section-label); }
+.example p { margin: 8px 0 0; }
 .answer { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }
 .answer h3 { font-size: 15px; }
 .answer p { font-size: 13px; color: var(--muted); }
@@ -517,5 +539,10 @@ p { line-height: 1.5; margin: 0 0 10px; }
   .guide .link { min-width: 44px; }
   .choice { align-items: center; }
   .guide-foot button { flex: 1; }
+  /* One row of four columns does not fit a phone: each cell becomes a labelled line instead. */
+  .example thead { display: none; }
+  .example tr, .example td { display: block; }
+  .example td { border: none; padding: 2px 0; }
+  .example td::before { content: attr(data-label) ': '; color: var(--muted-2); }
 }
 </style>

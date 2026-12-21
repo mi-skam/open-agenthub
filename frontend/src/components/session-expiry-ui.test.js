@@ -80,7 +80,7 @@ describe('auto-delete in the session dialogs', () => {
   it('takes a scheduled task with its schedule from the getting-started guide (#700)', async () => {
     const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5' }, ...mountOptions })
     await flushPromises()
-    expect(wrapper.find('[data-new-schedule-local]').text()).toContain('8:00 your time')
+    expect(wrapper.find('[data-new-schedule-local]').text()).toMatch(/8:00 your time \(.*UTC.*\) = 07:00 UTC/)
     await wrapper.get('[data-submit]').trigger('click')
     expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 7 * * 1-5', prompt: 'Check prices' })
   })

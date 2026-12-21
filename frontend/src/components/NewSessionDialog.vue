@@ -21,7 +21,7 @@ import AutoDeleteCard from './AutoDeleteCard.vue'
 import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
-import { WEEKDAY_HOUR } from '../lib/onboarding.js'
+import { WEEKDAY_HOUR, localZoneLabel, utcTimeOf } from '../lib/onboarding.js'
 
 const emit = defineEmits(['project-updated', 'close', 'created'])
 // initialPrompt/initialMode/initialSchedule: a task handed over by the getting-started guide (#692, #700).
@@ -236,7 +236,7 @@ async function submit() {
         <div class="field" v-if="needsSchedule">
           <label>Schedule <span class="dim">— cron, UTC</span></label>
           <input v-model="form.schedule" class="mono short" placeholder="0 6 * * 1-5" />
-          <small v-if="initialSchedule && form.schedule === initialSchedule" class="hint" data-new-schedule-local>Every weekday at {{ WEEKDAY_HOUR }}:00 your time, from the getting-started guide.</small>
+          <small v-if="initialSchedule && form.schedule === initialSchedule" class="hint" data-new-schedule-local>Every weekday at {{ WEEKDAY_HOUR }}:00 your time ({{ localZoneLabel() }}) = {{ utcTimeOf(initialSchedule) }} UTC. Moves by an hour when the clocks change.</small>
         </div>
         <div class="field" v-if="needsPrompt || isInteractiveWorkspace">
           <label>Task <span class="dim">— {{ isInteractiveWorkspace ? 'optional first message' : 'what should the agent do?' }}</span></label>

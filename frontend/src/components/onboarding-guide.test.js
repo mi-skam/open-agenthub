@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, weekdayCron, utcTimeOf
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, weekdayCron, utcTimeOf, localZoneLabel
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -219,7 +219,8 @@ describe('the guide', () => {
     expect(pathProgress({ done: ['build:signin', 'build:started'] }, 'build')).toBe('done')
     const wrapper = open({ state: { ...emptyState(), done: ['build:signin', 'assistant:team'] } })
     const chips = wrapper.findAll('[data-guide-progress]').map(c => c.text())
-    expect(chips).toEqual(['Viewed', 'Done'])
+    // The assistant comes first (#700), then build.
+    expect(chips).toEqual(['Done', 'Viewed'])
   })
 })
 
@@ -285,7 +286,7 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
     expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
     await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
-    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('does not ask before each step')
+    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Nobody watches a scheduled run')
     await click(wrapper, '[data-guide-template-start="personal"]')
     expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
   })
@@ -314,6 +315,34 @@ describe('ready-made tasks by job (#700)', () => {
     const schedule = open()
     await toStep(schedule, 'assistant', 'Make it regular')
     expect(schedule.find('[data-guide-answer-home]').exists()).toBe(true)
+  })
+})
+
+describe('suggested path and example result (#700)', () => {
+  it('puts the work assistant first, marked as the suggestion', () => {
+    const wrapper = open()
+    const paths = wrapper.findAll('[data-guide-path]')
+    expect(paths[0].attributes('data-guide-path')).toBe('assistant')
+    expect(paths[0].find('[data-guide-suggested]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-guide-suggested]')).toHaveLength(1)
+  })
+
+  it('shows one finished comparison row, marked as an example, on the assistant’s first task', async () => {
+    const wrapper = open()
+    await toStep(wrapper, 'assistant', 'Your first real task')
+    const example = wrapper.get('[data-guide-example-result]')
+    expect(example.text()).toContain('example')
+    expect(example.findAll('tbody td').map(td => td.text())).toEqual(EXAMPLE_RESULT.row)
+    expect(example.findAll('tbody td').map(td => td.attributes('data-label'))).toEqual(EXAMPLE_RESULT.columns)
+    const browser = open()
+    await toStep(browser, 'browser', 'Your first real task')
+    expect(browser.find('[data-guide-example-result]').exists()).toBe(false)
+  })
+
+  it('names the time zone the 8:00 is read in', () => {
+    expect(localZoneLabel(60, 'Europe/Berlin')).toBe('Europe/Berlin, UTC+1')
+    expect(localZoneLabel(330, 'Asia/Kolkata')).toBe('Asia/Kolkata, UTC+5:30')
+    expect(localZoneLabel(-300, '')).toBe('UTC−5')
   })
 })
 
