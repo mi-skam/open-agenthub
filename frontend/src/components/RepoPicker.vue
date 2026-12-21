@@ -5,7 +5,7 @@ import { repoShortName } from '../lib/text.js'
 
 // v-model: array of { url, branch, providerId }
 const props = defineProps({ modelValue: { type: Array, default: () => [] } })
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'connected'])
 
 const repos = ref([...props.modelValue])
 watch(repos, v => emit('update:modelValue', v), { deep: true })
@@ -24,6 +24,7 @@ onMounted(async () => {
   if (!config.gitEnabled) return
   try {
     providers.value = (await api.gitProviders()).filter(p => p.connected)
+    emit('connected', providers.value.length > 0)
     if (providers.value.length) { provider.value = providers.value[0].id; search() }
   } catch (e) { /* ignore — manual entry still works */ }
 })

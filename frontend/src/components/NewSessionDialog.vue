@@ -7,6 +7,7 @@ import {
   policyPayload, toolsPlaceholder, commandsPlaceholder
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
+import DeveloperSettings from './DeveloperSettings.vue'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
 import InlineSecret from './InlineSecret.vue'
@@ -30,7 +31,8 @@ const MODES = [
   { key: 'Scheduled', hint: 'runs on a schedule (CronJob)' }
 ]
 const repos = ref([])
-const advOpen = ref(false)
+const developer = ref(null)
+const connected = ref(false)
 const credentialStatus = ref({})
 // Stored provider logins per agent, shown in the card from the first one.
 const providerAccounts = ref({})
@@ -135,7 +137,7 @@ async function submit() {
   error.value = ''
   if (form.value.mcpConfigJson.trim()) {
     try { JSON.parse(form.value.mcpConfigJson) }
-    catch { error.value = 'MCP config is not valid JSON.'; return }
+    catch { error.value = 'MCP config is not valid JSON.'; developer.value?.reveal(error.value); return }
   }
   if (creatingProject.value && (!newProjectName.value.trim() || newProjectName.value.trim().length > 80)) {
     error.value = 'Invalid project name or color.'
@@ -186,6 +188,7 @@ async function submit() {
     emit('created', session, form.value.uiMode)
   } catch (e) {
     error.value = String(e.message || e)
+    developer.value?.reveal(error.value)
   } finally {
     busy.value = false
   }
@@ -196,6 +199,7 @@ async function submit() {
   <div :class="embedded ? 'embed' : 'overlay'" @click.self="embedded || $emit('close')">
     <div :class="embedded ? 'embed-inner' : 'modal'">
       <h3 class="form-title">New session</h3>
+      <h4 class="general">General</h4>
 
       <div class="card sect">
         <div class="field">
@@ -253,12 +257,6 @@ async function submit() {
       </div>
 
       <div class="card sect">
-        <label>Repositories <span class="dim">— optional, pick one or more</span></label>
-        <RepoPicker v-model="repos" />
-        <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
-      </div>
-
-      <div class="card sect">
         <label class="check">
           <input type="checkbox" v-model="form.autoApprove" :disabled="loadingDefaults" data-new-auto-approve />
           <span><b>Auto approve</b> — run tools without asking. Recommended only for non-root containers.</span>
@@ -271,12 +269,13 @@ async function submit() {
 
       <AutoDeleteCard v-model="autoDelete" :scheduled="needsSchedule" />
 
-      <div class="card adv">
-        <button type="button" class="adv-head" data-advanced :aria-expanded="advOpen" @click="advOpen = !advOpen">
-          <span><b>Advanced</b><span class="dim adv-sub">policy, MCP, container, resources</span></span>
-          <span class="dim">{{ advOpen ? '▾' : '▸' }}</span>
-        </button>
-        <div v-if="advOpen" class="adv-body">
+      <DeveloperSettings ref="developer" :connected="connected">
+        <div class="card sect">
+          <label>Repositories <span class="dim">— optional, pick one or more</span></label>
+          <RepoPicker v-model="repos" @connected="connected = $event" />
+          <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
+        </div>
+        <div class="card sect">
           <div v-if="needsPrompt" class="policy-block">
             <p class="policy-note">Automation is default-deny. Add one entry per line; empty fields allow nothing in that category.</p>
             <p v-if="form.agent === 'Claude'" class="policy-note" data-claude-command-semantics>
@@ -315,16 +314,16 @@ async function submit() {
           </div>
           <div class="field">
             <label>Extra tools <span class="dim">— MCP servers the agent can use (.mcp.json)</span></label>
-            <textarea v-model="form.mcpConfigJson" placeholder='{ "mcpServers": { "docs": { "url": "https://mcp.example.com/sse" } } }'></textarea>
+            <textarea data-mcp-config v-model="form.mcpConfigJson" placeholder='{ "mcpServers": { "docs": { "url": "https://mcp.example.com/sse" } } }'></textarea>
           </div>
-          <div class="field"><label>Container image</label><input v-model="form.image" class="mono" placeholder="default agent image" /></div>
+          <div class="field"><label>Container image</label><input data-image v-model="form.image" class="mono" placeholder="default agent image" /></div>
           <SessionResourceFields v-model="resources" />
           <label class="check">
-            <input type="checkbox" v-model="form.runAsRoot" />
+            <input data-root type="checkbox" v-model="form.runAsRoot" />
             <span><b>Run as root</b> — only if the task needs system packages (apt, npm&nbsp;-g, …)</span>
           </label>
         </div>
-      </div>
+      </DeveloperSettings>
 
       <p v-if="projectNotice" role="status" data-project-notice>{{ projectNotice }}</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
@@ -342,6 +341,7 @@ async function submit() {
 .overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50; }
 .modal { width: 680px; max-width: 100%; background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius-lg); padding: 22px; }
 .embed-inner { max-width: 720px; }
+.general { margin: 0 0 16px; }
 .form-title { font-size: 20px; margin: 0 0 16px; }
 .sect { padding: 18px 20px; margin-bottom: 16px; }
 .field.last { margin-bottom: 0; }
@@ -354,11 +354,6 @@ async function submit() {
 .mono { font-family: var(--mono); font-size: 13px; }
 .short { width: 200px; }
 .task { font-family: var(--ui); font-size: 14px; min-height: 90px; }
-.adv { overflow: hidden; margin-bottom: 16px; }
-.adv-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border: none; background: none; border-radius: 0; font-size: 13px; color: var(--text); }
-.adv-head:hover { background: var(--hover); }
-.adv-sub { margin-left: 10px; font-size: 12px; }
-.adv-body { padding: 14px 20px 20px; border-top: 1px solid var(--border); }
 .policy-block { margin-bottom: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .policy-note { margin: 0 0 12px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
 .grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }
