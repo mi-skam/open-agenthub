@@ -3,6 +3,7 @@
 // Run against a signed-in session browser (see README.md):
 //   CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 SELECT=<session id> OUT=<dir> SIDE=before node rows.cjs
 const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { CDP, UI, SELECT, OUT = '.', SIDE = 'run' } = process.env
 
@@ -87,7 +88,7 @@ function measure() {
       entry.focused = (await page.evaluate(measure)).find(r => r.active)
       entry.layoutShiftOnFocus = before !== JSON.stringify(await page.evaluate(geometry))
       await page.screenshot({ path: `${OUT}/${shot}-focus.png` })
-      const more = row.locator('[aria-label="More session actions"]')
+      const more = row.locator('button[aria-label="More session actions"]')
       if (await more.count()) {
         await more.focus()
         await page.keyboard.press('Enter')
@@ -102,6 +103,23 @@ function measure() {
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride'); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 })
   fs.writeFileSync(`${OUT}/${SIDE}-rows.json`, JSON.stringify(results, null, 1))
+  if (SIDE === 'after') for (const entry of results) {
+    const desktop = entry.screen === '1440-mouse'
+    if (desktop) {
+      assert.equal(entry.layoutShiftOnHover, false)
+      assert.equal(entry.layoutShiftOnFocus, false)
+      assert.equal(entry.menu.length, 7)
+      assert.ok(entry.menu.every(b => b.target && b.w >= 24 && b.h >= 24))
+    }
+    for (const row of desktop ? [entry.hovered, entry.focused] : [entry.rows.find(r => r.active)]) {
+      assert.equal(row.titleCovered, 0)
+      assert.equal(row.statusCovered, 0)
+      assert.ok(row.titleTappable && row.titleTextWidth > 0)
+      assert.equal(row.buttons.length, desktop ? 2 : 6)
+      const min = desktop ? 24 : 44
+      assert.ok(row.buttons.every(b => b.target && b.w >= min && b.h >= min))
+    }
+  }
   await browser.close().catch(() => {})
   process.exit(0)
 })().catch(e => { console.error(e); process.exit(1) })

@@ -13,6 +13,7 @@ const props = defineProps({
   // 'up' where the bar sits at the bottom of the view (#648), else the panel would open off screen.
   placement: { type: String, default: 'down' }
 })
+const opensUp = ref(false)
 const open = ref(false)
 const root = ref(null)
 const button = ref(null)
@@ -25,6 +26,12 @@ const panelId = `session-menu-${Math.random().toString(36).slice(2, 10)}`
 const focusable = () => focusableIn(panel.value)
 
 async function toggle() {
+  // The sidebar clips overflow. A menu on its last visible row needs to open back into the list.
+  if (!open.value && props.placement === 'sidebar') {
+    const bounds = root.value.closest('.side-sessions')?.getBoundingClientRect()
+    const trigger = button.value.getBoundingClientRect()
+    opensUp.value = bounds && trigger.top - bounds.top > bounds.bottom - trigger.bottom
+  }
   open.value = !open.value
   if (open.value) { await nextTick(); (focusable()[0] || panel.value)?.focus() }
 }
@@ -69,7 +76,7 @@ defineExpose({ close })
     </button>
     <!-- v-show, not v-if: the items keep their state and the components inside (the account
          picker, the outdated-image action) stay mounted while the menu is closed. -->
-    <div v-show="open" :id="panelId" ref="panel" class="panel" :class="placement" role="group" :aria-label="label" tabindex="-1" data-session-menu-panel
+    <div v-show="open" :id="panelId" ref="panel" class="panel" :class="[placement, { up: opensUp }]" role="group" :aria-label="label" tabindex="-1" data-session-menu-panel
       @click="$event.target.closest('[data-menu-closes]') && close()">
       <slot />
     </div>
