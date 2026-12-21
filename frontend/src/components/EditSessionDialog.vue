@@ -10,9 +10,11 @@ import {
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
+import InlineSecret from './InlineSecret.vue'
+import { useInlineSecret } from '../lib/inline-secret.js'
 import SecretGrantsPicker from './SecretGrantsPicker.vue'
 import SecretConflictNote from './SecretConflictNote.vue'
-import { secretIdsChange, secretOptions, secretSelectionFor, chosenSecrets, secretConflicts } from '../lib/secrets.js'
+import { secretIdsChange, secretOptions, chosenSecrets, secretConflicts } from '../lib/secrets.js'
 import AgentDecisionCard from './AgentDecisionCard.vue'
 import AutoDeleteCard from './AutoDeleteCard.vue'
 import SystemPromptField from './SystemPromptField.vue'
@@ -21,7 +23,7 @@ import { canApplyNow, resourceForm, resourcePayload, resourcesChanged } from '..
 
 const progress = useProgressWarnings()
 const props = defineProps({ session: Object, projects: Array, embedded: { type: Boolean, default: false } })
-const emit = defineEmits(['close', 'updated'])
+const emit = defineEmits(['project-updated', 'close', 'updated'])
 
 const f = ref({})
 const resources = ref(resourceForm(null))
@@ -109,9 +111,8 @@ const selectedSecrets = ref([])
 // Refused by the hub too; disabling the button keeps the owner from finding out only afterwards (#253).
 const chosen = computed(() => chosenSecrets(storedSecrets.value, selectedSecrets.value, selectedGrants.value))
 const secretClash = computed(() => secretConflicts(chosen.value).length > 0)
-watch([secrets, () => props.session.id], ([options]) => {
-  selectedSecrets.value = secretSelectionFor(props.session.secretIds, options, !!selectedProject.value)
-}, { immediate: true })
+const { secretOpen, secretsLoaded, secretCreated } = useInlineSecret(
+  selectedProject, storedSecrets, secrets, selectedSecrets, selectedGrants, () => props.session.secretIds, emit)
 
 onMounted(async () => {
   try { credentialStatus.value = await api.getCredentialStatus() } catch { /* advisory only */ }
@@ -121,7 +122,10 @@ onMounted(async () => {
     allowedAgents.value = allowed?.agents || []
   } catch { /* keep unrestricted catalog */ }
   try { savedMcpServers.value = await api.mcpServers() } catch { /* library is optional */ }
-  try { storedSecrets.value = (await api.listSecrets()) || [] } catch { /* older backend: no secrets */ }
+  try {
+    storedSecrets.value = (await api.listSecrets()) || []
+    secretsLoaded.value = true
+  } catch { /* older backend: no secrets */ }
 })
 
 watch(ephemeralUrl, (url) => {
@@ -234,7 +238,9 @@ async function save() {
         </div>
         <SystemPromptField v-model="f.systemPrompt" :readonly="scheduled"
           readonly-hint="Fixed by the CronJob spec — delete and recreate the session to change it." />
-        <div class="field last"><label>Project</label><select v-model="f.projectId"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
+        <div class="field last"><label>Project</label><select v-model="f.projectId" :disabled="secretOpen"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
+        <InlineSecret v-if="secretsLoaded && !scheduled && !session.sharedBy" v-model:open="secretOpen"
+          :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
         <SecretGrantsPicker v-if="!scheduled" v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" :effective="session.effectiveSecrets || []" />
         <SecretConflictNote v-if="!scheduled" :secrets="chosen" />
@@ -351,7 +357,7 @@ async function save() {
       </p>
       <p v-if="error" class="err">{{ error }}</p>
       <div class="row">
-        <button class="primary" data-submit :disabled="busy || secretClash" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
+        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span v-if="!(offerRestart && restartNow)" class="dim note-inline">{{ scheduled ? 'Schedule changes apply to future runs; active Jobs keep running.' : 'Changes apply on next agent turn — the session keeps running.' }}</span>
       </div>
@@ -385,7 +391,7 @@ async function save() {
 .ephemeral-row input[data-ephemeral-name] { width: 180px; max-width: 100%; }
 .ephemeral-save { margin: 0; align-items: center; }
 .ephemeral-save input { margin-top: 0; }
-.row { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+.row { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
 .note-inline { font-size: 12px; }
 .err { color: var(--danger); font-family: var(--mono); font-size: 12px; }
 .warn { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--warn); }
@@ -405,6 +411,7 @@ async function save() {
 .restart-later { margin: 10px 0 0; }
 @media (max-width: 760px) {
   .grid3 { grid-template-columns: 1fr; }
+  .row button { min-height: 44px; }
   .row { align-items: stretch; flex-wrap: wrap; }
   .note-inline { flex-basis: 100%; }
 }
