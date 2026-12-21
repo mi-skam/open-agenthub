@@ -632,3 +632,15 @@ not rewritten. Values transformed into other encodings are outside literal-value
 
 `tests/RuntimeCredentialMaskProof/` exercises the real session transport, upload, replay,
 unchanged owner input echo, and the concrete backend hook relay boundary against a stand-in hub.
+
+### Creating a secret while configuring a session (#688)
+
+The inline form saves through the same owner store as Settings. Only the returned metadata
+enters the picker. Putting values on the session request would duplicate validation and carry
+credentials into a payload used for other purposes. Cancelling the session leaves the stored
+secret in place. Deleting it automatically could revoke access somebody has since granted.
+
+A personal save adds a non-inheriting grant. Only an explicit project choice also updates the
+existing project's selection, which can affect other sessions immediately. A failed second
+write keeps the saved entry available and warns the owner to check project access. Repeating
+the store write would create a second secret with the same name.
