@@ -268,3 +268,16 @@ bar with warnings, then checks the open popover separately so it cannot hide a m
   so Stop's arrival took its width from the model and account chips, and their text shifted at
   every turn start and end. Rejected: an animated width, which moves the same chips, only more
   slowly. The empty slot costs one control's width at the right edge, next to Send.
+- **Runtimes without turn hooks keep Stop while connected.** Their activity comes from recent
+  terminal output only, so Stop would vanish during a quiet tool run and flash on an idle redraw.
+  Rejected: the same output rule as the activity line. Rejected: hiding Stop entirely there,
+  which would remove the only interrupt from the Workspace.
+- **Chat mode: the activity line sits above the composer**, as in the terminal session's Workspace,
+  through a `WorkspaceStream` slot. Mounted under the composer, it moved the whole input row 28 px
+  up at every turn start and back at its end (review of #689), so a tap aimed at Send landed
+  elsewhere.
+- **A focused Stop that hides hands focus to the text field.** Left alone, focus fell to the page
+  body, and the next keystroke went nowhere.
+- **Ctrl+C ends the turn for Claude.** The terminal composer's Stop sends it. Claude cancels the
+  turn without a Stop hook, and the driver counted only Escape, so Stop and "Working…" stayed
+  until the next prompt. That bug predates #686; the hidden-when-idle Stop made it visible.
