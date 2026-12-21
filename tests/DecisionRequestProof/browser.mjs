@@ -63,12 +63,16 @@ check((await page.locator('[data-nav-needs-you]').innerText()).trim() === '2', '
 const order = await page.locator('[data-inbox-item]').evaluateAll(nodes => nodes.map(n => n.dataset.inboxItem));
 check(order[0] === `approval:${perm}` && order[1] === `decision:${decision.id}`, 'the urgent items come first, the approval before the decision', order.join(', '));
 await page.screenshot({ path: path.join(out, 'inbox-owner-desktop.png') });
+// A narrow mouse window keeps compact controls. Exercise the actual touch layout.
+const driver = await context.newCDPSession(page);
+await driver.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 await page.setViewportSize({ width: 390, height: 844 });
 await page.screenshot({ path: path.join(out, 'inbox-owner-phone.png'), fullPage: true });
 const phoneButton = await item.locator('[data-inbox-option="0"]').boundingBox();
 const phoneRow = await item.locator('.actions').boundingBox();
 check(phoneButton && phoneButton.height >= 44 && phoneButton.width >= phoneRow.width * 0.95, 'on a phone each answer is a full-width 44 px target',
   phoneButton && `${Math.round(phoneButton.width)}×${Math.round(phoneButton.height)} in a ${Math.round(phoneRow.width)} px row`);
+await driver.detach();
 await page.setViewportSize({ width: 1440, height: 900 });
 
 // Keyboard only: "a" allows the selected approval, "2" picks the decision's second option.

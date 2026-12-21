@@ -53,8 +53,12 @@ answering it here in the meantime gets 409 and the item is dropped with a note.
 
 The list takes focus on Home: `j`/`k` (or the arrow keys) move, `1`–`9` choose a decision's
 option, `t` focuses its text field, `a` allows, `A` always allows, `d` denies, `o`/Enter opens the
-session. Shortcuts are ignored while typing. Below 560 px every button takes a full row with a
-44 px tap target.
+session. Shortcuts are ignored while typing. The inbox and banner share the control tokens from #667.
+With a mouse, single-line controls are 26 px high. A coarse pointer gets the full 44 px
+hit area in the layout because extending into the gap risks overlap when options wrap.
+A width breakpoint alone missed tablets and enlarged narrow mouse windows. On touch screens
+up to 560 px wide, only standalone choices take a full row. Giving Send the same width
+left the adjacent text field barely wider than its padding.
 
 ## In the session
 
