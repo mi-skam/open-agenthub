@@ -1012,7 +1012,7 @@ function interruptWorkspaceAgent() {
         <SecretRestartNote v-if="secretProblems" menu :session="session" @restarted="emit('runtime-updated')" />
         <div v-for="p in gitSignIn.refused.value" :key="p.id" class="menu-info" :data-git-sign-in="p.id">
           <strong>{{ p.displayName }} sign-in expired</strong>
-          {{ p.displayName }} no longer accepts your stored sign-in, so git and the CLI fail against it. The running session picks up a new sign-in without a restart.
+          <span>{{ p.displayName }} no longer accepts your stored sign-in, so git and the CLI fail against it. The running session picks up a new sign-in without a restart.</span>
           <button type="button" class="menu-item" data-git-sign-in-button @click="gitSignIn.signIn(p)">Sign in to {{ p.displayName }} again</button>
           <small v-if="gitSignIn.error.value" class="problem-error" role="alert">{{ gitSignIn.error.value }}</small>
         </div>
@@ -1160,7 +1160,7 @@ function interruptWorkspaceAgent() {
 .problems :deep(.menu-info code) { font-family: var(--mono); font-size: 12px; }
 .problem-error { color: var(--danger); font-family: var(--mono); font-size: 11px; }
 .menu-secrets summary { min-height: 24px; line-height: 24px; cursor: pointer; }
-.menu-secrets { display: flex; flex-direction: column; gap: 2px; }
+.menu-secrets .menu-meta { display: block; margin-top: 2px; }
 .menu-secrets code { font-family: var(--mono); font-size: 11px; }
 .problems :deep(.panel) { max-width: min(320px, calc(100vw - 80px)); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }

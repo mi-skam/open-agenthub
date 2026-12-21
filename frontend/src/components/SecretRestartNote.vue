@@ -64,20 +64,21 @@ async function restart() {
   <template v-if="menu">
     <div v-if="session.secretsWithdrawn" class="menu-info" :data-secrets-withdrawn-note="session.id">
       <strong>Secrets withdrawn</strong>
-      An update could not be written, so the session has no secret files<template v-if="session.mode === 'Scheduled'"> and its next runs no variables</template>
-      until they are written again.
+      <span>An update could not be written, so the session has no secret files<template v-if="session.mode === 'Scheduled'"> and its next runs no variables</template>
+        until they are written again.</span>
       <button type="button" class="menu-item" :disabled="resyncing" data-secrets-resync @click="resync">{{ resyncing ? 'Retrying…' : 'Write secrets again' }}</button>
       <small v-if="resyncError" class="err" role="alert">{{ resyncError }}</small>
     </div>
     <div v-if="session.scheduleSecretsOutdated" class="menu-info" :data-schedule-secrets-note="session.id">
       <strong>Schedule has old secrets</strong>
-      The next run would start with the previous secret variables; its schedule could not be updated.
+      <span>The next run would start with the previous secret variables; its schedule could not be updated.</span>
       <button type="button" class="menu-item" :disabled="busy" data-schedule-secrets-update @click="restart">{{ busy ? 'Updating…' : 'Update schedule' }}</button>
       <small v-if="error" class="err" role="alert">{{ error }}</small>
     </div>
     <div v-else-if="session.secretsPendingRestart" class="menu-info" :data-secret-restart-note="session.id">
       <strong>Restart to apply secret changes</strong>
-      The running agent still has the previous secret variables<template v-if="!session.secretsWithdrawn">; files in <code>~/.secrets</code> are already current</template>.
+      <!-- One span: the panel's entry is a flex column, and loose text around <code> would become three items. -->
+      <span>The running agent still has the previous secret variables<template v-if="!session.secretsWithdrawn">; files in <code>~/.secrets</code> are already current</template>.</span>
       <button v-if="canApplyNow(session)" type="button" class="menu-item" :class="{ armed }" :disabled="busy" data-secret-restart
         @click="restart">{{ busy ? 'Restarting…' : armed ? 'Really restart? A turn in progress is interrupted' : 'Restart now' }}</button>
       <span v-else class="later">Not running interactively: they apply at its next start.</span>

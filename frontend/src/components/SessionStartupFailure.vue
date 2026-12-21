@@ -41,6 +41,8 @@ strong { color: var(--danger); font-size: 13px; }
 header button { margin-left: auto; font-size: 12px; }
 .compact { margin: 0; border: none; background: none; }
 .compact header { padding: 0 0 4px; border-bottom: none; }
+.compact header button { min-height: 24px; }
+@media (pointer: coarse) { .compact header button { min-height: 44px; } }
 .compact pre { padding: 6px 0 0; max-height: 30vh; }
 .copy-error { flex-basis: 100%; color: var(--danger); font-size: 11px; }
 /* The mono face draws != as a single ≠ glyph; someone retyping a flag from the diagnostic must see the characters that are there. */
