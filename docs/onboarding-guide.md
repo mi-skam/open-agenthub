@@ -140,7 +140,8 @@ session with it; starting it records `template:<job>`, which the card shows as *
 the person still sees and can change both. Schedules are cron in UTC (the CronJob's `timeZone` is
 `Etc/UTC`), so 8:00 is converted once, with the browser's offset on the day the task is created,
 and the weekdays move with it when the morning falls on the previous UTC day (8:00 Monday in Sydney
-is Sunday in UTC). The toggle is therefore labelled with the UTC time it really sets, and the guide and
+is Sunday in UTC). The toggle is therefore labelled with the UTC days and time it really sets ("Sun–Thu at
+22:00 UTC · Mon–Fri 8:00 your time now" in Sydney), and the guide and
 New session name the zone and the local time now *and* after the next clock change, read from the
 browser's January and July offsets ("07:00 UTC · 8:00 your time now, 9:00 after the clocks change"
 for Berlin in winter). *Rejected for #700: a per-session time zone.* The CronJob supports

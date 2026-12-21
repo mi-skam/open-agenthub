@@ -5,7 +5,7 @@ import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
   BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
-  RUN_COST_TEXT, WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, afterClockChange, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
+  RUN_COST_TEXT, WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, afterClockChange, utcDaysOf, LOCAL_DAYS, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
 import TeamChart from './TeamChart.vue'
@@ -155,6 +155,7 @@ const cron = weekdayCron()
 const utcTime = utcTimeOf(cron)
 const zone = localZoneLabel()
 const laterLocal = afterClockChange(cron)
+const utcDays = utcDaysOf(cron)
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
   emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
@@ -208,10 +209,10 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
                 <pre tabindex="0" :aria-label="`Task: ${t.title}`" data-guide-template-prompt>{{ t.prompt }}</pre>
               </details>
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
-                <span>Every weekday at {{ utcTime }} UTC <small>· {{ WEEKDAY_HOUR }}:00 your time now<template v-if="laterLocal">, {{ laterLocal }} after the clocks change</template></small></span></label>
+                <span>{{ utcDays }} at {{ utcTime }} UTC <small>· {{ LOCAL_DAYS }} {{ WEEKDAY_HOUR }}:00 your time now<template v-if="laterLocal">, {{ laterLocal }} after the clocks change</template></small></span></label>
               <div v-if="weekday[t.key]" class="small schedule-note" data-guide-template-schedule-note>
-                <p>Every weekday at {{ utcTime }} UTC — that is {{ WEEKDAY_HOUR }}:00 in {{ zone }} now<template v-if="laterLocal">, and {{ laterLocal }} after the clocks change</template>. Schedules run in UTC: your {{ WEEKDAY_HOUR }}:00 is converted once, when you create the task, and the UTC time stays fixed. You can change it in the form.</p>
-                <p>Scheduled runs work unattended. With <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) the agent uses its tools without asking; with it off, a step that needs your permission waits under Needs you for a limited time and is not done if nobody answers. These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>
+                <p>Runs {{ utcDays }} at {{ utcTime }} UTC — that is {{ LOCAL_DAYS }} at {{ WEEKDAY_HOUR }}:00 in {{ zone }} now<template v-if="laterLocal">, and {{ laterLocal }} after the clocks change</template>. Schedules run in UTC: your {{ WEEKDAY_HOUR }}:00 is converted once, when you create the task, and the UTC time stays fixed. You can change it in the form.</p>
+                <p>Scheduled runs work unattended. With <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) tool-approval requests handled by AgentHub are approved automatically; the agent’s own checks and MCP restrictions still apply. With it off, requests that need approval wait for the session owner for a limited time — under Needs you, for agents that send them to AgentHub; unanswered requests expire and the requested action is denied. These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>
                 <p v-if="loaded && !hasStoredCredential" class="warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs. A key your administrator provides also works.</p>
               </div>
               <div class="actions template-actions">

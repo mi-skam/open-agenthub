@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel, afterClockChange
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel, afterClockChange, utcDaysOf
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -287,7 +287,7 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
     // What a run costs is on the screen before anything is switched on.
     expect(wrapper.get('.templates').text()).toContain(RUN_COST_TEXT)
-    expect(wrapper.get('[data-guide-template="personal"] label').text()).toContain(`${utcTimeOf(weekdayCron())} UTC`)
+    expect(wrapper.get('[data-guide-template="personal"] label').text()).toContain(`${utcDaysOf(weekdayCron())} at ${utcTimeOf(weekdayCron())} UTC`)
     await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
     expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
     await click(wrapper, '[data-guide-template-start="personal"]')
@@ -320,6 +320,9 @@ describe('ready-made tasks by job (#700)', () => {
     expect(weekdayCron(8, 600)).toBe('0 22 * * 0-4') // Sydney: Monday 8:00 is Sunday 22:00 UTC
     expect(weekdayCron(8, 840)).toBe('0 18 * * 0-4')
     expect(utcTimeOf('30 2 * * 1-5')).toBe('02:30')
+    // The label names the UTC days the schedule really runs on.
+    expect(utcDaysOf(weekdayCron(8, 600))).toBe('Sun–Thu')
+    expect(utcDaysOf(weekdayCron(8, 60))).toBe('Mon–Fri')
   })
 
   it('says where tomorrow’s answer is and opens Home', async () => {

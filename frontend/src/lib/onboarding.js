@@ -124,6 +124,11 @@ export function afterClockChange(cron, year = new Date().getFullYear(), nowOffse
   const local = (((h * 60 + m + other) % 1440) + 1440) % 1440
   return `${Math.floor(local / 60)}:${String(local % 60).padStart(2, '0')}`
 }
+// The days a converted schedule really runs on in UTC: east of UTC a local Monday morning can be
+// Sunday in UTC, and calling that "every weekday" in UTC would be wrong.
+const UTC_DAYS = { '1-5': 'Mon–Fri', '0-4': 'Sun–Thu', '2-6': 'Tue–Sat' }
+export function utcDaysOf(cron) { return UTC_DAYS[cron.split(' ')[4]] || cron.split(' ')[4] }
+export const LOCAL_DAYS = 'Mon–Fri'
 export function utcTimeOf(cron) {
   const [m, h] = cron.split(' ').map(Number)
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
