@@ -333,7 +333,6 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         :aria-activedescendant="menuOpen ? `slash-${sessionId}-${menuIndex}` : undefined"
         @keydown="keydown" @input="trackCaret" @click="trackCaret" @keyup="trackCaret" @paste="pasteFiles"></textarea>
       </div>
-      <span v-if="ghost" class="suggestion-hint" role="status">→ or Tab to accept suggestion</span>
       <div class="composer-controls">
         <input v-if="attach" ref="fileInput" class="file-input" type="file" multiple
           @change="addFiles($event.target.files); $event.target.value = ''">
@@ -347,7 +346,12 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         <slot name="controls" />
         <!-- No connection text here (#648): cut to "Claude · di…" on a phone it said nothing. The
              session bar's dot carries the state, and the hint under the composer says what to do. -->
-        <span class="controls-gap"></span>
+        <!-- The suggestion hint lives in the row's flexible gap (#703): as a line of its own under the
+             field it pushed the field up by 16 px each time a suggestion came or went. The gap only
+             takes leftover width, so the hint truncates instead of moving a control. The status is
+             always mounted, because a live region that is inserted together with its text is not
+             announced. -->
+        <span class="controls-gap suggestion-hint" role="status" data-suggestion-hint>{{ ghost ? '→ or Tab to accept suggestion' : '' }}</span>
         <!-- Stop and Send are marks only, at every width (#665, owner): their words made the row too
              wide for one line. Each keeps its name for a screen reader and as a tooltip. Stop is there
              only while a turn runs (#686). -->
@@ -375,7 +379,6 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
 .composer-card { padding: 8px 10px 6px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer-input { position: relative; }
 .composer-ghost { position: absolute; inset: 0; pointer-events: none; color: var(--muted-3); white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.6 var(--ui); }
-.suggestion-hint { color: var(--muted-3); font-size: 10px; }
 textarea { position: relative; display: block; width: 100%; min-height: 24px; max-height: 240px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
 textarea:focus { outline: none; }
 /* One line high while empty (#665): the placeholder is cut rather than wrapped into a scrolled
@@ -390,6 +393,7 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
 .composer-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--composer-gap);
   margin-top: max(4px, calc((var(--composer-hit) - var(--composer-target)) / 2)); color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .controls-gap { flex: 1 1 0; min-width: 0; }
+.suggestion-hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-3); font-size: 10px; line-height: 1.5; pointer-events: none; }
 button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
