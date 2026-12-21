@@ -44,9 +44,26 @@ async function run() {
         const valid = await page.evaluate(({ enabled, theme }) =>
           matchMedia('(pointer: coarse)').matches === enabled && document.documentElement.dataset.theme === theme &&
           document.documentElement.scrollWidth <= innerWidth, { enabled, theme })
-        const pass = valid && controls.length === (banner ? 4 : 7) &&
+        let keyboard = true
+        for (const row of await root.locator('.actions').all()) {
+          const fields = row.locator('button,input')
+          await fields.first().focus()
+          // Return by keyboard so the first button also matches :focus-visible.
+          await page.keyboard.press('Tab')
+          await page.keyboard.press('Shift+Tab')
+          for (const [index, field] of (await fields.all()).entries()) {
+            if (index) await page.keyboard.press('Tab')
+            keyboard &&= await field.evaluate(el => {
+              const style = getComputedStyle(el)
+              return document.activeElement === el && (el.matches('input')
+                ? style.borderColor === getComputedStyle(el.closest('.actions').querySelector('.primary')).borderColor
+                : el.matches(':focus-visible') && parseFloat(style.outlineWidth) > 0)
+            })
+          }
+        }
+        const pass = keyboard && valid && controls.length === (banner ? 4 : 7) &&
           controls.every(c => !c.misses && c.bottom <= height && c.height === (enabled ? 44 : 26))
-        results.push({ name, size, controls, pass })
+        results.push({ name, size, controls, keyboard, pass })
         console.log(name, size, controls.map(c => c.height + '/' + c.misses).join(' '), pass)
       }
     }
