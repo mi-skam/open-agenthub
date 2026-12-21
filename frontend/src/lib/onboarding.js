@@ -114,6 +114,16 @@ export function localZoneLabel(offsetMinutes = -new Date().getTimezoneOffset(), 
   const offset = `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? `:${String(abs % 60).padStart(2, '0')}` : ''}`
   return zone ? `${zone}, ${offset}` : offset
 }
+// The local time the same UTC schedule runs at after the next clock change, or null where the
+// zone has none. Read from the offsets in January and July, so it holds in both hemispheres.
+export function afterClockChange(cron, year = new Date().getFullYear(), nowOffset = -new Date().getTimezoneOffset()) {
+  const offsets = [0, 6].map(month => -new Date(year, month, 1).getTimezoneOffset())
+  const other = offsets.find(o => o !== nowOffset)
+  if (other === undefined) return null
+  const [m, h] = cron.split(' ').map(Number)
+  const local = (((h * 60 + m + other) % 1440) + 1440) % 1440
+  return `${Math.floor(local / 60)}:${String(local % 60).padStart(2, '0')}`
+}
 export function utcTimeOf(cron) {
   const [m, h] = cron.split(' ').map(Number)
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`

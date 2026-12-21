@@ -140,10 +140,14 @@ session with it; starting it records `template:<job>`, which the card shows as *
 the person still sees and can change both. Schedules are cron in UTC (the CronJob's `timeZone` is
 `Etc/UTC`), so 8:00 is converted once, with the browser's offset on the day the task is created,
 and the weekdays move with it when the morning falls on the previous UTC day (8:00 Monday in Sydney
-is Sunday in UTC). The toggle is therefore labelled with the UTC time it really sets ("Every weekday
-at 07:00 UTC · 8:00 your time today"), and the guide and New session name the zone and say that the
-UTC time stays fixed while the local run time may change when the clocks change. *Rejected: a per-session time zone* — the CronJob supports one, but it is a backend
-and edit-dialog change for every schedule, not a guide change.
+is Sunday in UTC). The toggle is therefore labelled with the UTC time it really sets, and the guide and
+New session name the zone and the local time now *and* after the next clock change, read from the
+browser's January and July offsets ("07:00 UTC · 8:00 your time now, 9:00 after the clocks change"
+for Berlin in winter). *Rejected for #700: a per-session time zone.* The CronJob supports
+`.spec.timeZone`, but the backend sets `Etc/UTC` on create and on every schedule patch and computes
+`nextRunAt` in UTC; a zone per session means a model field and migration, validation, both CronJob
+paths, `nextRunAt` and two dialogs — tracked in #709. The honest note is the cheaper fix for a
+guide change.
 
 The note under the toggle says what the code does, checked against `InternalController`: a
 scheduled run approves its own tools only when *Auto approve* is on; with it off, a tool its

@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel, afterClockChange
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -352,6 +352,13 @@ describe('suggested path and example result (#700)', () => {
     const browser = open()
     await toStep(browser, 'browser', 'Your first real task')
     expect(browser.find('[data-guide-example-result]').exists()).toBe(false)
+  })
+
+  it('says what the fixed UTC time is in local time after the clocks change', () => {
+    // Computed from the test process's zone; Europe/Berlin via TZ in CI-like runs, UTC otherwise.
+    const jan = -new Date(2027, 0, 1).getTimezoneOffset(), jul = -new Date(2027, 6, 1).getTimezoneOffset()
+    if (jan === jul) expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(null)
+    else expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(`${7 + jul / 60}:00`)
   })
 
   it('names the time zone the 8:00 is read in', () => {
