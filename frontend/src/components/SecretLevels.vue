@@ -49,4 +49,10 @@ function onKey(event) {
 .segmented button:hover:not(:disabled):not(.on) { color: var(--text); background: none; }
 .segmented button.on { background: var(--border-2); color: var(--strong); }
 .segmented button:disabled { cursor: default; }
+/* Touch (#684 review): the three labels wrapped onto two rows of 24 px buttons in a phone's Edit
+   session. One row of equal columns, each a 44 px target; a long label wraps inside its button. */
+@media (pointer: coarse) {
+  .segmented { flex-wrap: nowrap; }
+  .segmented button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 8px; white-space: normal; line-height: 1.2; }
+}
 </style>

@@ -2,7 +2,9 @@
 // Shift+Tab stay inside the open popover, and Escape closes it. Without the trap, Tab from the last
 // field of the Share panel moved focus back into the conversation behind an open panel, and the
 // person lost where they were.
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+// A <details> summary is focusable natively; left out, Tab and the arrow keys skipped the ⋯
+// menu's Secrets list (#684 review) and the wrap-around jumped past it.
+const FOCUSABLE = 'details > summary:first-of-type, a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 // Rendered means laid out: a phone-only menu item is display:none on a desktop (and the reverse),
 // and focusing it does nothing. Counting it as the first or last item let Shift+Tab out of the
