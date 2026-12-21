@@ -116,15 +116,13 @@ async function pasteFilesIntoAgent(files) {
 }
 
 function interruptAgent() {
-  if (!canSend.value || ws?.readyState !== WebSocket.OPEN) throw new Error('Agent is disconnected')
-  cancelSubmission?.()
-  ws.send(JSON.stringify({ type: 'input', data: '\x03' }))
+  // A raw Ctrl+C can quit OpenCode. Only Stop should cancel our pending paste's Enter.
+  interruptQueue(true)
 }
-// The CLI's own interruption key, chosen by the session agent's driver: the CLIs that queue a
-// message sent during a turn submit that queue at once when interrupted with it (#261).
-function interruptQueue() {
+function interruptQueue(stop = false) {
   if (!canSend.value || ws?.readyState !== WebSocket.OPEN) throw new Error('Agent is disconnected')
-  ws.send(JSON.stringify({ type: 'interrupt' }))
+  if (stop) cancelSubmission?.()
+  ws.send(JSON.stringify({ type: 'interrupt', ...(stop && { stop: true }) }))
 }
 defineExpose({ submitMessage, interruptAgent, interruptQueue, sendKeys, attachFiles: pasteFilesIntoAgent, canAttachFiles: canPasteFiles })
 
