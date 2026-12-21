@@ -4,6 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import SecretRestartNote from './SecretRestartNote.vue'
 import SecretsPane from './SecretsPane.vue'
 import EditSessionDialog from './EditSessionDialog.vue'
+import { toasts, resetToasts } from '../lib/toasts.js'
+import { provideProgressWarnings } from '../lib/progress-warning.js'
+import { defineComponent, h } from 'vue'
 
 // #255: a running container keeps its variables; the hub reports secretsPendingRestart and these
 // surfaces say so with the restart that applies them.
@@ -30,6 +33,75 @@ beforeEach(() => {
   mocks.api.updateSession.mockResolvedValue({ id: 'x' })
   mocks.api.getCredentialStatus.mockResolvedValue({})
   mocks.api.getAllowedAgents.mockResolvedValue({ agents: ['Claude'] })
+})
+
+// #684: in the Workspace the note is an entry of the ⚠ problems indicator, not a line above the chat.
+describe('the problems entry', () => {
+  beforeEach(resetToasts)
+  const inMenu = (session, warnings = {}) => mount(defineComponent({
+    setup() {
+      const progress = provideProgressWarnings()
+      Object.assign(progress, warnings.setup?.(progress) || {})
+      return () => h(SecretRestartNote, { session, menu: true })
+    }
+  }))
+
+  it('names the state in a short entry and restarts after the second click, then says so in a toast', async () => {
+    const wrapper = inMenu(running)
+    const entry = wrapper.get('[data-secret-restart-note="r1"]')
+    expect(entry.classes()).toContain('menu-info')
+    expect(entry.get('strong').text()).toBe('Restart to apply secret changes')
+    await entry.get('[data-secret-restart]').trigger('click')
+    expect(entry.get('[data-secret-restart]').text()).toContain('A turn in progress is interrupted')
+    expect(mocks.api.applySessionResources).not.toHaveBeenCalled()
+    await entry.get('[data-secret-restart]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.applySessionResources).toHaveBeenCalledWith('r1')
+    expect(toasts.map(t => t.text)).toEqual(['Restarting to apply the secret changes. The conversation continues after the restart.'])
+  })
+
+  it('asks through the progress warning when recent state is not saved, and restarts nothing on Cancel', async () => {
+    const ask = vi.fn().mockResolvedValue(false)
+    const wrapper = inMenu(running, { setup: progress => { progress.withheld.add('r1'); progress.dialog.value = { ask } } })
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await flushPromises()
+    expect(ask).toHaveBeenCalledWith('Restart')
+    expect(mocks.api.applySessionResources).not.toHaveBeenCalled()
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('disarms when the warning is cancelled, so the next click asks again', async () => {
+    const ask = vi.fn().mockResolvedValue(false)
+    const wrapper = inMenu(running, { setup: progress => { progress.withheld.add('r1'); progress.dialog.value = { ask } } })
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-secret-restart]').text()).toBe('Restart now')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(mocks.api.applySessionResources).not.toHaveBeenCalled()
+  })
+
+  it('keeps a refused restart in the entry', async () => {
+    mocks.api.applySessionResources.mockRejectedValue(new Error('Session maintenance is already in progress.'))
+    const wrapper = inMenu(running)
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('already in progress')
+  })
+
+  it('offers the retry for withdrawn secrets and the update for an outdated schedule', async () => {
+    mocks.api.resyncSessionSecrets.mockResolvedValue({ id: 'r1' })
+    const wrapper = inMenu({ ...running, mode: 'Scheduled', secretsPendingRestart: false, secretsWithdrawn: true, scheduleSecretsOutdated: true })
+    expect(wrapper.findAll('.menu-info')).toHaveLength(2)
+    await wrapper.get('[data-secrets-resync]').trigger('click')
+    await wrapper.get('[data-schedule-secrets-update]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.resyncSessionSecrets).toHaveBeenCalledWith('r1')
+    expect(mocks.api.applySessionResources).toHaveBeenCalledWith('r1')
+  })
 })
 
 describe('the restart note', () => {

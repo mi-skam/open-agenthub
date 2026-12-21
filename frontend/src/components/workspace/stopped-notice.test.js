@@ -22,7 +22,9 @@ describe('stopped session notice', () => {
     expect(wrapper.find('[data-session-stopped]').exists()).toBe(false)
     await wrapper.setProps({ session: { ...session, phase: 'Failed', failureReason: 'Could not clone repository', canResume: false } })
     expect(wrapper.text()).toContain('Session could not start')
-    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.find('[data-stopped-resume]').exists()).toBe(false)
+    await wrapper.get('[data-stopped-failure-details]').trigger('click')
+    expect(wrapper.emitted('failure-details')).toHaveLength(1)
   })
   it('announces a restart after an interruption while the new pod starts (#621)', () => {
     const wrapper = mount(SessionStoppedNotice, { props: { session: { ...session, phase: 'Pending', canResume: false,

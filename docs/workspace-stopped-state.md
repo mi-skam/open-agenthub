@@ -11,9 +11,10 @@ receive the action. Collaborators can write, but the resume endpoint resolves se
 offering them Resume would fail. Broader lifecycle permissions need a separate backend decision.
 
 No pause-cause metadata is persisted, so the notice does not infer owner or automatic pause
-from timestamps. Startup failures retain the diagnostic panel; autonomous runs retain the
-interactive conversion card. The composer keeps drafts while unmounted; the stopped-state bar replaces input and links to
-known startup failure details. The autonomous continuation card lives in the same bottom area.
+from timestamps. Startup failures keep the full diagnostic, but since #684 in the session's ⚠
+problems indicator rather than as a panel above the conversation; autonomous runs retain the
+interactive conversion card. The composer keeps drafts while unmounted; the stopped-state bar replaces input and its
+"View startup failure details" opens that indicator. The autonomous continuation card lives in the same bottom area.
 Resuming remounts the composer with its draft rather than silently queueing new messages.
 
 ## Verification

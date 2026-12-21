@@ -15,6 +15,7 @@ import { sessionCapabilities } from '../lib/access.js'
 import InlineSecret from './InlineSecret.vue'
 import { useInlineSecret } from '../lib/inline-secret.js'
 import SecretGrantsPicker from './SecretGrantsPicker.vue'
+import { notify } from '../lib/toasts.js'
 import SecretConflictNote from './SecretConflictNote.vue'
 import { secretIdsChange, secretOptions, chosenSecrets, secretConflicts } from '../lib/secrets.js'
 import AgentDecisionCard from './AgentDecisionCard.vue'
@@ -44,6 +45,15 @@ const envSecretsDirty = computed(() => {
 const resourcesPending = computed(() => resourcesDirty.value || props.session.resourcesPendingRestart)
 const secretsPending = computed(() => envSecretsDirty.value || props.session.secretsPendingRestart)
 const offerRestart = computed(() => !scheduled.value && canApplyNow(props.session) && (resourcesPending.value || secretsPending.value))
+// When the changes apply, said once beside Save.
+const nextStartNote = computed(() => !scheduled.value && !offerRestart.value && resourcesDirty.value && props.session.phase === 'Running')
+const timingNote = computed(() => {
+  if (scheduled.value) return 'Changes apply from the next scheduled run; a run in progress keeps going.'
+  if (offerRestart.value && restartNow.value) return ''
+  if (offerRestart.value) return `The new ${restartWhat.value} apply at the next start; everything else applies now.`
+  if (nextStartNote.value) return `New resources apply at the session's next start; a running ${props.session.mode.toLowerCase()} session is not restarted for them.`
+  return 'Title, auto approve, auto-delete and secret files apply now; image, root mode, resources, system prompt and secret variables at the next start.'
+})
 const restartWhat = computed(() => [resourcesPending.value && 'resources', secretsPending.value && 'secret variables'].filter(Boolean).join(' and '))
 const autoDelete = ref(autoDeleteForm(null))
 const repos = ref([])
@@ -187,11 +197,14 @@ async function save() {
     if (!scheduled.value && f.value.authMode !== 'Auto') {
       Object.assign(payload, agentPayload(f.value))
     }
+    // A schedule's secrets are edited like any other session's (#301): the hub rewrites the
+    // CronJob template with them, so leaving them out here would make the Workspace row, removed
+    // in #684, the only place a scheduled session's grants could change.
+    if (JSON.stringify(selectedGrants.value) !== JSON.stringify(props.session.secretGrants || [])) payload.secretGrants = selectedGrants.value
+    Object.assign(payload, secretIdsChange(selectedSecrets.value, secrets.value, !!selectedProject.value, props.session.secretIds))
     if (!scheduled.value) {
-      if (JSON.stringify(selectedGrants.value) !== JSON.stringify(props.session.secretGrants || [])) payload.secretGrants = selectedGrants.value
       Object.assign(payload, credentialChange())
       Object.assign(payload, gitPatIdsChange(selectedGitPats.value, gitPats.value, props.session.gitPatIds))
-      Object.assign(payload, secretIdsChange(selectedSecrets.value, secrets.value, !!selectedProject.value, props.session.secretIds))
       // Sent only when changed: null means "unchanged" on the API, and the hub reads the stored
       // value when a limit is reported, so this applies to the running session at once.
       const storedFailover = props.session.accountFailover === 'off' ? 'off' : 'auto'
@@ -210,6 +223,7 @@ async function save() {
         return
       }
     }
+    notify({ kind: 'ok', text: restart ? 'Saved. The session restarts with the new values.' : 'Session saved.' })
     emit('updated', updated)
   } catch (e) {
     error.value = String(e.message || e)
@@ -224,8 +238,7 @@ async function save() {
     <div :class="embedded ? 'embed-inner' : 'modal'">
       <h3 class="form-title">Edit session</h3>
       <h4 class="general">General</h4>
-      <p class="note" v-if="scheduled">Schedule changes apply to future runs and leave an active Job running. Delete and recreate the session to change its agent, billing, policy, or runtime settings.</p>
-      <p class="note" v-else>The title, auto approve and auto-delete apply immediately. Image, root mode, resources and the system prompt take effect the next time the session is resumed; new resources can also restart a running session at once.</p>
+      <p class="note" v-if="scheduled">Delete and recreate the session to change its agent, billing, policy, or runtime settings.</p>
 
       <div v-if="scheduled" class="card sect">
         <div class="field">
@@ -248,9 +261,9 @@ async function save() {
         <div class="field last"><label>Project</label><select v-model="f.projectId" :disabled="secretOpen"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
         <InlineSecret v-if="secretsLoaded && !scheduled && sessionCapabilities(session).canManage && !session.sharedBy" v-model:open="secretOpen"
           :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
-        <SecretGrantsPicker v-if="!scheduled" v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
+        <SecretGrantsPicker :scheduled="scheduled" v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" :effective="session.effectiveSecrets || []" />
-        <SecretConflictNote v-if="!scheduled" :secrets="chosen" />
+        <SecretConflictNote :secrets="chosen" />
         <div class="field last toggle-field">
           <label>Auto approve <span class="dim">— run tools without asking</span></label>
           <button type="button" class="toggle" role="switch" data-auto-approve
@@ -351,23 +364,18 @@ async function save() {
         </template>
       </DeveloperSettings>
 
-      <div v-if="offerRestart" class="card sect restart-note" data-resources-restart>
-        <label class="check">
+      <!-- One footer that stays in view (#684 review): Save, Cancel, the restart choice and one note
+           on when the changes apply. Before, two notes disagreed ("next agent turn" beside "the next
+           time the session is paused and resumed"), and the restart card sat far above Save. -->
+      <div class="row footer">
+        <p v-if="error" class="err" role="alert" data-edit-error>{{ error }}</p>
+        <label v-if="offerRestart" class="check restart-choice" data-resources-restart>
           <input type="checkbox" v-model="restartNow" data-resources-restart-now />
-          <span><b>Restart now to apply the new {{ restartWhat }}.</b> The session is paused and resumed: its state is saved,
-            the pod is replaced and the conversation continues. A turn in progress is interrupted, and the terminal
-            reconnects after the restart.</span>
+          <span><b>Restart now to apply the new {{ restartWhat }}.</b> A turn in progress is interrupted; the conversation continues.</span>
         </label>
-        <p v-if="!restartNow" class="note restart-later">The new {{ restartWhat }} apply the next time the session is paused and resumed.</p>
-      </div>
-      <p v-else-if="resourcesDirty && !scheduled && session.phase === 'Running'" class="note" data-resources-next-start>
-        New resources apply at the session's next start; a running {{ session.mode.toLowerCase() }} session is not restarted for them.
-      </p>
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <div class="row">
         <button class="primary" data-submit :disabled="busy || secretOpen || secretClash" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
-        <span v-if="!(offerRestart && restartNow)" class="dim note-inline">{{ scheduled ? 'Schedule changes apply to future runs; active Jobs keep running.' : 'Changes apply on next agent turn — the session keeps running.' }}</span>
+        <span v-if="timingNote" class="dim note-inline" data-save-timing :data-resources-next-start="nextStartNote ? '' : null">{{ timingNote }}</span>
       </div>
     </div>
   </div>
@@ -410,9 +418,9 @@ async function save() {
 .toggle.on .knob { background: var(--warn); }
 .toggle.on .knob::after { transform: translateX(13px); }
 .toggle-label { font-weight: 700; }
-.restart-note { border-color: var(--warn); }
-.restart-note .check { margin: 0; }
-.restart-later { margin: 10px 0 0; }
+.footer { flex-wrap: wrap; border-top: 1px solid var(--border); }
+.footer .err, .restart-choice { flex-basis: 100%; margin: 0; }
+.restart-choice span { font-size: 12px; line-height: 1.5; }
 @media (max-width: 760px) {
   .grid3 { grid-template-columns: 1fr; }
   .row button { min-height: 44px; }
