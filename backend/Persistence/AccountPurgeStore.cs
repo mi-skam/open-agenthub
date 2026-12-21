@@ -68,6 +68,7 @@ public sealed class AccountPurgeStore : IAccountPurgeStore
         await DeleteAsync(conn, "cross_owner_message_audit",
             "sender_owner = @o OR recipient_owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "usage_monthly", "owner = @o", owner, sessions, ct);
+        await DeleteAsync(conn, "user_onboarding", "owner = @o", owner, sessions, ct);
         await DeleteAsync(conn, "mcp_servers", "owner = @o", owner, sessions, ct);
 
         // Session-keyed tables — by the ids collected up front, so rows survive neither
