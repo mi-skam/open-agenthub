@@ -1,0 +1,96 @@
+# The getting-started guide (#692)
+
+A first-time user — often not a developer — used to land on an empty Home that said "Give an
+agent a task" and nothing about what that could mean, how to sign in to Claude or Codex, or how
+agents become a team. The guide fills that gap. This file records how it decides when to appear,
+where it keeps its progress, what it starts on its own and why.
+
+## Paths by outcome, not by persona
+
+The first screen asks "What would you like to get done first?" with three outcomes: *Build or
+improve something*, *Get a recurring browser task done*, *Set up a personal work assistant*. Each
+path ends in **one** copyable task with guard rails written into it ("ask me before you change
+anything", "do not sign in anywhere or buy anything", "get my decision before you contact anyone").
+
+- *Rejected: a feature tour* (sessions, projects, secrets, MCP …). It explains the product in the
+  product's own words, which is exactly what a newcomer does not have yet; a first result does more.
+- *Rejected: naming the assistant path after a provider* ("your Claude/ChatGPT around the clock").
+  It reads as a hosted service or a ChatGPT integration. The guide says the agents run on *this*
+  server with the person's own provider account, and that a ChatGPT plan signs in the Codex agent,
+  not the ChatGPT app. "Even when your laptop is closed" is the goal, not an availability promise.
+
+All visible text lives in `frontend/src/lib/onboarding.js`, so a wording change is one edit.
+
+## When it opens by itself
+
+Only on Home, and only for a user with **no stored guide state and no session of their own**.
+Shared sessions do not count: someone invited into a colleague's session is still new.
+
+- *Rejected: open for everybody once after the upgrade.* People who use AgentHub every day would
+  be greeted by a tutorial on their next visit.
+- A direct link (a session, a settings page) is never replaced by the guide; it opens from Home only.
+- An error while reading the state is not a first visit: the guide stays closed rather than
+  opening on a guess during an outage.
+
+It is reachable again from the sidebar ("Getting started", `?` on the collapsed rail), from
+Settings → Interface, and at `/getting-started`, which the website can link to.
+
+## Progress is stored per user on the server
+
+`GET/PUT /api/me/onboarding`, one row per user in `user_onboarding`, removed by the account purge.
+`GET` answers 204 for a user who never touched the guide; that is how "new" is told from
+"dismissed", which an empty default object would erase.
+
+- *Rejected: localStorage only.* The same person uses a phone and a desktop — the assistant path
+  is about answering from the phone. A browser-local flag would show the guide again on every
+  device and after clearing site data, and the guide could not find its own demo sessions there.
+- The row is written by the browser, so `OnboardingState.Validate` bounds it: a known path, at
+  most 32 step names and 8 session ids, each a short token. It cannot become free storage.
+- An older backend without the endpoint (404/405 during a rolling upgrade) makes the frontend
+  keep the state in localStorage instead, so the guide neither breaks nor nags.
+
+The rig run found that the first validator refused the `path:step` names the frontend writes, and
+the frontend swallowed the 400 — progress silently stayed in the browser. A frontend test now
+checks every step name against the backend's shape.
+
+## Demo sessions: started only on request, and they clean up after themselves
+
+Two demos exist: *Demo · Browser* (opens example.com and describes it) and *Demo · Assistant*
+(introduces itself and asks one question with `decision_request`, which shows in Needs you).
+
+- Nothing is started by opening the guide. "Start the demo" first shows a note that the demo uses
+  the person's AI account (a small amount of cost or plan quota) with Start and Cancel.
+- They are ordinary Interactive sessions on the user's own account, so session limits, budgets,
+  allowed agents and the admin's session defaults apply unchanged.
+- The agent is the one the person can start right away: a stored subscription login first, then a
+  stored API key; with neither, Subscription, so the session shows its own sign-in card — the
+  sign-in step in its real place, instead of an imitation of it.
+- Each demo is created with `autoDeleteAfterSeconds: 7200` from its last activity (the existing
+  expiry, docs/session-expiry.md), so a demo walked away from disappears. The last screen also has
+  "Remove demo sessions", which deletes the ones the guide recorded and that still exist.
+- *Rejected: a recorded or simulated demo.* It would show a browser and an inbox that are not the
+  person's, and it would not prove that their account and their instance work.
+- *Rejected: a scheduled demo for the assistant path.* A schedule keeps spending after the guide
+  is closed; the schedule step explains it instead.
+
+## Teams: one small example with a lead, one larger illustration
+
+The last screen says to start with one agent and shows a team as an option: a lead with a research
+agent and a reviewer, for one purpose (a product decision), marked as example roles. A larger chart
+(lead → team leads → workers) is behind "Show how far it can go" and marked "example, not a promise".
+Both are a real component (`TeamChart.vue`, nested lists), not an image: it follows the theme,
+reads out as a hierarchy, and turns into an indented list at phone width.
+
+Only the small team has a prompt. It makes the lead ask with `decision_request` for criteria and a
+limit on helper sessions before it starts any, gives the helpers auto-delete, and forbids outreach,
+purchases and publishing. A team of ten costs real money; the larger chart says to grow step by step.
+
+Sharing a project with colleagues is labelled Enterprise; the guide states that sessions in a
+project are not shared with other people automatically, so nobody assumes their work is visible.
+
+## Roles and editions
+
+No step needs an admin. Where something depends on the operator, the guide says so instead of
+sending a normal user into an admin page: no git service configured (a personal access token under
+Credentials instead), no chat relay enabled (the administrator can enable Telegram or Slack),
+agents the allowlist excludes are not offered.
