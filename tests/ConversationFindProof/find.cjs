@@ -1,7 +1,7 @@
 // Before/after proof for #712 (no toolbar above the Workspace conversation; find from the session
 // bar) against a real backend in the session browser. See README.md.
 // CDP=http://<browser-pod>:9222 UI_HOST=<pod-ip> SESSION=<terminal-mode id> CHAT=<chat-mode id>
-//   SHARE=/shared/<token> OUT=<dir> SIDE=before|after node find.cjs
+//   SHARE=/shared/<token> STOPPED=<stopped session id> OUT=<dir> SIDE=before|after node find.cjs
 // SEED=1 first sends a few prompts from alice's composer so the conversation has turns to find.
 const { chromium } = require(process.env.PLAYWRIGHT || '/opt/session-agent/node_modules/playwright-core')
 const fs = require('node:fs')
@@ -237,7 +237,8 @@ async function findChecks(page, cdp, label, width) {
     console.log('seeded'); process.exit(0)
   }
 
-  for (const width of widths) for (const scheme of schemes) for (const who of ['alice', 'bob', 'share']) {
+  // ONLY_BAR=1 runs the compact-bar checks alone.
+  for (const width of process.env.ONLY_BAR ? [] : widths) for (const scheme of schemes) for (const who of ['alice', 'bob', 'share']) {
     try {
       await as(page, cdp, who, width, scheme)
       const views = who === 'share' ? [['terminal-ws', share]] : [['terminal-ws', `/s/${session}`], ['chat', `/s/${chat}`]]
@@ -313,7 +314,7 @@ async function findChecks(page, cdp, label, width) {
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   fs.writeFileSync(path.join(out, `${side}-results.json`), JSON.stringify({ results, failures }, null, 1))
-  for (const r of results) if (!r.name.endsWith('-find')) console.log(`${r.name} toolbar=${r.toolbar} conv=${r.conversation?.top}+${r.conversation?.height} bar=${r.bar?.height}/${r.barRows}row hs=${r.horizontalScroll}`)
+  for (const r of results) if (!r.name.endsWith('-find') && !r.name.endsWith('-bar')) console.log(`${r.name} toolbar=${r.toolbar} conv=${r.conversation?.top}+${r.conversation?.height} bar=${r.bar?.height}/${r.barRows}row hs=${r.horizontalScroll}`)
   console.log(failures.length ? 'FAILURES:\n' + failures.join('\n') : 'all checks passed')
   process.exit(failures.length && side === 'after' ? 1 : 0)
 })()

@@ -1024,7 +1024,8 @@ function interruptWorkspaceAgent() {
           <path v-else d="M12 3a9 9 0 1 0 9 9" /></svg><span class="conn-text">{{ connectionWord }}</span></template></span>
       <span v-if="!capabilities.canWrite" class="readonly" :aria-label="sharedToken ? 'Shared session, read-only' : null"><span v-if="sharedToken" class="link-cue" aria-hidden="true">↗ </span>Read-only</span>
       <!-- Who shared it and as what, where there is room (council S4); the menu has it always. -->
-      <span v-if="sharedToken && (session.accessRole || session.sharedBy)" class="share-attrib wide-only" data-share-attribution>{{ [session.accessRole, session.sharedBy && `shared by ${session.sharedBy}`].filter(Boolean).join(' · ') }}</span>
+      <!-- Gives way with the compact bar too: at 600 px it pushed ⋯ past the right edge of a share link's bar. -->
+      <span v-if="sharedToken && (session.accessRole || session.sharedBy) && !barCompact" class="share-attrib wide-only" data-share-attribution>{{ [session.accessRole, session.sharedBy && `shared by ${session.sharedBy}`].filter(Boolean).join(' · ') }}</span>
       <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" class="wide-only" :on="autoApprove" :busy="autoApproveBusy"
         :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
       <!-- A Workspace without a composer (a Viewer, a stopped or autonomous session): the controls that

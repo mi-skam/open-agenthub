@@ -340,7 +340,8 @@ and a search field. It is gone; each thing it held has a new place:
 - **Above 520 px the bar compacts by measurement, not by a breakpoint.** It does not wrap there,
   and with a long model name, the view switch, Read-only, the account and Files, ⋯ ended past the
   right edge at 600 px (review of #713). When the row overflows, find and the composer-less chips
-  go into ⋯ as on a phone; the width that was needed is kept, and they come back only once the
+  go into ⋯ as on a phone, and so does a share link's "Viewer · shared by …" (⋯ always has it);
+  the width that was needed is kept, and they come back only once the
   bar has that much room, so they do not flicker at the edge. A breakpoint would have been wrong
   in both directions: the same width fits an owner's bar with a short model name and not a
   Viewer's with a long one. One element renders each control (`v-if`), so the model is loaded

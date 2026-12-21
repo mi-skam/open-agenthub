@@ -45,6 +45,14 @@ whether the toolbar exists. With `SIDE=after` it also, in the terminal-mode Work
 - hit-tests every find control and the bar button over the promised square (44 px with touch,
   24 px with a mouse), the rule of `../WorkspaceFrameProof/composer-controls.cjs`;
 - closes with Escape and requires focus back on the bar button, then opens find again with Ctrl+F;
-- opens ⋯ and requires the "Terminal below conversation" toggle there.
+- opens ⋯ and requires the "Terminal below conversation" toggle there;
+- presses Tab then Enter on ↑, ↓ and ✕ (one step each, then closed), and steps through "zebra",
+  whose hits include line 97 of a 100-line tool log, requiring each word inside every scroller
+  around it and above the find row.
+
+With `STOPPED=<id>` (a stopped session of alice's, ideally with a long model name) it also checks the
+bar at 521 and 600 px with a mouse and at 390 px by touch for alice, bob and the link: one row,
+nothing past its right edge, and, when compact, find and the model and account in ⋯ (44 px high on
+touch). `ONLY_BAR=1` runs these alone.
 
 The script exits non-zero on any failed check with `SIDE=after`.
