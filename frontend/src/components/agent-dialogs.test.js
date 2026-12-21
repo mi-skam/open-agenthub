@@ -30,7 +30,10 @@ const baseSession = {
 describe('agent-aware session dialogs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.api.getCredentialStatus.mockResolvedValue({})
+    // Every login and key stored: an unattended session without one is refused before the request
+    // (#700), and these tests are about what the request carries.
+    mocks.api.getCredentialStatus.mockResolvedValue({ anthropicApiKey: true, openAiApiKey: true, cursorApiKey: true, openCodeApiKey: true,
+      claudeSubscription: true, codexSubscription: true, cursorSubscription: true, openclawSubscription: true, opencodeSubscription: true })
     mocks.api.createSession.mockResolvedValue({ id: 'new' })
     mocks.api.updateSession.mockResolvedValue({ id: 's1' })
     mocks.api.duplicateSession.mockResolvedValue({ id: 'copy' })
@@ -500,6 +503,7 @@ describe('agent-aware session dialogs', () => {
   })
 
   it('shows non-blocking Interactive subscription login guidance and automation readiness', async () => {
+    mocks.api.getCredentialStatus.mockResolvedValue({})
     const interactive = mount(NewSessionDialog, { props: { projects: [] }, ...mountOptions })
     await flushPromises()
     expect(interactive.get('[data-readiness]').text()).toContain('start now and sign in')
@@ -512,6 +516,28 @@ describe('agent-aware session dialogs', () => {
     await autonomous.findAll('[data-mode-option]').find(button => button.text() === 'Autonomous').trigger('click')
     await flushPromises()
     expect(autonomous.get('[data-readiness]').text()).toContain('OpenAI API key is stored')
+  })
+
+  it('refuses an unattended session without a stored login before the request, and names a saved source that would work (#700)', async () => {
+    mocks.api.getCredentialStatus.mockResolvedValue({ anthropicApiKey: true })
+    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialMode: 'Scheduled' }, ...mountOptions })
+    await flushPromises()
+    await wrapper.get('[data-auth-option="Subscription"]').trigger('click')
+    expect(wrapper.get('[data-new-unattended-login]').text()).toContain('Your saved API key would work')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).not.toHaveBeenCalled()
+    // Switching the billing stays the person's choice; with the key chosen it goes through.
+    await wrapper.get('[data-auth-option="ApiKey"]').trigger('click')
+    expect(wrapper.find('[data-new-unattended-login]').exists()).toBe(false)
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).toHaveBeenCalledOnce()
+    // Interactive is never refused: the sign-in happens inside the session.
+    mocks.api.createSession.mockClear()
+    mocks.api.getCredentialStatus.mockResolvedValue({})
+    const interactive = mount(NewSessionDialog, { props: { projects: [] }, ...mountOptions })
+    await flushPromises()
+    await interactive.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).toHaveBeenCalledOnce()
   })
 })
 

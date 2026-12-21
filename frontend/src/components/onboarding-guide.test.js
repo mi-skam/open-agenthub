@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel, afterClockChange, scheduleSummary, localScheduleCron, placeholdersIn, SCHEDULED_CADENCE
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -108,9 +108,29 @@ describe('the guide', () => {
   it('offers a scheduled task with the cost per run', async () => {
     const wrapper = open()
     await toStep(wrapper, 'browser', 'Make it regular')
-    expect(wrapper.text()).toContain('Every run uses your AI account')
+    expect(wrapper.text()).toContain(RUN_COST_TEXT)
+    // Advice, task text and the form agree: the browser task runs every Monday.
+    expect(SCHEDULED_PROMPTS.browser).toMatch(/^Every Monday/)
+    expect(wrapper.get('[data-guide-schedule-local]').text()).toBe(scheduleSummary(SCHEDULED_CADENCE.browser).line)
     await click(wrapper, '[data-guide-scheduled-task]')
-    expect(wrapper.emitted('new')[0][0]).toMatchObject({ prompt: SCHEDULED_PROMPTS.browser, mode: 'Scheduled' })
+    expect(wrapper.emitted('new')[0][0]).toMatchObject({ prompt: SCHEDULED_PROMPTS.browser, mode: 'Scheduled', title: 'Weekly comparison',
+      schedule: scheduleSummary(SCHEDULED_CADENCE.browser).cron })
+    const assistant = open()
+    await toStep(assistant, 'assistant', 'Make it regular')
+    expect(SCHEDULED_PROMPTS.assistant).toMatch(/^Every weekday/)
+    await click(assistant, '[data-guide-scheduled-task]')
+    expect(assistant.emitted('new')[0][0]).toMatchObject({ schedule: weekdayCron() })
+    expect(assistant.get('[data-guide-answer-search]').text()).toContain('All sessions')
+  })
+
+  it('promises no Auto approve default before the defaults have loaded', async () => {
+    let release
+    vi.mocked(api.sessionDefaults).mockReturnValue(new Promise(r => { release = r }))
+    const wrapper = open()
+    await wrapper.get('[data-guide-template-weekday="office"]').setValue(true)
+    expect(wrapper.get('[data-guide-schedule-auto-approve]').text()).toBe('…')
+    release({ autoApprove: false }); await flushPromises()
+    expect(wrapper.get('[data-guide-schedule-auto-approve]').text()).toBe('off')
   })
 
   it('shows a connected sign-in as done and offers only the allowed agents', async () => {
@@ -219,7 +239,8 @@ describe('the guide', () => {
     expect(pathProgress({ done: ['build:signin', 'build:started'] }, 'build')).toBe('done')
     const wrapper = open({ state: { ...emptyState(), done: ['build:signin', 'assistant:team'] } })
     const chips = wrapper.findAll('[data-guide-progress]').map(c => c.text())
-    expect(chips).toEqual(['Viewed', 'Done'])
+    // The assistant comes first (#700), then build.
+    expect(chips).toEqual(['Done', 'Viewed'])
   })
 })
 
@@ -267,5 +288,175 @@ describe('stored step names', () => {
   it('fit the backend shape', () => {
     for (const [path, steps] of Object.entries(STEPS)) for (const step of [...steps, 'started', 'answered'])
       expect(`${path}:${step}`).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
+  })
+})
+
+describe('ready-made tasks by job (#700)', () => {
+  it('offers office, sales, research and personal tasks, each ending in what the agent must not do', () => {
+    expect(TEMPLATES.map(t => t.job)).toEqual(['Office', 'Sales', 'Research', 'Personal'])
+    for (const t of TEMPLATES) expect(t.prompt).toMatch(/Do not|do not/)
+    const wrapper = open()
+    expect(wrapper.findAll('[data-guide-template]')).toHaveLength(4)
+    expect(wrapper.get('[data-guide-template="sales"] [data-guide-template-prompt]').text()).toBe(TEMPLATES[1].prompt)
+  })
+
+  it('hands a template to New session once, or every weekday at 8:00 local time converted to UTC', async () => {
+    const wrapper = open()
+    await click(wrapper, '[data-guide-template-start="research"]')
+    expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, title: TEMPLATES[2].title, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
+    expect(wrapper.get('[data-guide-template-start="research"]').text()).toBe('Edit this task')
+    expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
+    // What a run costs is on the screen before anything is switched on.
+    expect(wrapper.get('.templates').text()).toContain(RUN_COST_TEXT)
+    // The person's own time first, the UTC schedule beside it.
+    const label = wrapper.get('[data-guide-template="personal"] label').text()
+    expect(label).toContain('Run on weekdays at 8:00 your time')
+    expect(label).toContain(scheduleSummary().utc)
+    await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
+    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
+    await click(wrapper, '[data-guide-template-start="personal"]')
+    expect(wrapper.get('[data-guide-schedule-local]').text()).toBe(scheduleSummary().line)
+    expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
+    expect(wrapper.emitted('new')[1][0].scheduleHint).toContain(scheduleSummary().utc)
+  })
+
+  it('warns that a scheduled run needs a saved sign-in, only when none is stored', async () => {
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('[data-guide-template-weekday="office"]').setValue(true)
+    expect(wrapper.find('[data-guide-template-needs-login]').exists()).toBe(true)
+    vi.mocked(api.getCredentialStatus).mockResolvedValue({ anthropicApiKey: true })
+    const signedIn = open()
+    await flushPromises()
+    await signedIn.get('[data-guide-template-weekday="office"]').setValue(true)
+    expect(signedIn.find('[data-guide-template-needs-login]').exists()).toBe(false)
+  })
+
+  it('marks a started template', async () => {
+    const wrapper = open({ state: { ...emptyState(), done: ['template:office'] } })
+    expect(wrapper.find('[data-guide-template="office"] [data-guide-template-started]').exists()).toBe(true)
+    expect(wrapper.find('[data-guide-template="sales"] [data-guide-template-started]').exists()).toBe(false)
+  })
+
+  it('converts 8:00 on weekdays to UTC, moving the days when the morning falls on the previous UTC day', () => {
+    expect(weekdayCron(8, 0)).toBe('0 8 * * 1-5')
+    expect(weekdayCron(8, 60)).toBe('0 7 * * 1-5') // Berlin, winter
+    expect(weekdayCron(8, -300)).toBe('0 13 * * 1-5') // New York, winter
+    expect(weekdayCron(8, 330)).toBe('30 2 * * 1-5') // India
+    expect(weekdayCron(8, 600)).toBe('0 22 * * 0-4') // Sydney: Monday 8:00 is Sunday 22:00 UTC
+    expect(weekdayCron(8, 840)).toBe('0 18 * * 0-4')
+    expect(utcTimeOf('30 2 * * 1-5')).toBe('02:30')
+    // The label names the UTC days the schedule really runs on.
+    expect(scheduleSummary({}, 600).utc).toBe('Sun–Thu at 22:00 UTC')
+    expect(scheduleSummary({}, 60).utc).toBe('Mon–Fri at 07:00 UTC')
+    // A weekly Monday 8:00 in Sydney is Sunday in UTC; in Berlin it stays Monday.
+    expect(localScheduleCron({ hour: 8, days: [1] }, 600).cron).toBe('0 22 * * 0')
+    expect(scheduleSummary({ hour: 8, days: [1] }, 60)).toMatchObject({ cron: '0 7 * * 1', utc: 'Mon at 07:00 UTC', localDays: 'every Mon' })
+    expect(placeholdersIn('Check [product] at [2–3 shops], then [product].')).toEqual(['[product]', '[2–3 shops]'])
+  })
+
+  it('says where tomorrow’s answer is and opens Home', async () => {
+    const wrapper = open()
+    expect(wrapper.get('[data-guide-answer]').text()).toContain('What your agents are up to')
+    await click(wrapper, '[data-guide-answer-home]')
+    expect(wrapper.emitted('home')).toBeTruthy()
+    const schedule = open()
+    await toStep(schedule, 'assistant', 'Make it regular')
+    expect(schedule.find('[data-guide-answer-home]').exists()).toBe(true)
+  })
+})
+
+describe('suggested path and example result (#700)', () => {
+  it('puts the work assistant first, marked as the suggestion', () => {
+    const wrapper = open()
+    const paths = wrapper.findAll('[data-guide-path]')
+    expect(paths[0].attributes('data-guide-path')).toBe('assistant')
+    expect(paths[0].find('[data-guide-suggested]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-guide-suggested]')).toHaveLength(1)
+  })
+
+  it('shows one finished comparison row, marked as an example, on the assistant’s first task', async () => {
+    const wrapper = open()
+    await toStep(wrapper, 'assistant', 'Your first real task')
+    const example = wrapper.get('[data-guide-example-result]')
+    expect(example.text()).toContain('example')
+    expect(example.findAll('tbody td').map(td => td.text())).toEqual(EXAMPLE_RESULT.row)
+    expect(example.findAll('tbody td').map(td => td.attributes('data-label'))).toEqual(EXAMPLE_RESULT.columns)
+    const browser = open()
+    await toStep(browser, 'browser', 'Your first real task')
+    expect(browser.find('[data-guide-example-result]').exists()).toBe(false)
+  })
+
+  it('says what the fixed UTC time is in local time after the clocks change', () => {
+    // Computed from the test process's zone; Europe/Berlin via TZ in CI-like runs, UTC otherwise.
+    const jan = -new Date(2027, 0, 1).getTimezoneOffset(), jul = -new Date(2027, 6, 1).getTimezoneOffset()
+    if (jan === jul) expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(null)
+    else expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(`${7 + jul / 60}:00`)
+  })
+
+  it('names the time zone the 8:00 is read in', () => {
+    expect(localZoneLabel(60, 'Europe/Berlin')).toBe('Europe/Berlin, UTC+1')
+    expect(localZoneLabel(330, 'Asia/Kolkata')).toBe('Asia/Kolkata, UTC+5:30')
+    expect(localZoneLabel(-300, '')).toBe('UTC−5')
+  })
+})
+
+describe('glossary (#700)', () => {
+  it('explains agent, session, project and Needs you where they first appear on a screen', async () => {
+    const wrapper = open()
+    expect(wrapper.findAll('[data-guide-template] [data-glossary]')).toHaveLength(0)
+    const seen = new Set(wrapper.findAll('[data-glossary]').map(t => t.attributes('data-glossary')))
+    await click(wrapper, '[data-guide-path="assistant"]')
+    for (let i = 0; i < 8; i++) {
+      wrapper.findAll('[data-glossary]').forEach(t => seen.add(t.attributes('data-glossary')))
+      await click(wrapper, '[data-guide-next]')
+      if (wrapper.emitted('close')) break
+    }
+    expect([...seen].sort()).toEqual(Object.keys(GLOSSARY).sort())
+  })
+
+  it('opens on click, says what the word means, and Escape closes it without skipping the guide', async () => {
+    const wrapper = open()
+    const term = wrapper.get('[data-glossary="agent"] button')
+    expect(term.attributes('aria-expanded')).toBe('false')
+    await term.trigger('click')
+    expect(term.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-glossary-pop]').text()).toContain(GLOSSARY.agent.text)
+    // The live region exists before it opens, so a screen reader announces the text.
+    expect(wrapper.get('[data-glossary="agent"] [role="status"]').exists()).toBe(true)
+    term.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeFalsy()
+    // Closed, Escape on the first screen skips the guide as before.
+    term.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.emitted('close')).toBeTruthy()
+  })
+
+  it('closes when the focus moves on (Enter, then Tab)', async () => {
+    const wrapper = open()
+    const term = wrapper.get('[data-glossary="agent"] button')
+    await term.trigger('click')
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(true)
+    const next = wrapper.get('[data-guide-template-start="office"]').element
+    term.element.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: next }))
+    await flushPromises()
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+  })
+
+  it('opens on mouse hover but not on a touch pointer, and closes on a click elsewhere', async () => {
+    const wrapper = open()
+    const root = wrapper.get('[data-glossary="agent"]')
+    await root.trigger('pointerenter', { pointerType: 'touch' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    await root.trigger('pointerenter', { pointerType: 'mouse' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(true)
+    await root.trigger('pointerleave', { pointerType: 'mouse' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    await root.get('button').trigger('click')
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
   })
 })

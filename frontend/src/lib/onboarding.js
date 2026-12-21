@@ -7,7 +7,14 @@ import { accountOptionLabel, accountsFor } from './agent.js'
 export const GUIDE_VERSION = 1
 const LOCAL_KEY = 'agenthub.onboarding'
 
+// The assistant comes first and is marked as the suggestion (#700): it needs neither code nor the
+// browser runtime, so it is the one path that works for everybody on every instance.
+export const SUGGESTED_PATH = 'assistant'
 export const PATHS = [
+  {
+    key: 'assistant', icon: '☼', title: 'Set up a personal work assistant',
+    text: 'Research, drafts and follow-ups. It keeps working when your laptop is closed.'
+  },
   {
     key: 'build', icon: '</>', title: 'Build or improve something',
     text: 'For people who already have code: an agent works on your app and shows you what it changed.'
@@ -16,10 +23,6 @@ export const PATHS = [
     key: 'browser', icon: '◎', title: 'Get a recurring browser task done',
     text: 'An agent uses a real browser for research or data collection — once, or on a schedule.'
   },
-  {
-    key: 'assistant', icon: '☼', title: 'Set up a personal work assistant',
-    text: 'Research, drafts and follow-ups. It keeps working when your laptop is closed.'
-  }
 ]
 
 // Steps per path. `signin` is shared; `team` is the optional last screen of every path.
@@ -50,11 +53,131 @@ export const PROMPTS = {
   ].join('\n')
 }
 
+// One finished row of the assistant's comparison (#700), so "a table with cost, fit and sources"
+// is something a person can picture before they start. Marked as an example in the guide.
+export const EXAMPLE_RESULT = {
+  columns: ['Option', 'Cost', 'Fit', 'Source'],
+  row: ['B · Online project board', '12 € per person and month', 'Meets 4 of 5 must-haves — no offline mode', 'example.com/pricing']
+}
+
 // A scheduled version of the first task, for the "Make it regular" step.
 export const SCHEDULED_PROMPTS = {
   browser: 'Every Monday: collect five suitable offers for [what you need] from public pages and update the comparison table with price, key facts and source links. Tell me what changed since last week. Do not sign in anywhere and do not buy anything.',
   assistant: 'Every weekday morning: give me a short summary of [topic or sources] and list anything I should decide today. Ask me before you contact anyone, buy or publish anything.'
 }
+
+// Ready-made tasks by job (#700), on the first screen for people who would rather start from an
+// example than pick a path. Each one works once and on a schedule, so it says what to do when
+// nothing is new, and every one ends in what the agent must not do: a scheduled run does not ask
+// before each step (scheduled sessions approve their own tool requests), so the task's own rules
+// are what keeps it in bounds.
+export const TEMPLATES = [
+  {
+    key: 'office', job: 'Office', title: 'A short briefing to start the day',
+    result: 'At most five points with links, from pages you choose.',
+    prompt: 'Read [2–3 web pages I follow, e.g. a supplier’s news page] and tell me what was published there in the last day. Give me at most five bullet points, each with the link and one sentence on why it matters for [my job]. If nothing is new, say so in one line. If a page cannot be read or its publication date is unclear, say so; do not treat that as nothing new. Only read: do not sign in, fill in forms or send anything.'
+  },
+  {
+    key: 'sales', job: 'Sales', title: 'A list of possible customers, with sources',
+    result: 'Up to ten companies in a table, each with the public page it came from.',
+    prompt: 'Find up to ten [type of company] in [region] that might need [what we offer]. Make a table with the name, the website, one sentence on why they could fit, and the public page you found them on. Use public pages only. Do not contact anyone and do not sign up or sign in anywhere.'
+  },
+  {
+    key: 'research', job: 'Research', title: 'A question answered with sources',
+    result: 'A short answer first, then where the sources agree and disagree.',
+    prompt: 'Answer this question: [your question]. Use three to five reliable sources. Give a short answer first, then what the sources agree and disagree on, with a link for each. Mark anything you are not sure about. Do not sign in anywhere.'
+  },
+  {
+    key: 'personal', job: 'Personal', title: 'Keep an eye on a price',
+    result: 'The lowest total price found at your chosen shops, with a source and check date.',
+    prompt: 'Check the price of [product] at [2–3 shops]. Compare the same product variant and delivery destination. Tell me the lowest total price including delivery, with the link and the date you checked. If delivery cost, stock or a price cannot be verified, mark it unknown; do not rank an incomplete total as the cheapest. Do not buy anything, do not sign in and do not create an account.'
+  }
+]
+
+// Schedules are cron in UTC (the CronJob's timeZone is Etc/UTC), but "8:00" means the person's
+// own morning. Converting with today's offset is right until the clocks change; the note under
+// the toggle says so rather than pretending the time is fixed. A morning east of UTC can fall on
+// the previous UTC day, which shifts the weekdays too (8:00 Monday in Sydney is Sunday in UTC).
+export const WEEKDAY_HOUR = 8
+export const RUN_COST_TEXT = 'Each run uses your AI account and counts against your plan’s limits or incurs API usage charges.'
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export const WEEKDAYS = [1, 2, 3, 4, 5]
+// "Mon–Fri", "Mon", "Sun–Thu": consecutive days as a range, the rest listed.
+export function daysLabel(days) {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  if (sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1))
+    return `${DAY_NAMES[sorted[0]]}–${DAY_NAMES[sorted.at(-1)]}`
+  return sorted.map(d => DAY_NAMES[d]).join(', ')
+}
+function cronDays(days) {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  const consecutive = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1)
+  return consecutive ? `${sorted[0]}-${sorted.at(-1)}` : sorted.join(',')
+}
+// A local "hour on these days" as UTC cron. The UTC days move with the time when the morning
+// falls on the other side of midnight in UTC.
+export function localScheduleCron({ hour = WEEKDAY_HOUR, days = WEEKDAYS } = {}, offsetMinutes = -new Date().getTimezoneOffset()) {
+  let minutes = hour * 60 - offsetMinutes
+  const shift = Math.floor(minutes / 1440)
+  minutes -= shift * 1440
+  const utcDays = days.map(d => ((d + shift) % 7 + 7) % 7)
+  return { cron: `${minutes % 60} ${Math.floor(minutes / 60)} * * ${cronDays(utcDays)}`, utcDays }
+}
+export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
+  return localScheduleCron({ hour, days: WEEKDAYS }, offsetMinutes).cron
+}
+// Everything the guide and New session say about one local schedule, in the order a person reads
+// it: their own time first (now and after the next clock change), the UTC schedule underneath.
+export function scheduleSummary(local = {}, offsetMinutes = -new Date().getTimezoneOffset(), year = new Date().getFullYear()) {
+  const hour = local.hour ?? WEEKDAY_HOUR
+  const days = local.days ?? WEEKDAYS
+  const { cron, utcDays } = localScheduleCron({ hour, days }, offsetMinutes)
+  const localDays = days.length === 5 && days.every((d, i) => d === i + 1) ? 'on weekdays' : `every ${daysLabel(days)}`
+  const localTime = `${hour}:00`
+  const later = afterClockChange(cron, year, offsetMinutes)
+  const utc = `${daysLabel(utcDays)} at ${utcTimeOf(cron)} UTC`
+  return {
+    cron, utc, localDays, localTime, later,
+    label: `Run ${localDays} at ${localTime} your time`,
+    line: `Runs ${localDays} at ${localTime} your time${later ? ` (${later} after the clocks change)` : ''}.`
+  }
+}
+// "Europe/Berlin, UTC+1": the zone the 8:00 is read in, so nobody has to guess whose morning it is.
+export function localZoneLabel(offsetMinutes = -new Date().getTimezoneOffset(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const sign = offsetMinutes < 0 ? '−' : '+'
+  const abs = Math.abs(offsetMinutes)
+  const offset = `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? `:${String(abs % 60).padStart(2, '0')}` : ''}`
+  return zone ? `${zone}, ${offset}` : offset
+}
+// The local time the same UTC schedule runs at after the next clock change, or null where the
+// zone has none. Read from the offsets in January and July, so it holds in both hemispheres.
+export function afterClockChange(cron, year = new Date().getFullYear(), nowOffset = -new Date().getTimezoneOffset()) {
+  const offsets = [0, 6].map(month => -new Date(year, month, 1).getTimezoneOffset())
+  const other = offsets.find(o => o !== nowOffset)
+  if (other === undefined) return null
+  const [m, h] = cron.split(' ').map(Number)
+  const local = (((h * 60 + m + other) % 1440) + 1440) % 1440
+  return `${Math.floor(local / 60)}:${String(local % 60).padStart(2, '0')}`
+}
+export function utcTimeOf(cron) {
+  const [m, h] = cron.split(' ').map(Number)
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+// Short definitions for the guide's four product words (#700). Shown the first time a word
+// appears on a screen: a person can enter the guide on any screen (Back, a resumed step), so
+// "first in the guide" has to mean "first on the screen they are looking at".
+export const GLOSSARY = {
+  agent: { term: 'Agent', text: 'An AI tool such as Claude Code or Codex that works on a task for you. It runs on this AgentHub server with your own AI account.' },
+  session: { term: 'Session', text: 'A conversation with one agent, with its files and, if enabled, a browser.' },
+  project: { term: 'Project', text: 'A place to group related sessions; agents can message each other where their tools and permissions allow.' },
+  'needs-you': { term: 'Needs you', text: 'Questions and tool-approval requests you are allowed to answer, shown on Home.' }
+}
+
+// Titles and cadence for the scheduled tasks above: the title so the task can be found on Home by
+// name the next day, the cadence so the advice, the task text and the form say the same thing.
+export const SCHEDULED_TITLES = { browser: 'Weekly comparison', assistant: 'Morning summary' }
+export const SCHEDULED_CADENCE = { browser: { hour: 8, days: [1] }, assistant: { hour: 8, days: WEEKDAYS } }
 
 // The small team is the first example; the larger one is an illustration only, which is why it
 // gets no prompt of its own: a team of ten costs real money and should be grown step by step.
@@ -235,3 +358,7 @@ export function demoStatus(kind, session, { asked = false, answered = false } = 
   if (asked) return { tone: 'warn', text: 'Your agent asked you something. Answer it under Needs you on Home.' }
   return { tone: 'muted', text: 'Your agent is introducing itself. Its question will appear under Needs you on Home.' }
 }
+
+// The parts of a handed-over task still to be filled in: "[product]", "[2–3 shops]". A scheduled
+// task started with them would run every weekday on the literal placeholder.
+export function placeholdersIn(text) { return [...new Set(String(text || '').match(/\[[^\]\n]{1,80}\]/g) || [])] }

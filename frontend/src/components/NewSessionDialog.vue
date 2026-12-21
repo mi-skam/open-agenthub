@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import {
   agentPayload, buildEphemeralApiSources, defaultAgentForm, defaultPolicy, ephemeralNameFromUrl,
   filterAgentOptions, gitPatIdsPayload, gitPatOptions, gitPatSelectionFor, mcpBadgeLabel, policyFromForm,
-  policyPayload, toolsPlaceholder, commandsPlaceholder
+  policyPayload, toolsPlaceholder, commandsPlaceholder, authOptions, credentialReadiness
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
 import DeveloperSettings from './DeveloperSettings.vue'
@@ -21,10 +21,11 @@ import AutoDeleteCard from './AutoDeleteCard.vue'
 import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
+import { placeholdersIn } from '../lib/onboarding.js'
 
 const emit = defineEmits(['project-updated', 'close', 'created'])
-// initialPrompt/initialMode: a task handed over by the getting-started guide (#692).
-const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' } })
+// initialPrompt/initialMode/initialSchedule/initialTitle/initialScheduleHint: a task handed over by the getting-started guide (#692, #700).
+const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' }, initialSchedule: { type: String, default: '' }, initialTitle: { type: String, default: '' }, initialScheduleHint: { type: String, default: '' } })
 
 const MODES = [
   { key: 'Interactive', hint: 'watch & reply' },
@@ -49,13 +50,13 @@ const ephemeralUrl = ref('')
 const ephemeralName = ref('')
 const ephemeralSaveToLibrary = ref(false)
 const form = ref({
-  title: '',
+  title: props.initialTitle,
   description: '',
   mode: props.initialMode === 'Scheduled' ? 'Scheduled' : 'Interactive',
   uiMode: preferredUi(),
   prompt: props.initialPrompt,
   systemPrompt: '',
-  schedule: '0 6 * * 1-5',
+  schedule: props.initialSchedule || '0 6 * * 1-5',
   projectId: '',
   mcpConfigJson: '',
   ...defaultAgentForm(),
@@ -102,7 +103,7 @@ onMounted(async () => {
 })
 
 onMounted(async () => {
-  try { credentialStatus.value = await api.getCredentialStatus() } catch { /* readiness stays advisory */ }
+  try { credentialStatus.value = await api.getCredentialStatus(); statusKnown.value = true } catch { /* readiness stays advisory */ }
   try { providerAccounts.value = (await api.listProviderAccounts()) || {} } catch { /* one login needs no choice */ }
   try {
     const allowed = await api.getAllowedAgents()
@@ -134,8 +135,49 @@ watch(() => form.value.agent, (agent, previousAgent) => {
   form.value.allowedCommandsRaw = next.allowedCommands.join('\n')
 })
 
+// A run nobody watches cannot sign in: the backend fails an Autonomous or Scheduled session
+// whose billing source has no stored login or key the moment it is created (#700, seen on the
+// rig). Known before the request, so say it here, name a saved source that would work, and leave
+// switching the billing to the person.
+const statusKnown = ref(false)
+const readiness = computed(() => credentialReadiness(form.value.agent, form.value.authMode, form.value.mode, credentialStatus.value, form.value.openClawApiKeySource))
+const unattendedBlocked = computed(() => statusKnown.value && form.value.mode !== 'Interactive' && !readiness.value.ready)
+const readyAlternative = computed(() => authOptions(form.value.agent)
+  .filter(o => o.value !== form.value.authMode && o.value !== 'CustomEndpoint')
+  .find(o => credentialReadiness(form.value.agent, o.value, form.value.mode, credentialStatus.value, form.value.openClawApiKeySource).ready) || null)
+function sourceName(option) { return option.value === 'Subscription' ? 'plan sign-in' : option.label }
+
+// The guide's tasks come with [placeholders]. The cursor starts on the first one, and starting
+// with any left is refused for a schedule (it would run every time on "[product]") and asked
+// once for an interactive session, where the agent can still ask what was meant.
+const taskBox = ref(null)
+const placeholders = computed(() => props.initialPrompt ? placeholdersIn(form.value.prompt) : [])
+const placeholderConfirmed = ref(false)
+watch(() => form.value.prompt, () => { placeholderConfirmed.value = false })
+onMounted(async () => {
+  if (!placeholdersIn(props.initialPrompt).length) return
+  await nextTick()
+  const box = taskBox.value
+  if (!box) return
+  const first = form.value.prompt.indexOf(placeholdersIn(form.value.prompt)[0])
+  box.focus()
+  box.setSelectionRange(first, first + placeholdersIn(form.value.prompt)[0].length)
+})
+
 async function submit() {
   error.value = ''
+  if (unattendedBlocked.value) {
+    error.value = `${readiness.value.text}${readyAlternative.value ? ` Your saved ${sourceName(readyAlternative.value)} would work: choose it under the agent’s billing.` : ''}`
+    return
+  }
+  if (placeholders.value.length && (form.value.mode !== 'Interactive' || !placeholderConfirmed.value)) {
+    if (form.value.mode === 'Interactive') placeholderConfirmed.value = true
+    error.value = form.value.mode === 'Interactive'
+      ? `Still to fill in: ${placeholders.value.join(', ')}. Replace them, or press Start session again to let the agent ask you.`
+      : `Still to fill in: ${placeholders.value.join(', ')}. A scheduled run would use them as they are — replace them first.`
+    taskBox.value?.focus()
+    return
+  }
   if (form.value.mcpConfigJson.trim()) {
     try { JSON.parse(form.value.mcpConfigJson) }
     catch { error.value = 'MCP config is not valid JSON.'; developer.value?.reveal(error.value); return }
@@ -235,10 +277,13 @@ async function submit() {
         <div class="field" v-if="needsSchedule">
           <label>Schedule <span class="dim">— cron, UTC</span></label>
           <input v-model="form.schedule" class="mono short" placeholder="0 6 * * 1-5" />
+          <small v-if="initialScheduleHint && form.schedule === initialSchedule" class="hint" data-new-schedule-local>{{ initialScheduleHint }}</small>
         </div>
+        <p v-if="unattendedBlocked" class="warn unattended" data-new-unattended-login>{{ readiness.text }}<template v-if="readyAlternative"> Your saved {{ sourceName(readyAlternative) }} would work: choose it under the agent’s billing.</template></p>
         <div class="field" v-if="needsPrompt || isInteractiveWorkspace">
           <label>Task <span class="dim">— {{ isInteractiveWorkspace ? 'optional first message' : 'what should the agent do?' }}</span></label>
-          <textarea v-model="form.prompt" class="task" placeholder="Describe the task in plain language — the agent figures out the rest."></textarea>
+          <small v-if="placeholders.length" class="hint" data-new-placeholders>Replace the parts in [brackets]: {{ placeholders.join(', ') }}</small>
+          <textarea ref="taskBox" v-model="form.prompt" class="task" data-new-task placeholder="Describe the task in plain language — the agent figures out the rest."></textarea>
         </div>
         <SystemPromptField v-model="form.systemPrompt" />
         <div class="field last">
@@ -350,6 +395,14 @@ async function submit() {
 .chip { font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 8px; border: none; background: none; color: var(--muted-3); }
 .chip:hover { color: var(--text); background: none; }
 .chip.on { background: var(--border-2); color: var(--strong); }
+.unattended { margin: 0 0 14px; }
+/* Touch targets are 44 px (#654); the drawn chip grows rather than an invisible area, because the
+   chips sit edge to edge in their box. */
+@media (pointer: coarse), (max-width: 760px) {
+  .chip { min-height: 44px; }
+  /* The same for every control of the form, the agent card's choices included. */
+  .embed-inner :deep(:is(button, select, input:not([type="checkbox"]):not([type="radio"]))) { min-height: 44px; }
+}
 .hint { display: block; margin-top: 6px; color: var(--muted-3); font-size: 12px; }
 .dim { color: var(--faint); font-weight: 400; }
 .mono { font-family: var(--mono); font-size: 13px; }
