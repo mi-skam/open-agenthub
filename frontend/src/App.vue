@@ -136,6 +136,9 @@ async function refresh() {
 function goHome() { initialUi.value = null; page.value = null; activeId.value = null }
 function selectSession(id) { initialUi.value = null; page.value = null; activeId.value = id }
 function openPage(name) { initialUi.value = null; page.value = name; activeId.value = null }
+function projectUpdated(project) {
+  projects.value = projects.value.map(p => p.id === project.id ? project : p)
+}
 function openEdit(id) { editId.value = id; page.value = 'edit' }
 function openDuplicate(id) { editId.value = id; page.value = 'duplicate' }
 function openShare(id) { editId.value = id; page.value = 'share' }
@@ -321,8 +324,8 @@ onBeforeUnmount(() => {
       <section class="content">
         <SettingsView v-if="page === 'settings'" :initial-tab="settingsTab" :is-admin="isAdmin" @navigate="settingsTab = $event" @close="closePage" />
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
-        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded :projects="projects" @close="closePage" @created="created" /></div>
-        <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
+        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded @project-updated="projectUpdated" :projects="projects" @close="closePage" @created="created" /></div>
+        <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog @project-updated="projectUpdated" :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>
         <TerminalView @runtime-updated="refresh" @transferred="refresh" v-else-if="activeSession" :key="activeSession.id" :session="activeSession" :initial-ui="initialUi"

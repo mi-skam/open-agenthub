@@ -9,9 +9,11 @@ import {
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
+import InlineSecret from './InlineSecret.vue'
+import { useInlineSecret } from '../lib/inline-secret.js'
 import SecretGrantsPicker from './SecretGrantsPicker.vue'
 import SecretConflictNote from './SecretConflictNote.vue'
-import { secretIdsPayload, secretOptions, secretSelectionFor, chosenSecrets, secretConflicts } from '../lib/secrets.js'
+import { secretIdsPayload, secretOptions, chosenSecrets, secretConflicts } from '../lib/secrets.js'
 import AgentDecisionCard from './AgentDecisionCard.vue'
 import { preferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
 import AutoDeleteCard from './AutoDeleteCard.vue'
@@ -19,7 +21,7 @@ import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
 
-const emit = defineEmits(['close', 'created'])
+const emit = defineEmits(['project-updated', 'close', 'created'])
 const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] } })
 
 const MODES = [
@@ -75,10 +77,11 @@ const selectedSecrets = ref([])
 // Refused by the hub too; disabling the button keeps the owner from finding out only afterwards (#253).
 const chosen = computed(() => chosenSecrets(storedSecrets.value, selectedSecrets.value, selectedGrants.value))
 const secretClash = computed(() => secretConflicts(chosen.value).length > 0)
-watch(secrets, options => { selectedSecrets.value = secretSelectionFor(null, options, !!selectedProject.value) })
+const { secretOpen, secretsLoaded, secretCreated } = useInlineSecret(
+  selectedProject, storedSecrets, secrets, selectedSecrets, selectedGrants, () => null, emit)
+
 const busy = ref(false)
 const error = ref('')
-
 const needsPrompt = computed(() => form.value.mode !== 'Interactive')
 const needsSchedule = computed(() => form.value.mode === 'Scheduled')
 // A scheduled session can only count from its start; the card disables the other basis, and
@@ -106,7 +109,10 @@ onMounted(async () => {
     }
   } catch { /* keep full catalog if the allowlist endpoint is unavailable */ }
   try { savedMcpServers.value = await api.mcpServers() } catch { /* library is optional */ }
-  try { storedSecrets.value = (await api.listSecrets()) || [] } catch { /* older backend: no secrets */ }
+  try {
+    storedSecrets.value = (await api.listSecrets()) || []
+    secretsLoaded.value = true
+  } catch { /* older backend: no secrets */ }
 })
 
 watch(ephemeralUrl, (url) => {
@@ -232,13 +238,15 @@ async function submit() {
         <SystemPromptField v-model="form.systemPrompt" />
         <div class="field last">
           <label>Project</label>
-          <select v-model="form.projectId" aria-label="Project" :disabled="busy"><option value="">No project</option><option v-for="project in allProjects" :key="project.id" :value="project.id">{{ project.name }}</option><option value="__new__">New project…</option></select>
+          <select v-model="form.projectId" aria-label="Project" :disabled="busy || secretOpen"><option value="">No project</option><option v-for="project in allProjects" :key="project.id" :value="project.id">{{ project.name }}</option><option value="__new__">New project…</option></select>
         </div>
         <div v-if="creatingProject" class="field">
           <label for="new-project-name">Project name</label>
           <input id="new-project-name" v-model="newProjectName" maxlength="80" :disabled="busy" />
           <small class="hint">No project secrets are selected initially. You can configure them in Projects.</small>
         </div>
+        <InlineSecret v-if="secretsLoaded" v-model:open="secretOpen"
+          :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
         <SecretGrantsPicker v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" />
         <SecretConflictNote :secrets="chosen" />
@@ -322,7 +330,7 @@ async function submit() {
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
       <div class="row">
-        <button class="primary" data-submit :disabled="loadingDefaults || busy || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
+        <button class="primary" data-submit :disabled="loadingDefaults || busy || secretOpen || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span class="dim note-inline">The selected agent and terminal tools are set up automatically.</span>
       </div>
@@ -362,12 +370,13 @@ async function submit() {
 .ephemeral-row input[data-ephemeral-name] { width: 180px; max-width: 100%; }
 .ephemeral-save { margin: 0; align-items: center; }
 .ephemeral-save input { margin-top: 0; }
-.row { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+.row { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
 .note-inline { font-size: 12px; }
 .err { color: var(--danger); font-family: var(--mono); font-size: 12px; }
 .warn { margin: 6px 0 0 28px; font-size: 12px; line-height: 1.5; color: var(--warn); }
 @media (max-width: 760px) {
   .grid3 { grid-template-columns: 1fr; }
+  .row button { min-height: 44px; }
   .row { align-items: stretch; flex-wrap: wrap; }
   .note-inline { flex-basis: 100%; }
 }

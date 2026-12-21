@@ -48,7 +48,7 @@ watch(() => props.sessionId, refresh)
   <section v-for="d in open" :key="d.id" class="decision" :class="{ focused: d.id === focused }" :data-decision-banner="d.id">
     <div class="head"><b>The agent asks you to decide:</b> {{ d.question }}<span v-if="d.urgency === 'high'" class="urgent">urgent</span></div>
     <div v-if="d.context" class="context">{{ d.context }}</div>
-    <div v-if="d.canAnswer" class="actions">
+    <div v-if="d.canAnswer" class="actions answer-controls">
       <button v-for="(option, n) in d.options" :key="n" type="button" :class="{ primary: n === 0 }" :disabled="busy === d.id"
         :data-decision-option="n" @click="answer(d, { option: n })">{{ option }}</button>
       <form v-if="d.allowText" class="text" @submit.prevent="sendText(d)">
@@ -67,11 +67,6 @@ watch(() => props.sessionId, refresh)
 .head { overflow-wrap: anywhere; }
 .urgent { margin-left: 8px; color: var(--bg); background: var(--danger); border-radius: 6px; padding: 0 6px; font-weight: 700; font-size: 11px; }
 .context { white-space: pre-wrap; color: var(--muted); max-height: 8em; overflow-y: auto; overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions button { padding: 5px 12px; font-size: 12px; min-height: 32px; }
-.text { display: flex; gap: 8px; flex: 1 1 220px; min-width: 0; }
-.text input { flex: 1; min-width: 0; }
 .dim { color: var(--muted-2); font-size: 12px; }
 .err { color: var(--danger); font-size: 12px; margin: 0; }
-@media (max-width: 560px) { .actions button { flex: 1 1 100%; min-height: 44px; } }
 </style>
