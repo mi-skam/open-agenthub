@@ -56,6 +56,61 @@ export const SCHEDULED_PROMPTS = {
   assistant: 'Every weekday morning: give me a short summary of [topic or sources] and list anything I should decide today. Ask me before you contact anyone, buy or publish anything.'
 }
 
+// Ready-made tasks by job (#700), on the first screen for people who would rather start from an
+// example than pick a path. Each one works once and on a schedule, so it says what to do when
+// nothing is new, and every one ends in what the agent must not do: a scheduled run does not ask
+// before each step (scheduled sessions approve their own tool requests), so the task's own rules
+// are what keeps it in bounds.
+export const TEMPLATES = [
+  {
+    key: 'office', job: 'Office', title: 'A short briefing to start the day',
+    result: 'At most five points with links, from pages you choose.',
+    prompt: 'Read [2–3 web pages I follow, e.g. a supplier’s news page] and tell me what was published there in the last day. Give me at most five bullet points, each with the link and one sentence on why it matters for [my job]. If nothing is new, say so in one line. Only read: do not sign in, fill in forms or send anything.'
+  },
+  {
+    key: 'sales', job: 'Sales', title: 'A list of possible customers, with sources',
+    result: 'Up to ten companies in a table, each with the public page it came from.',
+    prompt: 'Find up to ten [type of company] in [region] that might need [what we offer]. Make a table with the name, the website, one sentence on why they could fit, and the public page you found them on. Use public pages only. Do not contact anyone and do not sign up or sign in anywhere.'
+  },
+  {
+    key: 'research', job: 'Research', title: 'A question answered with sources',
+    result: 'A short answer first, then where the sources agree and disagree.',
+    prompt: 'Answer this question: [your question]. Use three to five reliable sources. Give a short answer first, then what the sources agree and disagree on, with a link for each. Mark anything you are not sure about. Do not sign in anywhere.'
+  },
+  {
+    key: 'personal', job: 'Personal', title: 'Keep an eye on a price',
+    result: 'The cheapest offer found, with the link and the date checked.',
+    prompt: 'Check the price of [product] at [2–3 shops]. Tell me the cheapest offer including delivery, with the link and the date you checked. Do not buy anything, do not sign in and do not create an account.'
+  }
+]
+
+// Schedules are cron in UTC (the CronJob's timeZone is Etc/UTC), but "8:00" means the person's
+// own morning. Converting with today's offset is right until the clocks change; the note under
+// the toggle says so rather than pretending the time is fixed. A morning east of UTC can fall on
+// the previous UTC day, which shifts the weekdays too (8:00 Monday in Sydney is Sunday in UTC).
+export const WEEKDAY_HOUR = 8
+export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
+  let minutes = hour * 60 - offsetMinutes
+  const shift = Math.floor(minutes / 1440)
+  minutes -= shift * 1440
+  const days = shift < 0 ? '0-4' : shift > 0 ? '2-6' : '1-5'
+  return `${minutes % 60} ${Math.floor(minutes / 60)} * * ${days}`
+}
+export function utcTimeOf(cron) {
+  const [m, h] = cron.split(' ').map(Number)
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+// Short definitions for the guide's four product words (#700). Shown the first time a word
+// appears on a screen: a person can enter the guide on any screen (Back, a resumed step), so
+// "first in the guide" has to mean "first on the screen they are looking at".
+export const GLOSSARY = {
+  agent: { term: 'Agent', text: 'An AI tool such as Claude Code or Codex that works on a task for you. It runs on this AgentHub server with your own AI account.' },
+  session: { term: 'Session', text: 'One task with one agent: its conversation, its files and its browser. Your sessions are listed on Home and in the sidebar.' },
+  project: { term: 'Project', text: 'A folder for related sessions. Agents in the same project can message each other and work as a team.' },
+  'needs-you': { term: 'Needs you', text: 'The list at the top of Home with every question and approval your agents are waiting for.' }
+}
+
 // The small team is the first example; the larger one is an illustration only, which is why it
 // gets no prompt of its own: a team of ten costs real money and should be grown step by step.
 export const SMALL_TEAM = {

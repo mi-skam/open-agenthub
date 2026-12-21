@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, weekdayCron, utcTimeOf
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -267,5 +267,101 @@ describe('stored step names', () => {
   it('fit the backend shape', () => {
     for (const [path, steps] of Object.entries(STEPS)) for (const step of [...steps, 'started', 'answered'])
       expect(`${path}:${step}`).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
+  })
+})
+
+describe('ready-made tasks by job (#700)', () => {
+  it('offers office, sales, research and personal tasks, each ending in what the agent must not do', () => {
+    expect(TEMPLATES.map(t => t.job)).toEqual(['Office', 'Sales', 'Research', 'Personal'])
+    for (const t of TEMPLATES) expect(t.prompt).toMatch(/Do not|do not/)
+    const wrapper = open()
+    expect(wrapper.findAll('[data-guide-template]')).toHaveLength(4)
+    expect(wrapper.get('[data-guide-template="sales"] [data-guide-template-prompt]').text()).toBe(TEMPLATES[1].prompt)
+  })
+
+  it('hands a template to New session once, or every weekday at 8:00 local time converted to UTC', async () => {
+    const wrapper = open()
+    await click(wrapper, '[data-guide-template-start="research"]')
+    expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
+    expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
+    await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
+    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('does not ask before each step')
+    await click(wrapper, '[data-guide-template-start="personal"]')
+    expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
+  })
+
+  it('marks a started template', async () => {
+    const wrapper = open({ state: { ...emptyState(), done: ['template:office'] } })
+    expect(wrapper.find('[data-guide-template="office"] [data-guide-template-started]').exists()).toBe(true)
+    expect(wrapper.find('[data-guide-template="sales"] [data-guide-template-started]').exists()).toBe(false)
+  })
+
+  it('converts 8:00 on weekdays to UTC, moving the days when the morning falls on the previous UTC day', () => {
+    expect(weekdayCron(8, 0)).toBe('0 8 * * 1-5')
+    expect(weekdayCron(8, 60)).toBe('0 7 * * 1-5') // Berlin, winter
+    expect(weekdayCron(8, -300)).toBe('0 13 * * 1-5') // New York, winter
+    expect(weekdayCron(8, 330)).toBe('30 2 * * 1-5') // India
+    expect(weekdayCron(8, 600)).toBe('0 22 * * 0-4') // Sydney: Monday 8:00 is Sunday 22:00 UTC
+    expect(weekdayCron(8, 840)).toBe('0 18 * * 0-4')
+    expect(utcTimeOf('30 2 * * 1-5')).toBe('02:30')
+  })
+
+  it('says where tomorrow’s answer is and opens Home', async () => {
+    const wrapper = open()
+    expect(wrapper.get('[data-guide-answer]').text()).toContain('What your agents are up to')
+    await click(wrapper, '[data-guide-answer-home]')
+    expect(wrapper.emitted('home')).toBeTruthy()
+    const schedule = open()
+    await toStep(schedule, 'assistant', 'Make it regular')
+    expect(schedule.find('[data-guide-answer-home]').exists()).toBe(true)
+  })
+})
+
+describe('glossary (#700)', () => {
+  it('explains agent, session, project and Needs you where they first appear on a screen', async () => {
+    const wrapper = open()
+    expect(wrapper.findAll('[data-guide-template] [data-glossary]')).toHaveLength(0)
+    const seen = new Set(wrapper.findAll('[data-glossary]').map(t => t.attributes('data-glossary')))
+    await click(wrapper, '[data-guide-path="assistant"]')
+    for (let i = 0; i < 8; i++) {
+      wrapper.findAll('[data-glossary]').forEach(t => seen.add(t.attributes('data-glossary')))
+      await click(wrapper, '[data-guide-next]')
+      if (wrapper.emitted('close')) break
+    }
+    expect([...seen].sort()).toEqual(Object.keys(GLOSSARY).sort())
+  })
+
+  it('opens on click, says what the word means, and Escape closes it without skipping the guide', async () => {
+    const wrapper = open()
+    const term = wrapper.get('[data-glossary="agent"] button')
+    expect(term.attributes('aria-expanded')).toBe('false')
+    await term.trigger('click')
+    expect(term.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-glossary-pop]').text()).toContain(GLOSSARY.agent.text)
+    // The live region exists before it opens, so a screen reader announces the text.
+    expect(wrapper.get('[data-glossary="agent"] [role="status"]').exists()).toBe(true)
+    term.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeFalsy()
+    // Closed, Escape on the first screen skips the guide as before.
+    term.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.emitted('close')).toBeTruthy()
+  })
+
+  it('opens on mouse hover but not on a touch pointer, and closes on a click elsewhere', async () => {
+    const wrapper = open()
+    const root = wrapper.get('[data-glossary="agent"]')
+    await root.trigger('pointerenter', { pointerType: 'touch' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    await root.trigger('pointerenter', { pointerType: 'mouse' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(true)
+    await root.trigger('pointerleave', { pointerType: 'mouse' })
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
+    await root.get('button').trigger('click')
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-glossary-pop]').exists()).toBe(false)
   })
 })

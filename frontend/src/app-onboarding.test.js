@@ -11,13 +11,14 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('./api.js', () => ({ api: mocks.api, auth: mocks.auth, config: mocks.config }))
 const stubs = { ProjectSidebar: true, SettingsView: true, AdminView: true,
-  NewSessionDialog: { props: ['initialPrompt', 'initialMode'], emits: ['close', 'created'],
-    template: `<div data-new-stub :data-mode="initialMode">{{ initialPrompt }}<button data-stub-cancel @click="$emit('close')" /></div>` },
+  NewSessionDialog: { props: ['initialPrompt', 'initialMode', 'initialSchedule'], emits: ['close', 'created'],
+    template: `<div data-new-stub :data-mode="initialMode" :data-schedule="initialSchedule">{{ initialPrompt }}<button data-stub-cancel @click="$emit('close')" /><button data-stub-create @click="$emit('created', { id: 'n1' })" /></div>` },
   EditSessionDialog: true, DuplicateSessionDialog: true, ShareSessionDialog: true, SharedSessionView: true,
   TerminalView: { props: ['session'], template: '<div data-terminal-stub>{{ session.id }}</div>' },
   HomeView: { template: '<div data-home-stub />' },
   OnboardingGuide: { props: ['state', 'resume'], emits: ['new', 'close', 'open-session'],
     template: `<div data-guide-stub :data-resume-step="resume?.step"><button data-stub-new @click="$emit('new', { prompt: 'Do this', mode: 'Scheduled', path: 'browser', step: 'schedule' })" />
+      <button data-stub-template @click="$emit('new', { prompt: 'Template', mode: 'Scheduled', schedule: '0 7 * * 1-5', path: null, step: 'goal', done: 'template:office' })" />
       <button data-stub-demo @click="$emit('open-session', { id: 'd1', kind: 'assistant', path: 'assistant', step: 'assistant-demo' })" /></div>` } }
 
 beforeEach(() => {
@@ -77,6 +78,19 @@ describe('getting-started guide in the app', () => {
     await wrapper.get('[data-stub-cancel]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-guide-stub]').attributes('data-resume-step')).toBe('schedule')
+    wrapper.unmount()
+  })
+
+  it('hands a ready-made task with its weekday schedule to New session and records it as started (#700)', async () => {
+    mocks.api.createSession = vi.fn()
+    const wrapper = await app('/getting-started')
+    await wrapper.get('[data-stub-template]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-new-stub]').attributes('data-schedule')).toBe('0 7 * * 1-5')
+    await wrapper.get('[data-stub-create]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.saveOnboarding.mock.calls.at(-1)[0].done).toContain('template:office')
+    expect(mocks.api.saveOnboarding.mock.calls.flatMap(c => c[0].done)).not.toContain('null:started')
     wrapper.unmount()
   })
 

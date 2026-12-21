@@ -4,9 +4,10 @@ import { api, config } from '../api.js'
 import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
-  BILLING_TEXT, DEMOS, DEMO_AGENTS, LARGE_TEAM, PATHS, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TOKEN_GUIDE_URL,
-  demoAccountOptions, demoPayload, demoStatus, markDone, pathProgress, signInStatus
+  BILLING_TEXT, DEMOS, DEMO_AGENTS, LARGE_TEAM, PATHS, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
+  WEEKDAY_HOUR, demoAccountOptions, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
 } from '../lib/onboarding.js'
+import GlossaryTerm from './GlossaryTerm.vue'
 import TeamChart from './TeamChart.vue'
 
 // The getting-started guide (#692, docs/onboarding-guide.md). It only explains and links: every
@@ -146,6 +147,18 @@ async function removeDemos() {
 }
 const showLarge = ref(false)
 function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, path: path.value, step: step.value }) }
+
+// Ready-made tasks (#700). The toggle only preselects Scheduled mode and the time in New session;
+// the person still sees and can change both before anything starts.
+const weekday = ref({})
+const cron = weekdayCron()
+const utcTime = utcTimeOf(cron)
+function startTemplate(t) {
+  const scheduled = !!weekday.value[t.key]
+  emit('new', { prompt: t.prompt, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
+    path: null, step: 'goal', done: `template:${t.key}` })
+}
+function templateStarted(key) { return props.state.done.includes(`template:${key}`) }
 </script>
 <template>
   <section class="guide" aria-labelledby="guide-heading" data-onboarding-guide @keydown="onKey">
@@ -174,13 +187,41 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
             </button>
           </li>
         </ul>
-        <p class="hint">Agents are AI tools such as Claude Code and Codex. They run on this AgentHub server and use <strong>your own</strong> AI account. Not sure? Start with the work assistant.</p>
+        <p class="hint"><GlossaryTerm term="agent">Agents</GlossaryTerm> are AI tools such as Claude Code and Codex. They run on this AgentHub server and use <strong>your own</strong> AI account. Not sure? Start with the work assistant.</p>
+
+        <section class="templates" aria-labelledby="guide-templates">
+          <h3 id="guide-templates">Or start from a ready-made task</h3>
+          <p class="small">Pick your job, replace the parts in [brackets] and start it. Each run uses your AI account.</p>
+          <ul class="template-list">
+            <li v-for="t in TEMPLATES" :key="t.key" class="card template" :data-guide-template="t.key">
+              <span class="job">{{ t.job }}</span>
+              <h4>{{ t.title }}</h4>
+              <p class="small">{{ t.result }}</p>
+              <details class="more">
+                <summary>Show the task</summary>
+                <pre tabindex="0" :aria-label="`Task: ${t.title}`" data-guide-template-prompt>{{ t.prompt }}</pre>
+              </details>
+              <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
+                <span>Every weekday at {{ WEEKDAY_HOUR }}:00 <small>· your time</small></span></label>
+              <p v-if="weekday[t.key]" class="small" data-guide-template-schedule-note>Runs Monday to Friday at {{ WEEKDAY_HOUR }}:00 your time ({{ utcTime }} UTC; schedules use UTC, so it moves by an hour when the clocks change). A scheduled run does not ask before each step — the rules in the task keep it in bounds.</p>
+              <div class="actions template-actions">
+                <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Give an agent this task</button>
+                <span v-if="templateStarted(t.key)" class="pill chip done" data-guide-template-started>Started</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+        <aside class="answer card" aria-labelledby="guide-answer" data-guide-answer>
+          <h3 id="guide-answer">Where to find my answer tomorrow</h3>
+          <p>On <strong>Home</strong>: your <GlossaryTerm term="session">session</GlossaryTerm> is listed under “What your agents are up to” with the task’s title — open it to read the answer. If the agent has a question for you, it is at the top under <GlossaryTerm term="needs-you">Needs you</GlossaryTerm>.</p>
+          <div class="actions"><button type="button" data-guide-answer-home @click="emit('home')">Open Home</button></div>
+        </aside>
       </template>
 
       <!-- Shared · Sign in -->
       <template v-else-if="step === 'signin'">
         <h2 id="guide-heading" ref="heading" tabindex="-1">Connect your AI account</h2>
-        <p class="lead-text">Choose one account. You’ll sign in when your first session opens.</p>
+        <p class="lead-text">Choose one account. You’ll sign in when your first <GlossaryTerm term="session">session</GlossaryTerm> opens.</p>
         <p class="small">A ChatGPT plan signs in the Codex agent — it is not the ChatGPT app.</p>
         <p v-if="loaded && !allowedAgents.length" class="done-note warn-note" data-guide-no-agents>Neither Claude nor Codex is enabled on this AgentHub. Ask your administrator which agents you can use.</p>
         <div class="cards">
@@ -249,10 +290,10 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
           <p>With it, an agent opens pages in its own browser while you watch — for example: open three shops, note the price of the same product, and put them in a table with links.</p>
         </template>
         <template v-else>
-          <p class="lead-text" v-if="kind === 'browser'">Start a short demo: an agent opens example.com in its own browser and tells you what it sees. You can watch and click into the browser.</p>
+          <p class="lead-text" v-if="kind === 'browser'">Start a short demo: an <GlossaryTerm term="agent">agent</GlossaryTerm> opens example.com in its own browser and tells you what it sees. You can watch and click into the browser.</p>
           <template v-else>
             <p class="lead-text">It runs on this AgentHub server with your own AI account — as long as the server runs, it can keep working.</p>
-            <p>Start a demo assistant: it introduces itself and asks you one question. The question appears under <strong>Needs you</strong> on Home.</p>
+            <p>Start a demo assistant: it introduces itself and asks you one question. The question appears under <GlossaryTerm term="needs-you"><strong>Needs you</strong></GlossaryTerm> on Home.</p>
           </template>
           <div v-if="runningDemo" class="done-note" :class="runningStatus.tone" role="status" data-guide-demo-running>
             <span>{{ runningStatus.text }}</span>
@@ -294,7 +335,7 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
       <!-- Assistant · reach it -->
       <template v-else-if="step === 'reach'">
         <h2 id="guide-heading" ref="heading" tabindex="-1">Answer from anywhere</h2>
-        <p class="lead-text">When an agent needs a decision, it asks you under <strong>Needs you</strong> on Home. You can also answer from your phone.</p>
+        <p class="lead-text">When an agent needs a decision, it asks you under <GlossaryTerm term="needs-you"><strong>Needs you</strong></GlossaryTerm> on Home. You can also answer from your phone.</p>
         <div class="actions">
           <button v-if="relays.length" type="button" class="primary" data-guide-open-notifications @click="emit('settings', 'notifications')">Connect {{ relays.join(' or ') }}</button>
           <button type="button" :class="{ primary: !relays.length }" data-guide-open-home @click="emit('home')">Open Needs you</button>
@@ -314,6 +355,11 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
         <div class="actions">
           <button type="button" class="primary" data-guide-scheduled-task @click="startTask(SCHEDULED_PROMPTS[path], 'Scheduled')">Give an agent a scheduled task</button>
         </div>
+        <aside class="answer card" aria-labelledby="guide-answer" data-guide-answer>
+          <h3 id="guide-answer">Where to find my answer tomorrow</h3>
+          <p>On <strong>Home</strong>: the task is listed under “What your agents are up to” with its title — open it to read the latest run. A question for you is at the top under <GlossaryTerm term="needs-you">Needs you</GlossaryTerm>.</p>
+          <div class="actions"><button type="button" data-guide-answer-home @click="emit('home')">Open Home</button></div>
+        </aside>
       </template>
 
       <!-- Every path · first outcome -->
@@ -335,7 +381,7 @@ function startTask(prompt, mode = 'Interactive') { emit('new', { prompt, mode, p
       <!-- Every path · projects and teams -->
       <template v-else-if="step === 'team'">
         <h2 id="guide-heading" ref="heading" tabindex="-1">Later: a team of agents</h2>
-        <p class="lead-text">Start with one agent. When you want more: a <strong>project</strong> bundles related sessions, and its agents can work together as a team — they send each other messages and ask you under Needs you.</p>
+        <p class="lead-text">Start with one agent. When you want more: a <GlossaryTerm term="project"><strong>project</strong></GlossaryTerm> bundles related sessions, and its agents can work together as a team — they send each other messages and ask you under Needs you.</p>
         <figure class="team card">
           <figcaption><strong>Example: prepare a well-reasoned product decision</strong> <span class="pill muted-pill">example roles</span></figcaption>
           <TeamChart :team="SMALL_TEAM" label="Example team: a lead with a research agent and a reviewer" />
@@ -440,10 +486,25 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .team figcaption { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; font-size: 14px; }
 .muted-pill { background: var(--badge); color: var(--muted); }
 .ee { background: color-mix(in srgb, var(--sched) 16%, transparent); color: var(--sched); }
+.templates { margin: 22px 0 16px; }
+.templates h3 { font-size: 17px; margin-bottom: 4px; }
+.template-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.template { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+.template h4 { margin: 0; font-size: 15px; color: var(--strong); }
+.template .small { margin: 0; }
+.template pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; padding: 10px 12px; background: var(--input); border: 1px solid var(--border-2); border-radius: var(--radius); font: 12px/1.55 var(--mono); color: var(--code-text); user-select: all; }
+.template pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.template .toggle { margin: 0; }
+.template-actions { margin-top: auto; padding-top: 4px; }
+.job { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
+.answer { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }
+.answer h3 { font-size: 15px; }
+.answer p { font-size: 13px; color: var(--muted); }
+.answer p strong { color: var(--text); }
 .guide-foot { display: flex; justify-content: space-between; gap: 12px; padding: 12px 28px; border-top: 1px solid var(--border); background: var(--bg); }
 
 @media (max-width: 900px) {
-  .paths { grid-template-columns: 1fr; }
+  .paths, .template-list { grid-template-columns: 1fr; }
   .path { min-height: 0; }
 }
 @media (max-width: 760px) {

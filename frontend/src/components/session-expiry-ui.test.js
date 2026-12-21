@@ -77,6 +77,14 @@ describe('auto-delete in the session dialogs', () => {
     expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ autoDeleteFrom: 'start' })
   })
 
+  it('takes a scheduled task with its schedule from the getting-started guide (#700)', async () => {
+    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5' }, ...mountOptions })
+    await flushPromises()
+    expect(wrapper.find('[data-new-schedule-local]').text()).toContain('8:00 your time')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 7 * * 1-5', prompt: 'Check prices' })
+  })
+
   it('prefills the edit dialog, shows the remaining time, and sends 0 to switch off', async () => {
     const session = { ...baseSession, autoDeleteAfterSeconds: 172800, autoDeleteFrom: 'start', expiresAt: inMs(2 * 86400e3 + 3 * 3600e3) }
     const wrapper = mount(EditSessionDialog, { props: { session, projects: [] }, ...mountOptions })
