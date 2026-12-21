@@ -73,7 +73,6 @@ async function measure(page, width) {
     await page.waitForLoadState('networkidle').catch(() => {})
     await sleep(400)
   }
-  const body = () => page.locator('.guide-body')
   const scrollTo = sel => page.locator(sel).first().evaluate(el => el.scrollIntoView({ block: 'start' }))
 
   await page.goto(UI + '/__identity/keys')
