@@ -312,3 +312,53 @@ or went, at 1440 and at 390 px alike.
 `tests/SuggestionHintProof` measures the form, card, field, row and every control with the
 suggestion shown and after Escape dismissed it, hit-tests the button and taps it. The live
 Claude CLI produces the prediction, with dictation on and a long model name.
+
+## No toolbar above the conversation; find from the bar (#712)
+
+The terminal session's Workspace kept one strip above the conversation: "Conversation" or "Terminal
+history", ⌘ Terminal, ›_ Shell and "Find in conversation…". The view switch in the bar (#655)
+already leads to the terminal and the shell, so the strip cost a line of conversation for a label
+and a search field. It is gone; each thing it held has a new place:
+
+- **Find** is a magnifier in the session bar, shown while the Workspace view is on, and Ctrl+F
+  (⌘F on a Mac) while the conversation is on screen. It opens a row floating over the
+  conversation's bottom edge — field, "n of m", older and newer, close — so nothing moves when it
+  opens or closes, and on a phone the bar does not gain a control that wraps it. Enter steps to the
+  older match, Shift+Enter to the newer one (also ↑ and ↓), Escape closes and gives focus back. The
+  controls use the composer's tokens: 26 px drawn and 24 px hit with a mouse, 32 drawn and 44 hit
+  by touch.
+- **Find marks matches in place instead of filtering.** The old field hid every message that did
+  not match; a match is usually worth reading with the turn around it, and a filtered list cannot
+  say which of how many is shown. Words are marked with the CSS Custom Highlight API, which paints
+  ranges without changing the DOM that markdown and mermaid rendered; the current match also gets
+  an outline, which is all a browser without the API shows. A tool log holding the current match
+  opens. Find starts at the newest match, as a chat's search does.
+- **The shortcut is left alone inside a terminal**, where the CLI or the shell owns Ctrl+F, and
+  a second press while the find field has focus goes to the browser's own find. On a Mac only ⌘F
+  is taken: Ctrl+F there moves the caret in a text field.
+- **The label** ("Conversation" or "Terminal history") is the conversation region's accessible
+  name and find's placeholder.
+- **The terminal and shell drawers** (the CLI under the conversation, which a CLI menu notice also
+  opens) are toggles in ⋯: "⌘ Terminal below conversation", "›_ Shell below conversation", pressed
+  while shown. The view switch shows either at full height; the drawer keeps both in view.
+- **Model, account and auto approve of a Workspace without a composer** (a Viewer, a stopped or an
+  autonomous session) sit in the bar, as they do in the terminal views. Below 520 px they are in ⋯,
+  where the model picker opens in the panel's flow (`placement="inline"`) because the panel scrolls
+  and would clip a floating one; the account is already there.
+
+Rejected:
+
+- *Find in the composer row.* A Viewer, a stopped session and an autonomous one have no composer,
+  and the composer row is already full on a phone (#665).
+- *A find field in the bar itself.* At 390 px the bar holds ☰ with the title, the view switch and
+  ⋯; a field there would wrap it or shrink the title to a letter (council S1).
+- *The find row above the conversation, under the banners.* It would push the conversation down
+  while open, the jump the owner asked to avoid, and open far from the button that opened it.
+- *Keeping the filter as well.* Two modes for one field; the counted step-through covers what the
+  filter was used for.
+- *The drawer toggles in the bar.* Next to a view switch that already says "Terminal" and "Shell",
+  two more buttons with the same words were the duplication the owner asked to remove.
+
+`tests/ConversationFindProof` measures the conversation, composer and bar before and after, opens
+find by mouse, touch and Ctrl+F, and hit-tests its controls, for the owner, a Viewer and a share
+link at 1440 and 390 px in both themes.
