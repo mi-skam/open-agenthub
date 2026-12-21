@@ -446,6 +446,7 @@ onBeforeUnmount(() => {
 .banner.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .banner.guide-return { color: var(--text); font-weight: 500; background: color-mix(in srgb, var(--accent) 8%, transparent); padding-block: 6px; }
 .guide-return-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.guide-return-actions button { min-height: 28px; min-width: 28px; }
 .content { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .page { display: flex; flex: 1; min-width: 0; }
 

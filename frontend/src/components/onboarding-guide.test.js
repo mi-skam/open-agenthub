@@ -11,7 +11,7 @@ vi.mock('../api.js', () => ({
 }))
 import { api, config } from '../api.js'
 import OnboardingGuide from './OnboardingGuide.vue'
-import { demoPayload, emptyState, loadGuideState, saveGuideState, shouldAutoOpen, PROMPTS, DEMO_AUTO_DELETE_SECONDS } from '../lib/onboarding.js'
+import { STEPS, demoPayload, emptyState, loadGuideState, saveGuideState, shouldAutoOpen, PROMPTS, DEMO_AUTO_DELETE_SECONDS } from '../lib/onboarding.js'
 
 beforeEach(() => {
   vi.mocked(api.getCredentialStatus).mockResolvedValue({})
@@ -107,7 +107,7 @@ describe('the guide', () => {
     await click(wrapper, '[data-guide-demo="browser"]')
     await click(wrapper, '[data-guide-demo-start]')
     expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'Demo · Browser', mode: 'Interactive', agent: 'Codex', authMode: 'ApiKey',
+      title: 'Demo · Browser', mode: 'Interactive', uiMode: 'terminal', agent: 'Codex', authMode: 'ApiKey',
       autoDeleteAfterSeconds: DEMO_AUTO_DELETE_SECONDS, autoDeleteFrom: 'lastActivity'
     }))
     expect(wrapper.emitted('demo-started')[0][0]).toEqual({ id: 'demo-1', path: 'browser', step: 'browser-demo' })
@@ -139,5 +139,14 @@ describe('demo payload', () => {
     expect(demoPayload('assistant', {}, ['Claude', 'Codex'])).toMatchObject({ agent: 'Claude', authMode: 'Subscription' })
     expect(demoPayload('assistant', { codexSubscription: true }, ['Claude', 'Codex'])).toMatchObject({ agent: 'Codex', authMode: 'Subscription' })
     expect(demoPayload('assistant', { anthropicApiKey: true, claudeSubscription: true }, ['Claude'])).toMatchObject({ agent: 'Claude', authMode: 'Subscription' })
+  })
+})
+
+describe('stored step names', () => {
+  // The backend refuses any other character (OnboardingState.Validate); a name it refuses would
+  // keep the progress in this browser only, without an error anywhere.
+  it('fit the backend shape', () => {
+    for (const [path, steps] of Object.entries(STEPS)) for (const step of steps)
+      expect(`${path}:${step}`).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
   })
 })

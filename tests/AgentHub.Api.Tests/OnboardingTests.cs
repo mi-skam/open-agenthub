@@ -26,7 +26,8 @@ public sealed class OnboardingTests
         Assert.NotNull(new OnboardingState { Done = Enumerable.Range(0, 33).Select(i => $"s{i}").ToList() }.Validate());
         Assert.NotNull(new OnboardingState { DemoSessionIds = Enumerable.Range(0, 9).Select(i => $"d{i}").ToList() }.Validate());
         Assert.NotNull(new OnboardingState { Done = [new string('a', 65)] }.Validate());
-        Assert.Null(new OnboardingState { Path = "browser", Done = ["signin", "demo-browser"], DemoSessionIds = ["abc-123"] }.Validate());
+        // The step names exactly as the frontend writes them (lib/onboarding.js).
+        Assert.Null(new OnboardingState { Path = "browser", Done = ["goal", "browser:browser-demo", "assistant:team"], DemoSessionIds = ["abc-123"] }.Validate());
     }
 
     [PostgreSqlFact]
@@ -40,12 +41,12 @@ public sealed class OnboardingTests
         Assert.IsType<NoContentResult>(await alice.Get(default));
         var dismissed = DateTimeOffset.Parse("2026-12-21T10:00:00Z");
         Assert.IsType<NoContentResult>(await alice.Put(new OnboardingState
-            { Path = "assistant", Done = ["signin"], DemoSessionIds = ["s1"], DismissedAt = dismissed }, default));
+            { Path = "assistant", Done = ["assistant:signin"], DemoSessionIds = ["s1"], DismissedAt = dismissed }, default));
         Assert.IsType<BadRequestObjectResult>(await alice.Put(new OnboardingState { Path = "nope" }, default));
 
         var read = Assert.IsType<OnboardingState>(Assert.IsType<OkObjectResult>(await alice.Get(default)).Value);
         Assert.Equal("assistant", read.Path);
-        Assert.Equal(["signin"], read.Done);
+        Assert.Equal(["assistant:signin"], read.Done);
         Assert.Equal(["s1"], read.DemoSessionIds);
         Assert.Equal(dismissed, read.DismissedAt);
         Assert.IsType<NoContentResult>(await bob.Get(default));

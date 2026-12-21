@@ -27,6 +27,7 @@ public sealed record OnboardingState
         return null;
     }
 
+    // ':' joins a path and its step ("browser:browser-demo"); it is the one separator the guide uses.
     private static bool IsToken(string? value) =>
-        !string.IsNullOrEmpty(value) && value.Length <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+        !string.IsNullOrEmpty(value) && value.Length <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':');
 }

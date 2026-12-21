@@ -152,6 +152,7 @@ const kind = computed(() => step.value === 'browser-demo' ? 'browser' : 'assista
             <p><strong>With a plan</strong> ({{ agent === 'Claude' ? 'Pro, Max or Team' : 'ChatGPT Plus, Pro or Team' }}): your first session shows a <em>Sign in</em> card.
               {{ agent === 'Claude' ? 'Open the page, sign in and paste the code you get.' : 'Open the link and enter the one-time code shown there.' }}</p>
             <div class="mock-signin" aria-hidden="true">
+              <span class="mock-label">Preview</span>
               <strong>Sign in to {{ agent === 'Claude' ? 'Claude Code' : 'Codex' }}</strong>
               <span>1. {{ agent === 'Claude' ? 'Open the sign-in page and sign in.' : 'Open this link in your browser and sign in to your account.' }}</span>
               <span class="mock-action">{{ agent === 'Claude' ? 'Open sign-in page' : 'ABCD-1234' }}</span>
@@ -304,7 +305,7 @@ const kind = computed(() => step.value === 'browser-demo' ? 'browser' : 'assista
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-3); }
 .dot.on { background: var(--accent); }
 .count { font-family: var(--mono); font-size: 12px; color: var(--muted-2); margin-left: 6px; }
-.skip { min-height: 32px; }
+.skip { min-height: 32px; white-space: nowrap; flex-shrink: 0; }
 .guide-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 28px 24px; max-width: 980px; width: 100%; box-sizing: border-box; }
 h2 { font-size: 26px; margin: 6px 0 12px; outline: none; }
 h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -326,7 +327,10 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .status.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .mock-signin { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin: 0 0 10px; border: 1px dashed var(--border-3); border-radius: var(--radius); font-size: 12px; color: var(--muted); }
 .mock-signin strong { color: var(--strong); }
-.mock-action { align-self: flex-start; margin-top: 4px; padding: 3px 10px; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-weight: 700; font-family: var(--mono); }
+.mock-signin { position: relative; }
+.mock-label { position: absolute; top: 6px; right: 8px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
+/* A picture of the real card's action, not a control: outlined, so nobody tries to press it. */
+.mock-action { align-self: flex-start; margin-top: 4px; padding: 2px 10px; border: 1px dashed var(--accent); border-radius: var(--radius); color: var(--accent); font-weight: 700; font-family: var(--mono); }
 .link { border: none; background: none; padding: 0; color: var(--accent); font-weight: 600; font-size: inherit; text-align: left; min-height: 24px; }
 .link:hover { background: none; color: var(--accent-2); text-decoration: underline; }
 .more { margin-top: 4px; color: var(--muted); font-size: 13px; }

@@ -159,7 +159,9 @@ export function demoPayload(kind, status, allowed) {
   return {
     title: demo.title,
     mode: 'Interactive',
-    uiMode: 'workspace',
+    // The backend knows 'terminal' and 'chat' only; the Workspace view is chosen on the client
+    // (initialUi), exactly as New session does it.
+    uiMode: 'terminal',
     prompt: demo.prompt,
     ...demoAgent(status, allowed),
     autoDeleteAfterSeconds: DEMO_AUTO_DELETE_SECONDS,
