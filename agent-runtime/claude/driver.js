@@ -283,6 +283,8 @@ module.exports = {
   // Ctrl+C, which the Workspace composer's Stop sends (#686): with only Escape counted, Stop and
   // "Working…" stayed after the turn was cancelled, until the next prompt.
   // This only clears presentation; it must never release queued peer messages.
+  // Keep the composer's Ctrl+C separate from the Escape used for fleet delivery and Send now.
+  stopKeys: ['\x03'],
   isTurnInterrupt: data => data === '\x1b' || data === '\x03',
   fleetNextTurn: false,
   slashCommands: require('./slash-commands'),

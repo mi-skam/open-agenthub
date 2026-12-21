@@ -148,7 +148,7 @@ describe('terminal fit/resize stability', () => {
       await delivery
       expect(mocks.sockets[0].sent.at(-1)).toEqual({ type: 'input', data: '\r' })
       wrapper.vm.interruptAgent()
-      expect(mocks.sockets[0].sent.at(-1)).toEqual({ type: 'input', data: '\u0003' })
+      expect(mocks.sockets[0].sent.at(-1)).toEqual({ type: 'interrupt', stop: true })
       wrapper.unmount()
     } finally { vi.useRealTimers() }
   })
@@ -191,12 +191,27 @@ describe('terminal fit/resize stability', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('Stop cancels a pending Enter and leaves the interrupt keys to the driver', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await mountRunningPane()
+      const socket = mocks.sockets[0]
+      const rejected = expect(wrapper.vm.submitMessage('draft')).rejects.toThrow('Check the agent terminal')
+      const start = socket.sent.length
+      wrapper.vm.interruptAgent()
+      await rejected
+      await vi.advanceTimersByTimeAsync(150)
+      expect(socket.sent.slice(start)).toEqual([{ type: 'interrupt', stop: true }])
+      wrapper.unmount()
+    } finally { vi.useRealTimers() }
+  })
+
   it('rejects workspace input and interrupts after write access is revoked', async () => {
     const wrapper = await mountRunningPane()
     await wrapper.setProps({ readonly: true })
     await expect(wrapper.vm.submitMessage('forbidden')).rejects.toThrow('disconnected')
     expect(() => wrapper.vm.interruptAgent()).toThrow('disconnected')
-    expect(mocks.sockets[0].sent.filter(value => value.type === 'input')).toEqual([])
+    expect(mocks.sockets[0].sent.filter(value => ['input', 'interrupt'].includes(value.type))).toEqual([])
     wrapper.unmount()
   })
 
