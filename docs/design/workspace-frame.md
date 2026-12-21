@@ -99,7 +99,8 @@ the conversation, and with their words the row took a second line.
   border is its hit area and a negative margin of the same size keeps the row laid out by the
   drawn chip. The margin above the row leaves room for the reach, so it does not cover the text
   field.
-- **Send is a round paper-plane button and Stop a square mark, at every width** (owner). Queue is
+- **Send is a round button and Stop a square mark, at every width** (owner; the paper plane became
+  an up-arrow in #686). Queue is
   the same button with a small marker; "Send", "Queue" and "Stop the agent" are the accessible
   names and the tooltips. Stop keeps its border while it can act: a bare grey square read as an
   empty checkbox (council S12).
@@ -251,3 +252,32 @@ screen for the failure panel alone.
 
 The problems.cjs check in tests/WorkspaceFrameProof measures both the ordinary bar and the
 bar with warnings, then checks the open popover separately so it cannot hide a missed tap.
+
+## Send arrow and Stop only while a turn runs (#686)
+
+- **Send is a plain up-arrow** in the same round button (owner). Queue keeps its dot, and the
+  accessible names stay "Send", "Queue" and "Sending…".
+- **Stop is shown only while a turn runs**, in both composers. An idle prompt has nothing to stop,
+  and the disabled grey square there read as a control that did not work. The chat composer
+  takes "a turn runs" from its stream: the echoed prompt starts it and `result` or exit end it.
+  The terminal composer takes it from the runtime's activity frame: `working`, or `waiting` for
+  an approval or an answer, because that turn still runs and Stop ends it. The Workspace's
+  activity line is not used: it also says "waiting" for a CLI menu at an idle prompt.
+- **The slot stays while Stop is hidden** (`visibility: hidden`, out of the tab order and the
+  accessibility tree). Rejected: `v-if`, which the chat composer used. On a phone the row is full,
+  so Stop's arrival took its width from the model and account chips, and their text shifted at
+  every turn start and end. Rejected: an animated width, which moves the same chips, only more
+  slowly. The empty slot costs one control's width at the right edge, next to Send.
+- **Runtimes without turn hooks keep Stop while connected.** Their activity comes from recent
+  terminal output only, so Stop would vanish during a quiet tool run and flash on an idle redraw.
+  Rejected: the same output rule as the activity line. Rejected: hiding Stop entirely there,
+  which would remove the only interrupt from the Workspace.
+- **Chat mode: the activity line sits above the composer**, as in the terminal session's Workspace,
+  through a `WorkspaceStream` slot. Mounted under the composer, it moved the whole input row 28 px
+  up at every turn start and back at its end (review of #689), so a tap aimed at Send landed
+  elsewhere.
+- **A focused Stop that hides hands focus to the text field.** Left alone, focus fell to the page
+  body, and the next keystroke went nowhere.
+- **Ctrl+C ends the turn for Claude.** The terminal composer's Stop sends it. Claude cancels the
+  turn without a Stop hook, and the driver counted only Escape, so Stop and "Working…" stayed
+  until the next prompt. That bug predates #686; the hidden-when-idle Stop made it visible.

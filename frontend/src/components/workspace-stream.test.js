@@ -31,6 +31,14 @@ class MockSocket {
 
 const line = value => JSON.stringify(value) + '\n'
 
+function expectStopHidden(button) {
+  expect(button.attributes('data-working')).toBe('false')
+  expect(button.classes()).toContain('idle')
+  expect(button.attributes('aria-hidden')).toBe('true')
+  expect(button.attributes('tabindex')).toBe('-1')
+  expect(button.attributes('disabled')).toBeDefined()
+}
+
 describe('WorkspaceStream', () => {
   afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
@@ -152,14 +160,19 @@ describe('WorkspaceStream', () => {
     expect(wrapper.get('[data-chat-input]').element.value).toBe('keep me')
   })
 
-  it('renders streamed events and offers Stop while the agent works', async () => {
+  it('renders streamed events and offers Stop only while the agent works', async () => {
     const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } } })
     await flushPromises()
     const socket = mocks.sockets[0]
     socket.onopen()
+    await flushPromises()
+    // Idle: no Stop to see or reach (#686); its slot is kept so the row does not move.
+    expectStopHidden(wrapper.get('[data-chat-stop]'))
     socket.onmessage({ data: line({ type: 'user', agenthub_echo: true, message: { content: [{ type: 'text', text: 'go' }] } }) })
     await flushPromises()
-    expect(wrapper.find('[data-chat-stop]').exists()).toBe(true)
+    expect(wrapper.get('[data-chat-stop]').attributes('data-working')).toBe('true')
+    expect(wrapper.get('[data-chat-stop]').classes()).not.toContain('idle')
+    expect(wrapper.get('[data-chat-stop]').attributes('disabled')).toBeUndefined()
     // Stop and Send are marks only (#665), named for screen readers and in their tooltip.
     for (const [selector, label] of [['[data-chat-stop]', 'Stop the agent'], ['[data-chat-send]', 'Send']]) {
       const button = wrapper.get(selector)
@@ -171,7 +184,46 @@ describe('WorkspaceStream', () => {
     expect(socket.sent).toEqual([{ type: 'interrupt' }])
     socket.onmessage({ data: line({ type: 'result', is_error: false }) })
     await flushPromises()
-    expect(wrapper.find('[data-chat-stop]').exists()).toBe(false)
+    expectStopHidden(wrapper.get('[data-chat-stop]'))
+  })
+
+  it('hands focus to the text field when a focused Stop hides at the turn end (#686)', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } }, attachTo: document.body })
+    await flushPromises()
+    const socket = mocks.sockets[0]
+    socket.onopen()
+    socket.onmessage({ data: line({ type: 'user', agenthub_echo: true, message: { content: [{ type: 'text', text: 'go' }] } }) })
+    await flushPromises()
+    wrapper.get('[data-chat-stop]').element.focus()
+    expect(document.activeElement).toBe(wrapper.get('[data-chat-stop]').element)
+    socket.onmessage({ data: line({ type: 'result', is_error: false }) })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-chat-input]').element)
+    wrapper.unmount()
+  })
+
+  it('leaves focus alone at the turn end when Stop did not have it', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } }, attachTo: document.body })
+    await flushPromises()
+    const socket = mocks.sockets[0]
+    socket.onopen()
+    socket.onmessage({ data: line({ type: 'user', agenthub_echo: true, message: { content: [{ type: 'text', text: 'go' }] } }) })
+    await flushPromises()
+    wrapper.get('[data-chat-send]').element.focus()
+    const before = document.activeElement
+    socket.onmessage({ data: line({ type: 'result', is_error: false }) })
+    await flushPromises()
+    expect(document.activeElement).toBe(before)
+    wrapper.unmount()
+  })
+
+  it('puts the activity slot above the composer, so the input row does not move when it mounts (#686)', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } },
+      slots: { activity: '<div data-activity-probe>Working…</div>' } })
+    await flushPromises()
+    const probe = wrapper.get('[data-activity-probe]').element
+    const composer = wrapper.get('.composer.message-composer').element
+    expect(probe.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('follows streamed output only while the reader is at the bottom', async () => {

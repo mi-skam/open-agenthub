@@ -1,6 +1,7 @@
 <script setup>
 import ComposerIconButton from './ComposerIconButton.vue'
 import ComposerSendButton from './ComposerSendButton.vue'
+import ComposerStopButton from './ComposerStopButton.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, getSharedTranscript, sharedTerminalUrl, terminalUrl } from '../../api.js'
 import { limitHandshake } from '../../lib/handshake.js'
@@ -373,6 +374,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <button v-if="!following" type="button" class="jump-latest" @click="scrollToEnd({ force: true })">↓ Jump to latest</button>
+    <!-- The parent's activity line ("Working…") sits above the composer, as in the terminal
+         session's Workspace (#686): mounted under it, it pushed the input row 28 px up at every turn
+         start and back at its end, so a tap aimed at Send or Stop could land elsewhere. -->
+    <slot name="activity" />
     <div v-if="canSend" class="composer message-composer" @dragover.prevent @drop.prevent="dropFiles">
       <ChatAttachments v-if="attachmentItems.length" :items="attachmentItems"
         :retry="attachmentQueue.retry" :remove="attachmentQueue.remove" />
@@ -390,9 +395,7 @@ onBeforeUnmount(() => {
           @busy="dictating = $event" @transcript="appendSpeech" />
         <slot name="controls" />
         <span class="row-gap"></span>
-        <button v-if="busy && canSend" type="button" class="stop" data-chat-stop aria-label="Stop the agent" title="Stop the agent" @click="interrupt">
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" /></svg>
-        </button>
+        <ComposerStopButton :working="busy" :disabled="!busy" data-chat-stop @click="interrupt" />
         <ComposerSendButton type="button" data-chat-send aria-label="Send" title="Send" :disabled="!canSubmit" @click="submit" />
       </div>
       <div class="composer-footer"><span>{{ session.agent || 'Agent' }} · {{ connectionStatus }}</span><span>Enter to send · Shift+Enter for newline</span></div>
@@ -418,8 +421,7 @@ onBeforeUnmount(() => {
 .note { align-self: center; color: var(--muted-3); font-size: 12px; }
 .note.err { align-self: stretch; color: var(--danger); }
 .note.err pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); }
-.composer button:not(.composer-icon) { padding: 0 10px; font-size: 12px; white-space: nowrap; }
-.composer .stop { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--danger); border-color: var(--border-3); }
+.composer button:not(.composer-icon, .composer-stop) { padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .composer .attach:hover { color: var(--accent); }
 .file-input { display: none; }
 .composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 4px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 8px 10px 6px; margin: 6px 0 10px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }

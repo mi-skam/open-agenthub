@@ -529,3 +529,9 @@ test('Claude still names the current directory for a conversation not written an
   assert.equal(driver.findTranscript({ env, home, cwd: '/workspace/repo', fs }), null);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('Claude counts Escape and the composer Stop key Ctrl+C as a turn interrupt, nothing else (#686)', () => {
+  assert.equal(driver.isTurnInterrupt('\x1b'), true);
+  assert.equal(driver.isTurnInterrupt('\x03'), true);
+  for (const data of ['\r', 'c', '\x1b[A', '\x03\x03', '']) assert.equal(driver.isTurnInterrupt(data), false, JSON.stringify(data));
+});

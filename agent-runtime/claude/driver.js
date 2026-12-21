@@ -279,9 +279,11 @@ module.exports = {
   },
   contextClearCommand: '/clear',
   turnHooks: true,
-  // The pinned interactive CLI cancels a running turn on Escape without firing Stop.
+  // The pinned interactive CLI cancels a running turn on Escape without firing Stop, and on
+  // Ctrl+C, which the Workspace composer's Stop sends (#686): with only Escape counted, Stop and
+  // "Working…" stayed after the turn was cancelled, until the next prompt.
   // This only clears presentation; it must never release queued peer messages.
-  isTurnInterrupt: data => data === '\x1b',
+  isTurnInterrupt: data => data === '\x1b' || data === '\x03',
   fleetNextTurn: false,
   slashCommands: require('./slash-commands'),
   name: 'Claude',
