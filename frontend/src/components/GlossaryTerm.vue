@@ -60,13 +60,15 @@ onBeforeUnmount(hide)
 .term { position: relative; display: inline; }
 /* Reads as part of the sentence, with the dotted line that says "there is more here". The vertical
    padding enlarges the target without changing the line height. */
-.term-btn { display: inline; min-height: 0; padding: 2px 1px; margin: -2px -1px; border: none; border-radius: 3px; background: none;
+.term-btn { display: inline; min-height: 0; padding: 3px 1px; margin: -3px -1px; border: none; border-radius: 3px; background: none;
   color: inherit; font: inherit; font-weight: inherit; text-decoration: underline dotted; text-decoration-color: var(--accent);
   text-underline-offset: 3px; cursor: help; }
 .term-btn:hover { background: var(--hover); color: inherit; }
 .term-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* No gap below the word: the pointer must be able to move onto the card without leaving the term,
+   or the card would close on the way (WCAG 1.4.13, hoverable). */
 .term-pop { position: absolute; left: 0; top: 100%; z-index: 5; display: block; width: max-content; max-width: min(300px, calc(100vw - 32px));
-  margin-top: 4px; padding: 10px 12px; border: 1px solid var(--border-2); border-radius: var(--radius); background: var(--panel);
+  margin-top: 0; padding: 10px 12px; border: 1px solid var(--border-2); border-radius: var(--radius); background: var(--panel);
   color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal;
   box-shadow: 0 6px 20px color-mix(in srgb, var(--text) 14%, transparent); }
 .term-pop strong { color: var(--strong); }

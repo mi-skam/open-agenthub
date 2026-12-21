@@ -5,7 +5,7 @@ import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
   BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
-  WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
+  RUN_COST_TEXT, WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
 import TeamChart from './TeamChart.vue'
@@ -193,7 +193,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
 
         <section class="templates" aria-labelledby="guide-templates">
           <h3 id="guide-templates">Or start from a ready-made task</h3>
-          <p class="small">Pick your job, replace the parts in [brackets] and start it. Each run uses your AI account.</p>
+          <p class="small">Pick your job, replace the parts in [brackets] and start it. {{ RUN_COST_TEXT }}</p>
           <ul class="template-list">
             <li v-for="t in TEMPLATES" :key="t.key" class="card template" :data-guide-template="t.key">
               <span class="job">{{ t.job }}</span>
@@ -204,8 +204,11 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
                 <pre tabindex="0" :aria-label="`Task: ${t.title}`" data-guide-template-prompt>{{ t.prompt }}</pre>
               </details>
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
-                <span>Every weekday at {{ WEEKDAY_HOUR }}:00 <small>· your time</small></span></label>
-              <p v-if="weekday[t.key]" class="small" data-guide-template-schedule-note>Runs Monday to Friday at {{ WEEKDAY_HOUR }}:00 your time ({{ zone }}) — {{ utcTime }} UTC, because schedules use UTC; when the clocks change it moves by an hour. Nobody watches a scheduled run: with <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) it acts without asking you; with it off, a step that needs your permission waits under Needs you. Either way, the rules in the task keep it in bounds.</p>
+                <span>Every weekday at {{ utcTime }} UTC <small>· {{ WEEKDAY_HOUR }}:00 your time today</small></span></label>
+              <div v-if="weekday[t.key]" class="small schedule-note" data-guide-template-schedule-note>
+                <p>Every weekday at {{ utcTime }} UTC — that is {{ WEEKDAY_HOUR }}:00 in {{ zone }} today. Your {{ WEEKDAY_HOUR }}:00 is converted once, when you create the task: the UTC time stays fixed; your local run time may change when the clocks change.</p>
+                <p>Scheduled runs work unattended. With <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) the agent uses its tools without asking; with it off, a step that needs your permission waits under Needs you for a limited time and is not done if nobody answers. These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>
+              </div>
               <div class="actions template-actions">
                 <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Give an agent this task</button>
                 <span v-if="templateStarted(t.key)" class="pill chip done" data-guide-template-started>Started</span>
@@ -509,6 +512,7 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .template pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; padding: 10px 12px; background: var(--input); border: 1px solid var(--border-2); border-radius: var(--radius); font: 12px/1.55 var(--mono); color: var(--code-text); user-select: all; }
 .template pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .template .toggle { margin: 0; }
+.schedule-note p { margin: 0 0 6px; }
 .template-actions { margin-top: auto; padding-top: 4px; }
 .job { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
 .example { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }

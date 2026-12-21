@@ -75,7 +75,7 @@ export const TEMPLATES = [
   {
     key: 'office', job: 'Office', title: 'A short briefing to start the day',
     result: 'At most five points with links, from pages you choose.',
-    prompt: 'Read [2–3 web pages I follow, e.g. a supplier’s news page] and tell me what was published there in the last day. Give me at most five bullet points, each with the link and one sentence on why it matters for [my job]. If nothing is new, say so in one line. Only read: do not sign in, fill in forms or send anything.'
+    prompt: 'Read [2–3 web pages I follow, e.g. a supplier’s news page] and tell me what was published there in the last day. Give me at most five bullet points, each with the link and one sentence on why it matters for [my job]. If nothing is new, say so in one line. If a page cannot be read or its publication date is unclear, say so; do not treat that as nothing new. Only read: do not sign in, fill in forms or send anything.'
   },
   {
     key: 'sales', job: 'Sales', title: 'A list of possible customers, with sources',
@@ -89,8 +89,8 @@ export const TEMPLATES = [
   },
   {
     key: 'personal', job: 'Personal', title: 'Keep an eye on a price',
-    result: 'The cheapest offer found, with the link and the date checked.',
-    prompt: 'Check the price of [product] at [2–3 shops]. Tell me the cheapest offer including delivery, with the link and the date you checked. Do not buy anything, do not sign in and do not create an account.'
+    result: 'The lowest total price found at your chosen shops, with a source and check date.',
+    prompt: 'Check the price of [product] at [2–3 shops]. Compare the same product variant and delivery destination. Tell me the lowest total price including delivery, with the link and the date you checked. If delivery cost, stock or a price cannot be verified, mark it unknown; do not rank an incomplete total as the cheapest. Do not buy anything, do not sign in and do not create an account.'
   }
 ]
 
@@ -99,6 +99,7 @@ export const TEMPLATES = [
 // the toggle says so rather than pretending the time is fixed. A morning east of UTC can fall on
 // the previous UTC day, which shifts the weekdays too (8:00 Monday in Sydney is Sunday in UTC).
 export const WEEKDAY_HOUR = 8
+export const RUN_COST_TEXT = 'Each run uses your AI account and counts against your plan’s limits or incurs API usage charges.'
 export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
   let minutes = hour * 60 - offsetMinutes
   const shift = Math.floor(minutes / 1440)
@@ -123,9 +124,9 @@ export function utcTimeOf(cron) {
 // "first in the guide" has to mean "first on the screen they are looking at".
 export const GLOSSARY = {
   agent: { term: 'Agent', text: 'An AI tool such as Claude Code or Codex that works on a task for you. It runs on this AgentHub server with your own AI account.' },
-  session: { term: 'Session', text: 'One task with one agent: its conversation, its files and its browser. Your sessions are listed on Home and in the sidebar.' },
-  project: { term: 'Project', text: 'A folder for related sessions. Agents in the same project can message each other and work as a team.' },
-  'needs-you': { term: 'Needs you', text: 'The list at the top of Home with every question and approval your agents are waiting for.' }
+  session: { term: 'Session', text: 'A conversation with one agent, with its files and, if enabled, a browser.' },
+  project: { term: 'Project', text: 'A place to group related sessions; agents can message each other where their tools and permissions allow.' },
+  'needs-you': { term: 'Needs you', text: 'Questions and tool-approval requests you are allowed to answer, shown on Home.' }
 }
 
 // The small team is the first example; the larger one is an illustration only, which is why it

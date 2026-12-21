@@ -138,17 +138,20 @@ session with it; starting it records `template:<job>`, which the card shows as *
 
 **"Every weekday at 8:00".** The toggle preselects Scheduled mode and a cron in New session, where
 the person still sees and can change both. Schedules are cron in UTC (the CronJob's `timeZone` is
-`Etc/UTC`), so 8:00 is converted with the browser's offset today, the weekdays move with it when
-the morning falls on the previous UTC day (8:00 Monday in Sydney is Sunday in UTC), and both the
-guide and New session show the zone and the UTC time and say that the run moves by an hour when the
-clocks change. *Rejected: a per-session time zone* — the CronJob supports one, but it is a backend
+`Etc/UTC`), so 8:00 is converted once, with the browser's offset on the day the task is created,
+and the weekdays move with it when the morning falls on the previous UTC day (8:00 Monday in Sydney
+is Sunday in UTC). The toggle is therefore labelled with the UTC time it really sets ("Every weekday
+at 07:00 UTC · 8:00 your time today"), and the guide and New session name the zone and say that the
+UTC time stays fixed while the local run time may change when the clocks change. *Rejected: a per-session time zone* — the CronJob supports one, but it is a backend
 and edit-dialog change for every schedule, not a guide change.
 
 The note under the toggle says what the code does, checked against `InternalController`: a
 scheduled run approves its own tools only when *Auto approve* is on; with it off, a tool its
-policy does not cover becomes a permission request that waits under Needs you. The guide shows the
-instance's default instead of promising either. The tasks' own rules ("do not buy anything") are
-what keeps a run in bounds in both cases.
+policy does not cover becomes a permission request that waits under Needs you until the hook's
+window ends (Claude: about 29 minutes) and is then not run. The guide shows the instance's default
+instead of promising either, and says that the task's rules ("do not buy anything") are
+instructions, not a technical restriction. *Rejected: "a scheduled run does not ask"* — true only
+with Auto approve on. The cost of a run is stated above the toggles, before anything is switched on.
 
 **Glossary.** *Agent*, *session*, *project* and *Needs you* are toggletips (`GlossaryTerm.vue`) on
 their first appearance **per screen**: Back, a resumed step and `/getting-started` all enter the

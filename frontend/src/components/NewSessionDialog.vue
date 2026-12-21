@@ -236,7 +236,7 @@ async function submit() {
         <div class="field" v-if="needsSchedule">
           <label>Schedule <span class="dim">— cron, UTC</span></label>
           <input v-model="form.schedule" class="mono short" placeholder="0 6 * * 1-5" />
-          <small v-if="initialSchedule && form.schedule === initialSchedule" class="hint" data-new-schedule-local>Every weekday at {{ WEEKDAY_HOUR }}:00 your time ({{ localZoneLabel() }}) = {{ utcTimeOf(initialSchedule) }} UTC. Moves by an hour when the clocks change.</small>
+          <small v-if="initialSchedule && form.schedule === initialSchedule" class="hint" data-new-schedule-local>Every weekday at {{ utcTimeOf(initialSchedule) }} UTC — {{ WEEKDAY_HOUR }}:00 in {{ localZoneLabel() }} today. The UTC time stays fixed; your local run time may change when the clocks change.</small>
         </div>
         <div class="field" v-if="needsPrompt || isInteractiveWorkspace">
           <label>Task <span class="dim">— {{ isInteractiveWorkspace ? 'optional first message' : 'what should the agent do?' }}</span></label>

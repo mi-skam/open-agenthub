@@ -14,7 +14,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, weekdayCron, utcTimeOf, localZoneLabel
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -285,8 +285,11 @@ describe('ready-made tasks by job (#700)', () => {
     await click(wrapper, '[data-guide-template-start="research"]')
     expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
     expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
+    // What a run costs is on the screen before anything is switched on.
+    expect(wrapper.get('.templates').text()).toContain(RUN_COST_TEXT)
+    expect(wrapper.get('[data-guide-template="personal"] label').text()).toContain(`${utcTimeOf(weekdayCron())} UTC`)
     await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
-    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Nobody watches a scheduled run')
+    expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
     await click(wrapper, '[data-guide-template-start="personal"]')
     expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
   })
