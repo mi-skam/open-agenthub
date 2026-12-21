@@ -61,3 +61,14 @@ test('upload source rejects workspace secrets and runtime-owned files', async t 
   assert.equal(await allowedSource(path.join(managed, '.mcp.json'), { workspace, managedRoot: managed }),
     await fs.promises.realpath(path.join(managed, '.mcp.json')));
 });
+
+test('display names lose the characters the backend refuses instead of failing the upload', async () => {
+  const { safeDisplayName } = await import('../../files/paths.mjs');
+  // "Before: main.png" reached the backend as is and came back as a bare HTTP 400 (#695).
+  assert.equal(safeDisplayName('Before: main.png'), 'Before_ main.png');
+  assert.equal(safeDisplayName('a<b>c"d|e?f*.pdf'), 'a_b_c_d_e_f_.pdf');
+  assert.equal(safeDisplayName('dir/sub\\shot 10:53.png'), 'shot 10_53.png');
+  assert.equal(safeDisplayName('plain name.html'), 'plain name.html');
+  assert.throws(() => safeDisplayName('bad\u0085name.png'), /invalid_file_name/);
+  assert.throws(() => safeDisplayName('..'), /invalid_file_name/);
+});

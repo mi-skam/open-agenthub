@@ -473,3 +473,32 @@ describe('composer row on the bottom bar layout (#648)', () => {
     expect(wrapper.get('[data-session-bar] [data-connection-status]').attributes('aria-label')).toBe('Agent: connecting…')
   })
 })
+
+// #684 review: closing the ⚠ panel disarms the restart; arrow keys scroll a focused start log.
+describe('problems panel (#684)', () => {
+  let wrapper
+  afterEach(() => wrapper?.unmount())
+  it('disarms an armed restart when the panel closes', async () => {
+    wrapper = mountTerminal({ session: session({ secretsPendingRestart: true }) })
+    await flushPromises()
+    const toggle = wrapper.get('[data-session-problems] button')
+    await toggle.trigger('click')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    expect(wrapper.get('[data-secret-restart]').text()).toContain('Really restart?')
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    expect(wrapper.get('[data-secret-restart]').text()).toBe('Restart now')
+  })
+
+  it('leaves the arrow keys to a focused start log', async () => {
+    wrapper = mountTerminal({ session: session({ phase: 'Failed', failureReason: 'line\n'.repeat(80) }) })
+    await flushPromises()
+    await wrapper.get('[data-session-problems] button').trigger('click')
+    const log = wrapper.get('[data-session-problems] [data-session-failure]')
+    log.element.focus()
+    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    log.element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(log.element)
+  })
+})

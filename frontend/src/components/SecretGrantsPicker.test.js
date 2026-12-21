@@ -7,6 +7,34 @@ const level = (wrapper, id, value) => wrapper.get(`[data-secret-grant="${id}"] [
 const checked = (wrapper, id) => wrapper.get(`[data-secret-grant="${id}"] [aria-checked="true"]`).attributes('data-grant-level')
 
 describe('session grant controls', () => {
+  it('keeps project and direct grants visible while searching the remaining library', async () => {
+    const wrapper = mount(SecretGrantsPicker, { attachTo: document.body, props: {
+      options: ['TOKEN', 'OTHER', 'TOKEN', 'KEY'].map((name, i) => ({ id: String(i), name, delivery: 'env' })),
+      selected: ['2'], inProject: true, selectable: ['2'],
+      modelValue: [{ secretId: '3', inheritToChildren: false }]
+    } })
+    const visible = () => wrapper.findAll('[data-secret-row]').filter(row => row.isVisible())
+      .map(row => row.attributes('data-secret-row'))
+    const toggle = wrapper.get('[data-library]')
+    expect(toggle.text()).toContain('Add a secret from your library (2)')
+    expect(visible()).toEqual(['2', '3'])
+    await toggle.trigger('click')
+    await wrapper.get('input').setValue(' tok ')
+    expect(visible()).toEqual(['2', '3', '0'])
+    expect(wrapper.findAll('[data-secret-id]')).toHaveLength(2)
+    await wrapper.get('input').setValue('missing')
+    expect(wrapper.get('[role=status]').text()).toContain('No matching')
+    expect(visible()).toEqual(['2', '3'])
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    expect(wrapper.get('input').element.value).toBe('')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await wrapper.setProps({ selected: ['0', '1', '2'] })
+    expect(wrapper.find('[data-library]').exists()).toBe(false)
+    expect(visible()).toHaveLength(4)
+    wrapper.unmount()
+  })
+
   it('offers one three-way radio group per secret, not allowed by default', () => {
     const wrapper = mount(SecretGrantsPicker, { props: { options: [{ id: 'a', name: 'DEPLOY_FILE' }], modelValue: [] } })
     const group = wrapper.get('[data-secret-grant="a"]')

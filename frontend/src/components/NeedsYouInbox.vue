@@ -107,7 +107,7 @@ onBeforeUnmount(() => clearInterval(clock))
           <div class="question" data-inbox-question>{{ item.question }}</div>
           <div v-if="item.context" class="context">{{ item.context }}</div>
           <div v-if="item.deadlineAt" class="deadline">{{ deadlineLabel(item.deadlineAt, now) }}</div>
-          <div v-if="item.canAnswer" class="actions">
+          <div v-if="item.canAnswer" class="actions answer-controls">
             <button v-for="(option, n) in item.options" :key="n" type="button" :class="{ primary: n === 0 }" :disabled="busy === item.key"
               :data-inbox-option="n" @click.stop="chooseOption(item, n)"><kbd v-if="n < 9">{{ n + 1 }}</kbd>{{ option }}</button>
             <form v-if="item.allowText" class="text" @submit.prevent="sendText(item)">
@@ -122,7 +122,7 @@ onBeforeUnmount(() => clearInterval(clock))
         <template v-else-if="item.kind === 'approval'">
           <div class="question">{{ permissionTitle(item.tool) }}</div>
           <pre v-if="item.summary" class="summary">{{ item.summary }}</pre>
-          <div class="actions">
+          <div class="actions answer-controls">
             <button type="button" class="primary" :disabled="busy === item.key" data-inbox-allow @click.stop="decideApproval(item, 'allow')"><kbd>a</kbd>Allow</button>
             <button type="button" :disabled="busy === item.key" data-inbox-always @click.stop="decideApproval(item, 'allowAlways')"><kbd>A</kbd>Always allow</button>
             <button type="button" class="danger" :disabled="busy === item.key" data-inbox-deny @click.stop="decideApproval(item, 'deny')"><kbd>d</kbd>Deny</button>
@@ -135,7 +135,7 @@ onBeforeUnmount(() => clearInterval(clock))
             <template v-else-if="item.kind === 'failure'">The session failed<template v-if="item.reason">: {{ item.reason }}</template></template>
             <template v-else>The agent is waiting for your reply.</template>
           </div>
-          <div class="actions"><button type="button" class="primary" @click.stop="emit('select', item.sessionId)"><kbd>o</kbd>Open</button></div>
+          <div class="actions answer-controls"><button type="button" class="primary" @click.stop="emit('select', item.sessionId)"><kbd>o</kbd>Open</button></div>
         </template>
         <p v-if="errors[item.key]" class="err" role="alert">{{ errors[item.key] }}</p>
       </article>
@@ -172,20 +172,13 @@ onBeforeUnmount(() => clearInterval(clock))
 .context { white-space: pre-wrap; font-size: 13px; color: var(--muted); max-height: 9.5em; overflow-y: auto; overflow-wrap: anywhere; }
 .deadline { font-size: 12px; color: var(--muted-2); }
 .summary { margin: 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow-y: auto; background: var(--panel); border-radius: 8px; padding: 6px 8px; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.actions button { font-size: 13px; padding: 7px 12px; border-radius: 9px; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
 kbd { font-family: var(--mono); font-size: 10px; opacity: .65; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
-.text { display: flex; gap: 8px; flex: 1 1 240px; min-width: 0; }
-.text input { flex: 1; min-width: 0; min-height: 36px; }
 .view-only { font-size: 12px; color: var(--muted-2); }
 .err { color: var(--danger); font-size: 12px; margin: 0; }
 .hint { font-size: 11px; color: var(--muted-3); }
 .sm { font-size: 12px; padding: 6px 13px; border-radius: 9px; }
-/* Phones: buttons take the full row so each is a comfortable tap target. */
 @media (max-width: 560px) {
   .inbox { padding: 12px; }
-  .actions button { flex: 1 1 100%; justify-content: center; min-height: 44px; }
-  .text { flex-basis: 100%; }
   .hint { display: none; }
 }
 </style>

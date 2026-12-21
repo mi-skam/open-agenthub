@@ -76,6 +76,7 @@ builder.Services.AddHostedService(
     sp => sp.GetRequiredService<AgentHub.Api.Events.PostgresSessionEventBus>());
 builder.Services.AddSingleton<AgentHub.Api.Persistence.IProjectStore, AgentHub.Api.Persistence.PostgresProjectStore>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.PostgresSessionOrderStore>();
+builder.Services.AddSingleton<AgentHub.Api.Persistence.OnboardingStore>();
 // Library: MCP catalog (raw/api + org) + skills (community: personal, enterprise: shareable).
 builder.Services.AddSingleton<AgentHub.Api.Library.IMcpSecretProtector, AgentHub.Api.Library.McpSecretProtector>();
 builder.Services.AddSingleton<AgentHub.Api.Library.IMcpServerStore, AgentHub.Api.Library.McpServerStore>();
@@ -612,6 +613,7 @@ await AgentHub.Api.Persistence.SchemaMigrationLock.RunAsync(app.Configuration, a
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Browser.IBrowserLeaseStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IProjectStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.PostgresSessionOrderStore>().InitializeAsync();
+        await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.OnboardingStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Persistence.IModelCatalogStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Library.IMcpServerStore>().InitializeAsync();
         await scope.ServiceProvider.GetRequiredService<AgentHub.Api.Library.IEphemeralApiMcpStore>().InitializeAsync();
@@ -859,6 +861,9 @@ app.MapGet("/api/config", (IGitAuthService git, AgentHub.Api.Ee.Slack.SlackOptio
     // Same for the community Telegram/Signal integrations.
     telegramEnabled = telegramOpts.Enabled,
     signalEnabled = signalOpts.Enabled,
+    // The getting-started guide offers its live browser demo only where a session can get a
+    // browser; elsewhere a demo would promise a pane that never appears (#692).
+    browserEnabled = (app.Configuration.GetSection("Browser").Get<AgentHub.Api.Browser.BrowserOptions>() ?? new()).Enabled,
     // Only with this source does the frontend send its ID token along; otherwise it stays in the browser.
     sendIdToken = hubAuth.Mode == AgentHub.Api.Auth.HubAuthMode.Oidc
         && app.Services.GetRequiredService<AgentHub.Api.Ee.Identity.GroupSourceOptions>().Source

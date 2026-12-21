@@ -427,7 +427,7 @@ a request answer widens the ceiling by the answered secret only (#330, above). T
 inherited grants computed by the service. A client cannot supply provenance or a ceiling.
 
 `secrets_list` reports `provenance` (`project`, `granted`, `inherited`, `requested`) and
-`inheritToChildren` without values. The session view shows the same origin for effective secrets;
+`inheritToChildren` without values. Edit session and the ⋯ session details show the same origin for effective secrets;
 one control edits both (#329, below). `project` labels the
 ordinary selection path, including explicitly selected secrets outside a project. When a secret
 is both selected and granted, the grant origin is shown; removing that grant leaves the ordinary
@@ -440,8 +440,8 @@ the next start is the next run, and grants and the selection change like any oth
 Until #329 every session dialog had two controls for one question: ticks for the selection
 (`secretIds`) and, below them, the three buttons of #233 for the grants. A secret could be ticked
 in one and "Not allowed" in the other, and the project dialog had ticks only. Now each secret
-has one segmented control, in the new, edit and duplicate dialogs, in the session view, and in
-the project dialog.
+has one segmented control, in the new, edit and duplicate dialogs and in the project dialog
+(the session view had one too until #684 moved grant editing into Edit session only).
 
 In a session it has three levels and edits both stored fields. The mapping follows what the hub
 already does: a spawn passes the parent's selection on, and `secrets_list` reports
@@ -462,8 +462,8 @@ child sessions.
 
 Every stored combination shows exactly one level. Choosing the level already shown changes
 nothing, so a dialog nobody touched sends neither field, as before (`lib/secrets.test.js`
-covers every combination). Nothing in the API or the database changed. The session view saves a
-choice as one request carrying whichever of the two fields changed.
+covers every combination). Nothing in the API or the database changed. Edit session sends
+whichever of the two fields changed with its other changes.
 
 A session that follows its project and gets one of the project's secrets lowered stops following
 it. Its selection becomes an explicit list, and a secret the project adds later no longer reaches
@@ -502,7 +502,7 @@ loop, so the remaining sessions were not rewritten either.
 - A withdrawal is not silent. It takes all of the session's secrets, not only the deleted one, so
   a running agent's files disappear until the copies are written again. `secretsWithdrawn` is
   derived at read time: a live pod that recorded its start, or a schedule whose template has the
-  variable block, but no variable copy. The session view shows a notice with **Retry**
+  variable block, but no variable copy. The session's ⚠ problems indicator lists it with **Write secrets again**
   (`resync-secrets`, the strict sync, nothing restarted), the sidebar marks the session, and
   Settings → Secrets lists it after a change.
 - **What this does not cover: a running process's environment.** Fail-closed applies to the copies,
@@ -545,7 +545,7 @@ a conflict.
   run's file access.
 - A failed patch does not fail the owner's change, which has happened. The session reports
   `scheduleSecretsOutdated` by comparing the template's names with the copy's at read time. The
-  sidebar marks it, the session view and Settings → Secrets offer **Update schedule**
+  sidebar marks it, the session's ⚠ problems indicator and Settings → Secrets offer **Update schedule**
   (`apply-resources`), and the next sync tries again. A state flag stored on the record was rejected:
   a crash between the copy and the patch would leave it wrong, and the comparison cannot be.
 - Revocation fails closed. The copy is rewritten before the template is patched, and a failed
@@ -571,21 +571,23 @@ Rejected alternatives:
 ### One control per grant (#233)
 
 Each stored secret has one three-way switch — *Not allowed* · *This session* · *Also child
-sessions* — in the new, edit and duplicate dialogs and in the session view's Secrets panel. It is a
+sessions* — in the new, edit and duplicate dialogs (until #684 also in a Secrets panel above the
+Workspace conversation). It is a
 `radiogroup` (arrow keys, Home/End, one tab stop per secret) in the look of the session bar's
 Workspace | Terminal | Shell switch. *Not allowed* is the revoke; a new grant starts as *This
-session*, so inheritance still has to be chosen. The session view saves each choice at once with a
-PATCH that carries only `secretGrants`, puts the previous choice back when the hub refuses it, and
-stays read-only for a scheduled session and for anyone who cannot manage the session. A secret the
+session*, so inheritance still has to be chosen. Edit session saves it with the dialog's other
+changes, for a scheduled session too; anyone who cannot manage the session sees the effective
+list read-only in the ⋯ session details. A secret the
 project selects but nobody granted is labelled `project`, so *Not allowed* on its row is not read
 as "the agent cannot see it".
 
 - *Rejected: the grant checkbox plus an "Inherit to children" checkbox.* The second box appeared
   only once the first was ticked, so the row moved under the pointer, and the state a child would
   get was split across two controls. Three named states are the only valid combinations.
-- *Rejected: editing grants in the session view behind a Save button.* A grant reaches the running
-  pod's files at once; a pending, unsaved choice there would be one more way to believe a secret
-  was revoked when it was not.
+- *Rejected (#684): a second, save-at-once grant control in the Workspace.* It sat as a row
+  above the conversation, and having one control save on click and the same control in Edit
+  session save with the dialog was one more way to believe a secret was revoked when it was not.
+  Edit session is the one place; its Save offers the restart a variable change needs.
 - Inheritance on by default would silently expand access, including for old request grants.
 - Letting child agents submit their own grants or treating token grants as unscoped metadata
   would make the grant list an escape from existing credential limits.
@@ -632,3 +634,28 @@ not rewritten. Values transformed into other encodings are outside literal-value
 
 `tests/RuntimeCredentialMaskProof/` exercises the real session transport, upload, replay,
 unchanged owner input echo, and the concrete backend hook relay boundary against a stand-in hub.
+
+### Creating a secret while configuring a session (#688)
+
+The inline form saves through the same owner store as Settings. Only the returned metadata
+enters the picker. Putting values on the session request would duplicate validation and carry
+credentials into a payload used for other purposes. Cancelling the session leaves the stored
+secret in place. Deleting it automatically could revoke access somebody has since granted.
+
+A personal save adds a non-inheriting grant. Only an explicit project choice also updates the
+existing project's selection, which can affect other sessions immediately. A failed second
+write keeps the saved entry available and warns the owner to check project access. Repeating
+the store write would create a second secret with the same name.
+
+## Keep granted secrets visible (#698)
+
+The session picker groups rows by the existing three-way level. Looking only at direct grants
+would hide project selections, while using the last saved effective list would keep revoked
+entries above the library until save. Filtering only the ungranted rows keeps every current
+choice visible during search, including namesakes whose IDs distinguish them.
+
+A single disclosure works for any library size. A threshold would make the controls move when
+a user adds one more secret. Search and expansion live only in the picker and reset on a move
+between groups. The search term can contain a secret name, so it stays out of saved preferences
+and drafts. The level control still makes the choice directly, avoiding a second Add step with
+an implicit inheritance default.

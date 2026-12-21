@@ -7,11 +7,14 @@ import {
   policyPayload, toolsPlaceholder, commandsPlaceholder
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
+import DeveloperSettings from './DeveloperSettings.vue'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
+import InlineSecret from './InlineSecret.vue'
+import { useInlineSecret } from '../lib/inline-secret.js'
 import SecretGrantsPicker from './SecretGrantsPicker.vue'
 import SecretConflictNote from './SecretConflictNote.vue'
-import { secretIdsPayload, secretOptions, secretSelectionFor, chosenSecrets, secretConflicts } from '../lib/secrets.js'
+import { secretIdsPayload, secretOptions, chosenSecrets, secretConflicts } from '../lib/secrets.js'
 import AgentDecisionCard from './AgentDecisionCard.vue'
 import { preferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
 import AutoDeleteCard from './AutoDeleteCard.vue'
@@ -19,8 +22,9 @@ import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
 
-const emit = defineEmits(['close', 'created'])
-const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] } })
+const emit = defineEmits(['project-updated', 'close', 'created'])
+// initialPrompt/initialMode: a task handed over by the getting-started guide (#692).
+const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' } })
 
 const MODES = [
   { key: 'Interactive', hint: 'watch & reply' },
@@ -28,7 +32,8 @@ const MODES = [
   { key: 'Scheduled', hint: 'runs on a schedule (CronJob)' }
 ]
 const repos = ref([])
-const advOpen = ref(false)
+const developer = ref(null)
+const connected = ref(false)
 const credentialStatus = ref({})
 // Stored provider logins per agent, shown in the card from the first one.
 const providerAccounts = ref({})
@@ -46,9 +51,9 @@ const ephemeralSaveToLibrary = ref(false)
 const form = ref({
   title: '',
   description: '',
-  mode: 'Interactive',
+  mode: props.initialMode === 'Scheduled' ? 'Scheduled' : 'Interactive',
   uiMode: preferredUi(),
-  prompt: '',
+  prompt: props.initialPrompt,
   systemPrompt: '',
   schedule: '0 6 * * 1-5',
   projectId: '',
@@ -75,10 +80,11 @@ const selectedSecrets = ref([])
 // Refused by the hub too; disabling the button keeps the owner from finding out only afterwards (#253).
 const chosen = computed(() => chosenSecrets(storedSecrets.value, selectedSecrets.value, selectedGrants.value))
 const secretClash = computed(() => secretConflicts(chosen.value).length > 0)
-watch(secrets, options => { selectedSecrets.value = secretSelectionFor(null, options, !!selectedProject.value) })
+const { secretOpen, secretsLoaded, secretCreated } = useInlineSecret(
+  selectedProject, storedSecrets, secrets, selectedSecrets, selectedGrants, () => null, emit)
+
 const busy = ref(false)
 const error = ref('')
-
 const needsPrompt = computed(() => form.value.mode !== 'Interactive')
 const needsSchedule = computed(() => form.value.mode === 'Scheduled')
 // A scheduled session can only count from its start; the card disables the other basis, and
@@ -106,7 +112,10 @@ onMounted(async () => {
     }
   } catch { /* keep full catalog if the allowlist endpoint is unavailable */ }
   try { savedMcpServers.value = await api.mcpServers() } catch { /* library is optional */ }
-  try { storedSecrets.value = (await api.listSecrets()) || [] } catch { /* older backend: no secrets */ }
+  try {
+    storedSecrets.value = (await api.listSecrets()) || []
+    secretsLoaded.value = true
+  } catch { /* older backend: no secrets */ }
 })
 
 watch(ephemeralUrl, (url) => {
@@ -129,7 +138,7 @@ async function submit() {
   error.value = ''
   if (form.value.mcpConfigJson.trim()) {
     try { JSON.parse(form.value.mcpConfigJson) }
-    catch { error.value = 'MCP config is not valid JSON.'; return }
+    catch { error.value = 'MCP config is not valid JSON.'; developer.value?.reveal(error.value); return }
   }
   if (creatingProject.value && (!newProjectName.value.trim() || newProjectName.value.trim().length > 80)) {
     error.value = 'Invalid project name or color.'
@@ -180,6 +189,7 @@ async function submit() {
     emit('created', session, form.value.uiMode)
   } catch (e) {
     error.value = String(e.message || e)
+    developer.value?.reveal(error.value)
   } finally {
     busy.value = false
   }
@@ -190,6 +200,7 @@ async function submit() {
   <div :class="embedded ? 'embed' : 'overlay'" @click.self="embedded || $emit('close')">
     <div :class="embedded ? 'embed-inner' : 'modal'">
       <h3 class="form-title">New session</h3>
+      <h4 class="general">General</h4>
 
       <div class="card sect">
         <div class="field">
@@ -232,22 +243,18 @@ async function submit() {
         <SystemPromptField v-model="form.systemPrompt" />
         <div class="field last">
           <label>Project</label>
-          <select v-model="form.projectId" aria-label="Project" :disabled="busy"><option value="">No project</option><option v-for="project in allProjects" :key="project.id" :value="project.id">{{ project.name }}</option><option value="__new__">New project…</option></select>
+          <select v-model="form.projectId" aria-label="Project" :disabled="busy || secretOpen"><option value="">No project</option><option v-for="project in allProjects" :key="project.id" :value="project.id">{{ project.name }}</option><option value="__new__">New project…</option></select>
         </div>
         <div v-if="creatingProject" class="field">
           <label for="new-project-name">Project name</label>
           <input id="new-project-name" v-model="newProjectName" maxlength="80" :disabled="busy" />
           <small class="hint">No project secrets are selected initially. You can configure them in Projects.</small>
         </div>
+        <InlineSecret v-if="secretsLoaded" v-model:open="secretOpen"
+          :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
         <SecretGrantsPicker v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" />
         <SecretConflictNote :secrets="chosen" />
-      </div>
-
-      <div class="card sect">
-        <label>Repositories <span class="dim">— optional, pick one or more</span></label>
-        <RepoPicker v-model="repos" />
-        <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
       </div>
 
       <div class="card sect">
@@ -263,12 +270,13 @@ async function submit() {
 
       <AutoDeleteCard v-model="autoDelete" :scheduled="needsSchedule" />
 
-      <div class="card adv">
-        <button type="button" class="adv-head" data-advanced :aria-expanded="advOpen" @click="advOpen = !advOpen">
-          <span><b>Advanced</b><span class="dim adv-sub">policy, MCP, container, resources</span></span>
-          <span class="dim">{{ advOpen ? '▾' : '▸' }}</span>
-        </button>
-        <div v-if="advOpen" class="adv-body">
+      <DeveloperSettings ref="developer" :connected="connected">
+        <div class="card sect">
+          <label>Repositories <span class="dim">— optional, pick one or more</span></label>
+          <RepoPicker v-model="repos" @connected="connected = $event" />
+          <GitPatPicker v-model="selectedGitPats" :options="gitPats" />
+        </div>
+        <div class="card sect">
           <div v-if="needsPrompt" class="policy-block">
             <p class="policy-note">Automation is default-deny. Add one entry per line; empty fields allow nothing in that category.</p>
             <p v-if="form.agent === 'Claude'" class="policy-note" data-claude-command-semantics>
@@ -307,22 +315,22 @@ async function submit() {
           </div>
           <div class="field">
             <label>Extra tools <span class="dim">— MCP servers the agent can use (.mcp.json)</span></label>
-            <textarea v-model="form.mcpConfigJson" placeholder='{ "mcpServers": { "docs": { "url": "https://mcp.example.com/sse" } } }'></textarea>
+            <textarea data-mcp-config v-model="form.mcpConfigJson" placeholder='{ "mcpServers": { "docs": { "url": "https://mcp.example.com/sse" } } }'></textarea>
           </div>
-          <div class="field"><label>Container image</label><input v-model="form.image" class="mono" placeholder="default agent image" /></div>
+          <div class="field"><label>Container image</label><input data-image v-model="form.image" class="mono" placeholder="default agent image" /></div>
           <SessionResourceFields v-model="resources" />
           <label class="check">
-            <input type="checkbox" v-model="form.runAsRoot" />
+            <input data-root type="checkbox" v-model="form.runAsRoot" />
             <span><b>Run as root</b> — only if the task needs system packages (apt, npm&nbsp;-g, …)</span>
           </label>
         </div>
-      </div>
+      </DeveloperSettings>
 
       <p v-if="projectNotice" role="status" data-project-notice>{{ projectNotice }}</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
       <div class="row">
-        <button class="primary" data-submit :disabled="loadingDefaults || busy || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
+        <button class="primary" data-submit :disabled="loadingDefaults || busy || secretOpen || secretClash" @click="submit">{{ busy ? 'Starting…' : 'Start session' }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span class="dim note-inline">The selected agent and terminal tools are set up automatically.</span>
       </div>
@@ -334,6 +342,7 @@ async function submit() {
 .overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 50; }
 .modal { width: 680px; max-width: 100%; background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius-lg); padding: 22px; }
 .embed-inner { max-width: 720px; }
+.general { margin: 0 0 16px; }
 .form-title { font-size: 20px; margin: 0 0 16px; }
 .sect { padding: 18px 20px; margin-bottom: 16px; }
 .field.last { margin-bottom: 0; }
@@ -346,11 +355,6 @@ async function submit() {
 .mono { font-family: var(--mono); font-size: 13px; }
 .short { width: 200px; }
 .task { font-family: var(--ui); font-size: 14px; min-height: 90px; }
-.adv { overflow: hidden; margin-bottom: 16px; }
-.adv-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border: none; background: none; border-radius: 0; font-size: 13px; color: var(--text); }
-.adv-head:hover { background: var(--hover); }
-.adv-sub { margin-left: 10px; font-size: 12px; }
-.adv-body { padding: 14px 20px 20px; border-top: 1px solid var(--border); }
 .policy-block { margin-bottom: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .policy-note { margin: 0 0 12px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
 .grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }
@@ -362,12 +366,13 @@ async function submit() {
 .ephemeral-row input[data-ephemeral-name] { width: 180px; max-width: 100%; }
 .ephemeral-save { margin: 0; align-items: center; }
 .ephemeral-save input { margin-top: 0; }
-.row { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+.row { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
 .note-inline { font-size: 12px; }
 .err { color: var(--danger); font-family: var(--mono); font-size: 12px; }
 .warn { margin: 6px 0 0 28px; font-size: 12px; line-height: 1.5; color: var(--warn); }
 @media (max-width: 760px) {
   .grid3 { grid-template-columns: 1fr; }
+  .row button { min-height: 44px; }
   .row { align-items: stretch; flex-wrap: wrap; }
   .note-inline { flex-basis: 100%; }
 }

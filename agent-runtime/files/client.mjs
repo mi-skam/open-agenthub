@@ -1,4 +1,9 @@
 const MAX_RESPONSE_BYTES = 1_000_000;
+// Error bodies are `{ code, message }` and a few dozen bytes; anything longer is not one of ours.
+const MAX_ERROR_BYTES = 4096;
+// Only the shape of a backend code is trusted, not its content: a short snake_case word cannot
+// carry the callback token, a url or a stack trace into the model's context.
+const CODE_SHAPE = /^[a-z][a-z0-9_]{0,63}$/;
 
 export class FilesBackendClient {
   constructor(env = process.env, fetchImpl = globalThis.fetch) {
@@ -17,10 +22,10 @@ export class FilesBackendClient {
   capabilities() { return this.#json('GET', '/files/capabilities'); }
   list() { return this.#json('GET', '/files'); }
   materialize(fileIds) { return this.#json('POST', '/files/materialize', { fileIds }); }
-  reserve(body) { return this.#json('POST', '/files/reserve', { ...body, source: 'agent' }); }
-  complete(fileId) { return this.#json('POST', `/files/${encodeURIComponent(fileId)}/complete`); }
-  present(fileId) { return this.#json('PUT', '/files/presentation', { fileId }); }
-  dismiss() { return this.#json('PUT', '/files/presentation', { fileId: null }); }
+  reserve(body) { return this.#json('POST', '/files/reserve', { ...body, source: 'agent' }, 'reserve'); }
+  complete(fileId) { return this.#json('POST', `/files/${encodeURIComponent(fileId)}/complete`, undefined, 'complete'); }
+  present(fileId) { return this.#json('PUT', '/files/presentation', { fileId }, 'present'); }
+  dismiss() { return this.#json('PUT', '/files/presentation', { fileId: null }, 'dismiss'); }
   // Files of sibling sessions in the same project. The backend decides which sessions those are
   // from this session's own token; the optional id only narrows the listing to one of them.
   projectFiles(sessionId) {
@@ -58,7 +63,7 @@ export class FilesBackendClient {
       headers: { 'X-Agent-Token': this.token },
       signal: AbortSignal.timeout(300_000)
     });
-    if (!response.ok) throw new Error(`files_backend_http_${response.status}`);
+    if (!response.ok) throw await backendError(response, 'content');
     if (!response.body) throw new Error('file_not_found');
     return response.body;
   }
@@ -74,10 +79,10 @@ export class FilesBackendClient {
     const init = { method: 'PUT', headers, body, signal: AbortSignal.timeout(300_000) };
     if (body && typeof body.pipe === 'function') init.duplex = 'half';
     const response = await this.fetchImpl(url, init);
-    if (!response.ok) throw new Error(`files_backend_http_${response.status}`);
+    if (!response.ok) throw await backendError(response, 'upload');
   }
 
-  async #json(method, path, body) {
+  async #json(method, path, body, step) {
     const headers = { 'X-Agent-Token': this.token, Accept: 'application/json' };
     const init = { method, headers, signal: AbortSignal.timeout(300_000) };
     if (body !== undefined) {
@@ -85,12 +90,32 @@ export class FilesBackendClient {
       init.body = JSON.stringify(body);
     }
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+    if (!response.ok) throw await backendError(response, step);
     const bytes = await readBounded(response, MAX_RESPONSE_BYTES);
-    if (!response.ok) throw new Error(`files_backend_http_${response.status}`);
     if (response.status === 204 || bytes.length === 0) return null;
     try { return JSON.parse(new TextDecoder().decode(bytes)); }
     catch { throw new Error('files_backend_invalid_json'); }
   }
+}
+
+/**
+ * The failure as the agent can act on it: the status it always carried, plus the backend's own
+ * code and the step that failed. A bare files_backend_http_400 was all present_file reported when
+ * the backend refused a display name in the reserve step (#695); the agent could not tell that
+ * from a bad upload or a missing file, and only guessed its way to a workaround.
+ */
+async function backendError(response, step) {
+  const error = new Error(`files_backend_http_${response.status}`);
+  error.status = response.status;
+  if (step) error.step = step;
+  try {
+    const bytes = await readBounded(response, MAX_ERROR_BYTES);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof parsed?.code === 'string' && CODE_SHAPE.test(parsed.code)) error.code = parsed.code;
+  } catch {
+    // No body, not JSON, or too long: the status is still the truth, just less of it.
+  }
+  return error;
 }
 
 async function readBounded(response, limit) {

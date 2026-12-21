@@ -16,6 +16,9 @@ import AdminView from './components/AdminView.vue'
 import SharedSessionView from './components/SharedSessionView.vue'
 import SessionSearch from './components/SessionSearch.vue'
 import ApiKeyLogin from './components/ApiKeyLogin.vue'
+import OnboardingGuide from './components/OnboardingGuide.vue'
+import GuideReturnBar from './components/GuideReturnBar.vue'
+import { loadGuideState, markDone, nextStep, saveGuideState, shouldAutoOpen } from './lib/onboarding.js'
 import { sessionCapabilities } from './lib/access.js'
 import ProgressWarning from './components/ProgressWarning.vue'
 import { provideProgressWarnings } from './lib/progress-warning.js'
@@ -136,11 +139,71 @@ async function refresh() {
 function goHome() { initialUi.value = null; page.value = null; activeId.value = null }
 function selectSession(id) { initialUi.value = null; page.value = null; activeId.value = id }
 function openPage(name) { initialUi.value = null; page.value = name; activeId.value = null }
+function projectUpdated(project) {
+  projects.value = projects.value.map(p => p.id === project.id ? project : p)
+}
 function openEdit(id) { editId.value = id; page.value = 'edit' }
 function openDuplicate(id) { editId.value = id; page.value = 'duplicate' }
 function openShare(id) { editId.value = id; page.value = 'share' }
 function openSettings(tab = SETTINGS_DEFAULT_TAB) { initialUi.value = null; settingsTab.value = tab; page.value = 'settings' }
-function closePage() { page.value = null; editId.value = null }
+function closePage() { page.value = null; editId.value = null; newPrompt.value = ''; newMode.value = '' }
+
+// The getting-started guide (#692). `guideResume` remembers where the guide was while the person
+// is on a page it sent them to — { kind: 'demo' | 'settings' | 'task' | 'home', path, step } — so
+// the bar there leads back. It belongs to that page only: navigating anywhere else drops it.
+const guideState = ref(null)
+const guideResume = ref(null)
+const guideStep = ref(null)
+const newPrompt = ref('')
+const newMode = ref('')
+function openGuide() { initialUi.value = null; page.value = 'guide'; activeId.value = null }
+async function updateGuide(state) { guideState.value = state; guideState.value = await saveGuideState(state) }
+function closeGuide() { guideResume.value = null; closePage() }
+function guideSettings(tab) { guideResume.value = { kind: 'settings', ...(guideStep.value || {}) }; openSettings(tab) }
+function guideHome() { guideResume.value = { kind: 'home', ...(guideStep.value || {}) }; goHome() }
+function guideNewSession({ prompt, mode, path, step }) {
+  guideResume.value = { kind: 'task', path, step }
+  openPage('new')
+  newPrompt.value = prompt
+  newMode.value = mode === 'Scheduled' ? 'Scheduled' : ''
+}
+// Cancelling the task the guide prefilled returns to the guide, at the step it came from.
+function closeNew() { if (guideResume.value?.kind === 'task') openGuide(); else closePage() }
+async function guideOpenSession({ id, kind, path, step }) {
+  guideResume.value = { kind: 'demo', demoKind: kind, id, path, step, asked: false, answered: false }
+  await refresh()
+  selectSession(id)
+  initialUi.value = 'workspace'
+}
+const guideDemoSession = computed(() => guideResume.value?.kind === 'demo' ? sessions.value.find(s => s.id === guideResume.value.id) || null : null)
+const onGuideDemo = computed(() => !page.value && !!guideResume.value && activeId.value === guideResume.value.id)
+const showGuideBar = computed(() => {
+  const r = guideResume.value
+  if (!r || page.value === 'guide') return false
+  if (r.kind === 'demo') return onGuideDemo.value || (r.demoKind === 'assistant' && !page.value && !activeId.value)
+  if (r.kind === 'settings') return page.value === 'settings'
+  if (r.kind === 'task') return page.value === 'new'
+  return !page.value && !activeId.value
+})
+watch([page, activeId], () => { if (guideResume.value && page.value !== 'guide' && !showGuideBar.value) guideResume.value = null }, { flush: 'post' })
+// The assistant demo's loop: its question appears in Needs you, and once it is gone again the
+// person has answered it — the guide says so and moves on (#692, council S10).
+watch(needsYouData, data => {
+  const r = guideResume.value
+  if (r?.kind !== 'demo' || r.demoKind !== 'assistant' || r.answered) return
+  const open = (data?.decisions || []).some(d => d.sessionId === r.id)
+  if (open && !r.asked) guideResume.value = { ...r, asked: true }
+  else if (!open && r.asked) {
+    guideResume.value = { ...r, answered: true }
+    if (guideState.value) void updateGuide(markDone(guideState.value, 'assistant:answered'))
+  }
+})
+function continueGuide() {
+  const r = guideResume.value
+  guideResume.value = r ? { ...r, step: nextStep(r.path, r.step) || r.step } : null
+  openGuide()
+}
+provide('openGuide', openGuide)
 // LicenseGate sits several levels deep (share dialog inside TerminalView, share controls inside
 // a library row); threading `isAdmin` and a navigation callback through every prop list would
 // couple panes that have nothing to do with licensing. Injected instead.
@@ -156,7 +219,12 @@ async function pause(id) {
   await refresh()
 }
 async function remove(id) { if (!confirm('Really delete this session? (S3 artifacts are kept)')) return; await api.deleteSession(id); if (activeId.value === id) activeId.value = null; await refresh() }
-async function created(session, ui) { closePage(); await refresh(); initialUi.value = ui || null; activeId.value = session.id }
+async function created(session, ui) {
+  const task = guideResume.value?.kind === 'task' ? guideResume.value : null
+  if (task && guideState.value) void updateGuide(markDone(guideState.value, `${task.path}:started`))
+  guideResume.value = null
+  closePage(); await refresh(); initialUi.value = ui || null; activeId.value = session.id
+}
 
 // Derives page + settings tab + session from the URL, on load and on every popstate.
 function restoreLocation() {
@@ -173,6 +241,7 @@ function restoreLocation() {
     // The active session is left untouched: closing the settings returns to it.
     return
   }
+  if (location.pathname.replace(/\/$/, '') === '/getting-started') { page.value = 'guide'; activeId.value = null; return }
   page.value = null
   activeId.value = sessionIdFromLocation()
 }
@@ -220,13 +289,13 @@ function closeNavigation() {
   void nextTick(() => document.querySelector('[data-navigation-toggle]')?.focus())
 }
 const pageLabel = computed(() => page.value === 'settings' ? 'Settings' : page.value === 'usage' ? 'Usage & cost' : page.value === 'sessions' ? 'Sessions'
-  : page.value === 'new' ? 'New task' : page.value === 'admin' ? 'Admin' : page.value ? 'Open AgentHub' : 'Home')
+  : page.value === 'new' ? 'New task' : page.value === 'admin' ? 'Admin' : page.value === 'guide' ? 'Getting started' : page.value ? 'Open AgentHub' : 'Home')
 
 // The URL follows the state, never the other way round (except in restoreLocation). Only the
 // pathname is compared: a `?git=` or legacy `?session=` query on the same path must not push a
 // second entry before the component that reads it has mounted.
 watch([page, settingsTab, activeId], ([current, tab, id]) => {
-  const target = current === 'settings' ? settingsPath(tab) : (id ? `/s/${encodeURIComponent(id)}` : '/')
+  const target = current === 'settings' ? settingsPath(tab) : current === 'guide' ? '/getting-started' : (id ? `/s/${encodeURIComponent(id)}` : '/')
   if (location.pathname !== target) history.pushState({}, '', target)
 })
 
@@ -237,6 +306,10 @@ onMounted(async () => {
   window.addEventListener('keydown', onKey)
   await refresh()
   refreshTimer = setInterval(refresh, 5000)
+  const guide = await loadGuideState()
+  guideState.value = guide.state
+  // Only from Home: a link to a session or a settings page is where the person meant to go.
+  if (!page.value && !activeId.value && shouldAutoOpen({ stored: guide.stored, sessions: sessions.value })) openGuide()
   // A hidden tab's interval is throttled to once a minute; coming back shows the current list at once.
   stopResumeWatch = watchResume(() => { void refresh() })
   try {
@@ -269,6 +342,7 @@ onBeforeUnmount(() => {
       <nav class="nav">
         <button class="nav-item" :class="{ on: !page && !activeId }" data-nav-home @click="goHome">◈ Home<span v-if="inboxCount" class="wait-badge nav-badge" data-nav-needs-you :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
         <button class="nav-item" :class="{ on: page === 'usage' }" @click="openPage('usage')">∿ Usage &amp; cost</button>
+        <button class="nav-item" :class="{ on: page === 'guide' }" data-nav-guide @click="openGuide">? Getting started</button>
       </nav>
       <div class="sessions-head" :class="{ on: page === 'sessions' }" role="button" @click="openPage('sessions')">
         <span>SESSIONS</span>
@@ -296,6 +370,7 @@ onBeforeUnmount(() => {
       <button type="button" class="icon-btn" data-sidebar-expand aria-controls="app-sidebar" aria-expanded="false" title="Show sidebar" aria-label="Show sidebar" @click="toggleSidebar">»</button>
       <button type="button" class="icon-btn" title="Find a session (⌘K)" aria-label="Find a session" data-rail-search @click="openSearch">⌕</button>
       <button type="button" class="icon-btn rail-home" :class="{ on: !page && !activeId }" title="Home" aria-label="Home" @click="goHome">◈<span v-if="inboxCount" class="wait-badge rail-badge" :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
+      <button type="button" class="icon-btn" :class="{ on: page === 'guide' }" title="Getting started" aria-label="Getting started" data-rail-guide @click="openGuide">?</button>
       <span class="spacer"></span>
       <button type="button" class="icon-btn" :class="{ on: page === 'settings' && settingsTab !== 'profile' }" title="Settings" aria-label="Settings" @click="openSettings()">⚙</button>
       <button type="button" class="avatar" :title="`Profile — ${auth.user}`" aria-label="Profile" @click="openSettings('profile')">{{ initials(auth.user) }}</button>
@@ -316,13 +391,17 @@ onBeforeUnmount(() => {
           It is visible to the identity-provider user with the same username. Check it before that username can sign in,
           or hand it over to its owner under Admin → Users &amp; seats.</span>
       </div>
+      <GuideReturnBar v-if="showGuideBar" :resume="guideResume" :session="guideDemoSession" :on-session="onGuideDemo"
+        @back="openGuide" @continue="continueGuide" @home="goHome" @close="guideResume = null" />
       <ToastHost />
       <ProgressWarning ref="progressDialog" />
       <section class="content">
         <SettingsView v-if="page === 'settings'" :initial-tab="settingsTab" :is-admin="isAdmin" @navigate="settingsTab = $event" @close="closePage" />
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
-        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded :projects="projects" @close="closePage" @created="created" /></div>
-        <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
+        <div v-else-if="page === 'guide' && guideState" class="page"><OnboardingGuide :state="guideState" :resume="guideResume" :sessions="sessions"
+          @update="updateGuide" @step="guideStep = $event" @close="closeGuide" @settings="guideSettings" @home="guideHome" @new="guideNewSession" @open-session="guideOpenSession" @demo-started="guideOpenSession" /></div>
+        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded @project-updated="projectUpdated" :projects="projects" :initial-prompt="newPrompt" :initial-mode="newMode" @close="closeNew" @created="created" /></div>
+        <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog @project-updated="projectUpdated" :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>
         <TerminalView @runtime-updated="refresh" @transferred="refresh" v-else-if="activeSession" :key="activeSession.id" :session="activeSession" :initial-ui="initialUi"

@@ -39,7 +39,11 @@ export async function allowedSource(source, options = {}) {
 export function safeDisplayName(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 255 || value.includes('\0'))
     throw new Error('invalid_file_name');
-  const name = path.win32.basename(path.posix.basename(value.trim()));
-  if (!name || name === '.' || name === '..' || /[\x00-\x1f]/.test(name)) throw new Error('invalid_file_name');
+  // The backend refuses these in any file name (SessionFileValidator.IsSafeFileName) and did so
+  // only at reservation, as a bare HTTP 400: a display name like "Before: main.png" made
+  // present_file fail while the same file without it went through (#695). A title is what the
+  // agent means by a display name, so the character is replaced rather than the call refused.
+  const name = path.win32.basename(path.posix.basename(value.trim())).replace(/[<>:"|?*]/g, '_').trim();
+  if (!name || name === '.' || name === '..' || /[\x00-\x1f\x7f-\x9f]/.test(name)) throw new Error('invalid_file_name');
   return name;
 }

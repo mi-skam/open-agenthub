@@ -425,3 +425,45 @@ test('fetch_project_file discards a download that is not the size the backend li
     () => handlers.fetch_project_file({ sessionId: 'sib1', fileId: client.entry.id }), /file_not_found/);
   assert.deepEqual(await fs.promises.readdir(managedRoot), []);
 });
+
+test('present_file by path keeps the source extension and reports why the backend refused it', async t => {
+  const { createFilesToolHandlers, describeError } = await import('../../files/server.mjs');
+  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'agenthub-files-present-'));
+  t.after(() => fs.promises.rm(root, { recursive: true, force: true }));
+  const workspace = path.join(root, 'workspace');
+  await fs.promises.mkdir(workspace);
+  const source = path.join(workspace, 'shot.png');
+  await fs.promises.writeFile(source, 'png');
+  const reserved = [];
+  const client = {
+    reserve: async value => {
+      reserved.push(value);
+      return { file: { id: 'd'.repeat(32) }, upload: { kind: 'proxy', url: '/upload' } };
+    },
+    upload: async () => {},
+    complete: async id => ({ id }),
+    present: async fileId => ({ fileId, revision: 1 })
+  };
+  const { handlers } = createFilesToolHandlers({ client, workspace, managedRoot: path.join(root, 'managed') });
+
+  // A title without an extension used to store the PNG as an opaque download: presented, and
+  // nothing to see.
+  await handlers.present_file({ path: source, displayName: 'Login screen' });
+  await handlers.present_file({ path: source, displayName: 'Before: main.png' });
+  await handlers.present_file({ path: source, displayName: 'notes.txt' });
+  assert.deepEqual(reserved.map(value => [value.name, value.mimeType]), [
+    ['Login screen.png', 'image/png'],
+    ['Before_ main.png', 'image/png'],
+    ['notes.txt', 'text/plain']
+  ]);
+
+  const refused = Object.assign(new Error('files_backend_http_400'),
+    { status: 400, code: 'content_type_mismatch', step: 'complete' });
+  const described = describeError(refused);
+  assert.equal(described.error, 'files_backend_http_400');
+  assert.equal(described.code, 'content_type_mismatch');
+  assert.equal(described.step, 'complete');
+  assert.match(described.hint, /extension/);
+  assert.match(describeError(Object.assign(new Error('files_backend_http_503'), { status: 503 })).hint, /try again/i);
+  assert.deepEqual(describeError(new Error('ENOENT /secret/path')), { error: 'files_operation_failed' });
+});

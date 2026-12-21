@@ -51,12 +51,12 @@ describe('app shell without a top bar (#648)', () => {
     wrapper.unmount()
   })
 
-  it('keeps expand, search, Home, Settings and the profile on a rail when the sidebar is collapsed', async () => {
+  it('keeps expand, search, Home, the guide, Settings and the profile on a rail when the sidebar is collapsed', async () => {
     const wrapper = await app()
     expect(wrapper.find('[data-sidebar-rail]').exists()).toBe(false)
     await wrapper.get('[data-sidebar-collapse]').trigger('click')
     const rail = wrapper.get('[data-sidebar-rail]')
-    expect(rail.findAll('button').map(b => b.attributes('aria-label'))).toEqual(['Show sidebar', 'Find a session', 'Home', 'Settings', 'Profile'])
+    expect(rail.findAll('button').map(b => b.attributes('aria-label'))).toEqual(['Show sidebar', 'Find a session', 'Home', 'Getting started', 'Settings', 'Profile'])
     // The search on the rail brings the sidebar back and puts the cursor in its search box.
     await rail.get('[data-rail-search]').trigger('click')
     await flushPromises()
