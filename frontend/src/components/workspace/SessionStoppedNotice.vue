@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { sessionCapabilities } from '../../lib/access.js'
 import { interruptionText, isSessionStopped } from '../../lib/status.js'
 const props = defineProps({ session: { type: Object, required: true }, sharedToken: { type: String, default: null } })
-defineEmits(['resume'])
+defineEmits(['resume', 'failure-details'])
 // A restart after an interruption (#621) is announced here too: the session is not usable yet,
 // and its phase alone would not say why.
 const stopped = computed(() => isSessionStopped(props.session) || props.session.interruption?.state === 'restarting')
@@ -21,7 +21,7 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
     <div class="stopped-text">
       <strong>{{ title }}</strong>
       <span v-if="interruption" data-session-interruption>{{ interruption }}</span>
-      <a v-if="session.failureReason && !session.interruption" href="#startup-failure-title">View startup failure details</a>
+      <button v-if="session.failureReason && !session.interruption" type="button" class="link" data-stopped-failure-details @click="$emit('failure-details')">View startup failure details</button>
       <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run (UTC): {{ new Date(session.nextRunAt).toISOString().replace('T', ' ').replace('.000Z', '') }}. A previous Job may delay it.</span>
       <span v-if="session.interruption?.state === 'restarting'">Your conversation stays readable above and continues once the agent is back.</span>
       <span v-else>The agent is not running. Your conversation stays readable above.</span>
@@ -36,7 +36,9 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
 .stopped-icon { color: var(--warn); font-size: 18px; }
 .stopped-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .stopped-text strong { font-size: 13px; }
-.stopped-text a { color: var(--accent); font-size: 12px; }
+.stopped-text .link { align-self: flex-start; min-height: 24px; padding: 0; border: none; background: none; color: var(--accent); font-size: 12px; text-decoration: underline; }
+.stopped-text .link { margin-left: 0; }
+@media (pointer: coarse) { .stopped-text .link { min-height: 44px; } }
 .stopped-text > span { font-size: 12px; line-height: 1.5; color: var(--muted); }
 button { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12px; }
 @media (max-width: 640px) { .stopped-notice { padding: 12px; gap: 10px; flex-wrap: wrap; } .stopped-text { flex-basis: calc(100% - 30px); } button { margin-left: 28px; } }

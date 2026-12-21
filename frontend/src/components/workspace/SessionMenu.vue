@@ -64,7 +64,10 @@ watch(open, value => {
   else document.removeEventListener('pointerdown', onPointerDown, true)
 })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown, true))
-defineExpose({ close })
+// Something outside the menu can point into it: the stopped notice's "View details" opens the
+// problems panel that now holds the startup failure (#684).
+function openPanel() { if (!open.value) toggle() }
+defineExpose({ close, open: openPanel })
 </script>
 
 <template>

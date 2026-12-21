@@ -257,7 +257,7 @@ What it does now:
   grant `.rejected`. `invalid_client` or a 5xx points at the app's configuration or a provider
   outage, which a new sign-in would not fix, so those are retried. A refused grant gives the session
   no line for that host rather than the dead token, `GET /api/git/providers` reports `needsSignIn`,
-  the account page and the session workspace say "sign in to GitLab again", and the sign-in clears it.
+  the account page and the session's ⚠ problems indicator (since #684; before, a line above the Workspace) say "sign in to GitLab again", and the sign-in clears it.
 
 Grants no running session uses are not renewed in the background: a session start renews on demand,
 and GitLab's refresh tokens do not lapse from disuse. The Claude refresher renews every login

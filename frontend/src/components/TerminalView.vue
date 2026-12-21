@@ -15,6 +15,9 @@ import SessionStoppedNotice from './workspace/SessionStoppedNotice.vue'
 import WorkspaceActivity from './workspace/WorkspaceActivity.vue'
 import { CANCEL_KEYS, CONFIRM_KEYS, keysForAnswer, keysForOption, keysForStep, withQuestions } from '../lib/cli-menu.js'
 import ConvertSessionCard from './ConvertSessionCard.vue'
+import SecretRestartNote from './SecretRestartNote.vue'
+import SessionStartupFailure from './SessionStartupFailure.vue'
+import { useRefusedGitProviders } from '../lib/git-sign-in.js'
 import { canPause, isSessionStopped, questionTooltip, sessionStatus, statusStyle, tabLabel } from '../lib/status.js'
 import { sessionCapabilities } from '../lib/access.js'
 import { canConvert, convertedLabel } from '../lib/conversion.js'
@@ -110,7 +113,18 @@ function onPersistence({ withheld }) {
 }
 const handoverProblem = ref(null)
 watch(() => props.session.id, () => { handoverProblem.value = null; providerPending.value = false })
-const problemCount = computed(() => [stateWithheld.value, replacementPending.value, handoverProblem.value].filter(Boolean).length)
+// #684: what used to stand as lines above the conversation — the startup failure, a secret change
+// waiting for a restart, a refused git sign-in — is listed here instead, each with its action, so
+// the conversation keeps that height for as long as the state lasts.
+const gitSignIn = useRefusedGitProviders(() => props.session, () => managesSession.value)
+const secretProblems = computed(() => !managesSession.value ? 0
+  : (props.session.secretsWithdrawn ? 1 : 0) + (props.session.scheduleSecretsOutdated || props.session.secretsPendingRestart ? 1 : 0))
+const startupFailure = computed(() => props.session.failureReason || '')
+const problemCount = computed(() => [startupFailure.value, stateWithheld.value, replacementPending.value, handoverProblem.value].filter(Boolean).length
+  + secretProblems.value + gitSignIn.refused.value.length)
+const problemsMenu = ref(null)
+// Viewers without manage rights get no Edit session, so this is where they see what the session holds.
+const effectiveSecrets = computed(() => props.sharedToken ? [] : props.session.effectiveSecrets || [])
 const promptSuggestion = ref('')
 const agentActivity = ref({ state: 'unknown', source: 'hooks' })
 watch(() => agentActivity.value.state, state => { if (state === 'working') promptSuggestion.value = '' })
@@ -820,7 +834,7 @@ function interruptWorkspaceAgent() {
     </div>
     <SecretRequestBanner v-if="capabilities.canManage && !sharedToken" :session-id="session.id" />
     <DecisionBanner v-if="!sharedToken" :session-id="session.id" />
-    <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :can-manage="capabilities.canManage" :shared-token="sharedToken" @updated="emit('runtime-updated')">
+    <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :shared-token="sharedToken">
       <div class="terminal-stack">
         <ConversationTimeline v-if="modern && !isChat" :key="session.id" :session-id="session.id" :shared-token="sharedToken" :items="transcriptItems" :loading="transcriptBusy" :starting="conversationStarting"
           :error="transcriptError" :source="conversation?.source" :can-quote="canCompose" :inviting="canTask"
@@ -920,7 +934,7 @@ function interruptWorkspaceAgent() {
           </template>
         </WorkspaceComposer>
         <div v-if="isStopped" class="session-input-state" data-session-input-state>
-          <SessionStoppedNotice :session="session" :shared-token="sharedToken" @resume="$emit('resume', $event)" />
+          <SessionStoppedNotice :session="session" :shared-token="sharedToken" @resume="$emit('resume', $event)" @failure-details="problemsMenu?.open()" />
           <ConvertSessionCard v-if="showConvert" :session="session" @converted="onConverted" />
         </div>
       </div>
@@ -989,9 +1003,19 @@ function interruptWorkspaceAgent() {
         <button class="bar-btn primary icon-btn wide-only" aria-label="Share" title="Share" :aria-expanded="shareOpen ? 'true' : 'false'" data-share-toggle
           @click="shareOpen = !shareOpen; localOpen = false"><span aria-hidden="true">↗</span><span class="btn-text"> Share</span></button>
       </template>
-      <SessionMenu v-if="problemCount" class="problems" placement="up" data-session-problems
+      <SessionMenu v-if="problemCount" ref="problemsMenu" class="problems" placement="up" data-session-problems
         :label="`${problemCount} session problem${problemCount === 1 ? '' : 's'}`">
         <template #trigger><span class="warning" aria-hidden="true">⚠ {{ problemCount }}</span></template>
+        <div v-if="startupFailure" class="menu-info" data-startup-failure-problem>
+          <SessionStartupFailure compact :reason="startupFailure" />
+        </div>
+        <SecretRestartNote v-if="secretProblems" menu :session="session" @restarted="emit('runtime-updated')" />
+        <div v-for="p in gitSignIn.refused.value" :key="p.id" class="menu-info" :data-git-sign-in="p.id">
+          <strong>{{ p.displayName }} sign-in expired</strong>
+          {{ p.displayName }} no longer accepts your stored sign-in, so git and the CLI fail against it. The running session picks up a new sign-in without a restart.
+          <button type="button" class="menu-item" data-git-sign-in-button @click="gitSignIn.signIn(p)">Sign in to {{ p.displayName }} again</button>
+          <small v-if="gitSignIn.error.value" class="problem-error" role="alert">{{ gitSignIn.error.value }}</small>
+        </div>
         <div v-if="stateWithheld" class="menu-info" data-state-withheld>
           <strong>State not saved</strong>
           The privacy check found sign-in data or could not finish. Wait for the next successful save before restarting.
@@ -1023,6 +1047,11 @@ function interruptWorkspaceAgent() {
             :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
           <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>
           <span v-else-if="session.sharedBy" class="menu-meta shared" data-shared-info>shared by {{ session.sharedBy }}</span>
+          <!-- Read-only (#684): the grants are changed in Edit session, where each row shows the same. -->
+          <details v-if="effectiveSecrets.length" class="menu-secrets" data-session-secrets>
+            <summary>Secrets ({{ effectiveSecrets.length }})</summary>
+            <span v-for="secret in effectiveSecrets" :key="secret.id" class="menu-meta" :data-session-secret="secret.id"><code>{{ secret.name }}</code> · {{ secret.delivery }} · {{ secret.provenance }} · {{ secret.inheritToChildren ? 'inherits to children' : 'this session only' }}</span>
+          </details>
         </div>
         <!-- Where the bar is too narrow to hold them, the session's own actions are in here rather
              than pushing the bar onto a second line; CSS displays one of each pair. -->
@@ -1122,9 +1151,17 @@ function interruptWorkspaceAgent() {
 .tabs button, .bar-btn { min-height: 26px; }
 .menu-item.narrow-only { display: none; }
 .warning { color: var(--warn); font-size: 12px; white-space: nowrap; }
-.problems .menu-info { font-size: 13px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
-.problems .menu-info:last-child { border-bottom: none; }
-.problems .menu-item { color: var(--accent); padding-inline: 0; }
+/* :deep, because some entries come from child components (SecretRestartNote, the startup failure). */
+.problems :deep(.menu-info) { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 13px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.problems :deep(.menu-info:last-child) { border-bottom: none; }
+.problems :deep(.menu-item) { display: flex; align-items: center; width: 100%; min-height: 24px; padding: 7px 0; border: none; border-radius: 8px; background: none; color: var(--accent); font-size: 12px; text-align: left; }
+.problems :deep(.menu-item:hover), .problems :deep(.menu-item:focus-visible) { background: var(--panel-2); }
+.problems :deep(.menu-item.armed) { color: var(--warn); }
+.problems :deep(.menu-info code) { font-family: var(--mono); font-size: 12px; }
+.problem-error { color: var(--danger); font-family: var(--mono); font-size: 11px; }
+.menu-secrets summary { min-height: 24px; line-height: 24px; cursor: pointer; }
+.menu-secrets { display: flex; flex-direction: column; gap: 2px; }
+.menu-secrets code { font-family: var(--mono); font-size: 11px; }
 .problems :deep(.panel) { max-width: min(320px, calc(100vw - 80px)); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
 .menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
@@ -1254,7 +1291,8 @@ function interruptWorkspaceAgent() {
 @media (pointer: coarse) {
   .session-bar, .term-keys { --composer-target: 32px; }
   /* The popover scrolls, so reserve the full hit area inside each row. */
-  .menu-item { min-height: var(--composer-hit); }
+  .menu-item, .problems :deep(.menu-item) { min-height: var(--composer-hit); }
+  .menu-secrets summary { min-height: var(--composer-hit); line-height: var(--composer-hit); }
   .session-bar { padding-top: 7px; }
   .term-keys { padding-block: 7px; padding-inline: 8px; gap: 4px; }
   .nav-toggle, .tabs button, .bar-btn, .term-key, .session-bar :deep(.menu-btn), .session-bar :deep(.auto-approve .badge), .term-keys :deep(.auto-approve .badge),

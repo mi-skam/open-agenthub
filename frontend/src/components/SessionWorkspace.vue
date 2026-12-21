@@ -13,71 +13,14 @@ import { openSessionEvents } from '../lib/live.js'
 import BrowserPane from './BrowserPane.vue'
 import FilesPane from './FilesPane.vue'
 import WorkspaceDiffPane from './workspace/WorkspaceDiffPane.vue'
-import SessionStartupFailure from './SessionStartupFailure.vue'
-import SecretGrantsPicker from './SecretGrantsPicker.vue'
-import { secretIdsChange, secretOptions, secretSelectionFor } from '../lib/secrets.js'
-import SecretRestartNote from './SecretRestartNote.vue'
-import GitSignInNote from './GitSignInNote.vue'
 
 const props = defineProps({
   session: { type: Object, required: true },
   canWrite: { type: Boolean, default: false },
-  canManage: { type: Boolean, default: false },
   sharedToken: { type: String, default: null }
 })
-const emit = defineEmits(['updated'])
-
-// The owner changes what the session gets here as in the edit dialog, and each choice is saved at
-// once: a grant reaches the running pod (files live), so a separate Save step would only be a
-// second chance to forget it. The selection needs the project's, so the control waits for it.
-const storedSecrets = ref([])
-const projects = ref(null)
-const grants = ref([])
-const selected = ref([])
-const grantError = ref('')
-const grantsEditable = computed(() => props.canManage && !props.sharedToken)
 const inProject = computed(() => !!props.session.projectId)
-const selectable = computed(() => secretOptions(storedSecrets.value,
-  inProject.value ? (projects.value || []).find(p => p.id === props.session.projectId) || { secretIds: [] } : null))
-const accessReady = computed(() => projects.value !== null)
-watch(() => JSON.stringify(props.session.secretGrants || []), () => {
-  grants.value = (props.session.secretGrants || []).map(g => ({ ...g }))
-}, { immediate: true })
-watch([selectable, () => JSON.stringify(props.session.secretIds ?? null)], () => {
-  selected.value = secretSelectionFor(props.session.secretIds, selectable.value, inProject.value)
-}, { immediate: true })
-// What the hub has, as of the last save here: the session prop catches up only with the next
-// refresh, and a second choice compared against it would leave out what the first one changed.
-const saved = ref({ secretIds: null, grants: [] })
-watch(() => JSON.stringify([props.session.secretIds ?? null, props.session.secretGrants || []]), () => {
-  saved.value = { secretIds: props.session.secretIds ?? null, grants: props.session.secretGrants || [] }
-}, { immediate: true })
-async function saveAccess(next) {
-  const previous = { grants: grants.value, selected: selected.value }
-  const payload = secretIdsChange(next.selected, selectable.value, inProject.value, saved.value.secretIds)
-  if (JSON.stringify(next.grants) !== JSON.stringify(saved.value.grants)) payload.secretGrants = next.grants
-  grants.value = next.grants
-  selected.value = next.selected
-  grantError.value = ''
-  if (!Object.keys(payload).length) return
-  try {
-    await api.updateSession(props.session.id, payload)
-    saved.value = {
-      secretIds: !payload.secretIds ? saved.value.secretIds : payload.secretIds[0] === '*' ? null : payload.secretIds,
-      grants: next.grants
-    }
-    emit('updated')
-  } catch (e) {
-    grants.value = previous.grants
-    selected.value = previous.selected
-    grantError.value = String(e.message || e)
-  }
-}
-onMounted(async () => {
-  if (!grantsEditable.value) return
-  try { storedSecrets.value = (await api.listSecrets()) || [] } catch { /* older backend: no secrets */ }
-  try { projects.value = (await api.listProjects()) || [] } catch { projects.value = [] }
-})
+
 const splitPercent = ref(50)
 const mobilePane = ref((props.session?.browser?.phase || 'Stopped') !== 'Stopped' ? 'browser' : 'agent')
 const browserRunning = computed(() => (props.session?.browser?.phase || 'Stopped') !== 'Stopped')
@@ -354,19 +297,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <details v-if="!sharedToken && (session.effectiveSecrets?.length || (grantsEditable && storedSecrets.length))" class="session-secret-access" data-session-secrets>
-    <summary>Secrets ({{ session.effectiveSecrets?.length || 0 }})</summary>
-    <template v-if="grantsEditable">
-      <SecretGrantsPicker v-if="accessReady" :model-value="grants" :selected="selected" :selectable="selectable.map(s => s.id)"
-        :in-project="inProject" :options="storedSecrets" :effective="session.effectiveSecrets || []" @change="saveAccess" />
-      <small v-if="session.mode === 'Scheduled'" data-scheduled-grants-note>Grant changes apply from the next scheduled run; a run in progress keeps its variables.</small>
-      <small v-if="grantError" class="grant-error" role="alert" data-grant-error>{{ grantError }}</small>
-    </template>
-    <div v-for="secret in session.effectiveSecrets" v-else :key="secret.id">{{ secret.name }} · {{ secret.delivery }} · {{ secret.provenance }} · {{ secret.inheritToChildren ? 'inherits to children' : 'this session only' }}</div>
-  </details>
-  <SecretRestartNote v-if="grantsEditable || session.scheduleSecretsOutdated || session.secretsWithdrawn" :session="session" @restarted="emit('updated')" />
-  <GitSignInNote v-if="grantsEditable" :session="session" />
-  <SessionStartupFailure v-if="session?.failureReason" :reason="session.failureReason" />
   <div v-if="companionVisible" class="workspace-shell">
     <div v-if="browserPoppedOut" class="browser-return" role="status">Browser in separate window · <button type="button" @click="browserPane?.bringBack()">Bring back</button></div>
     <div v-if="tabDragging" class="browser-drop" @dragover.prevent @drop="dropBrowser">Drop here to pop out Browser</div>
@@ -416,10 +346,6 @@ onBeforeUnmount(() => {
 .browser-return { padding: 4px 12px; font-size: 12px; color: var(--muted-3); }
 .browser-return button { font-size: 12px; }
 .browser-drop { padding: 18px; text-align: center; border: 2px dashed var(--accent); }
-.session-secret-access { padding: 6px 12px; color: var(--muted-3); font-size: 12px; border-bottom: 1px solid var(--border-2); }
-.session-secret-access summary { cursor: pointer; }
-.session-secret-access small { display: block; }
-.session-secret-access .grant-error { color: var(--danger); }
 .workspace-shell, .terminal-only { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .session-split { flex: 1; display: flex; min-width: 0; min-height: 0; }
 /* A grid without grid-template-columns gets an implicit auto column, and Chromium sizes that to

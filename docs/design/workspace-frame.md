@@ -197,6 +197,37 @@ The native modal starts on Cancel and keeps the rest of the app inert, including
 over a project move dialog. Live model changes keep the current conversation and skip the
 prompt. A restart-mode pick stores a choice for later, so its confirmation says Save anyway.
 
+## No lines above the conversation (#684)
+
+The Workspace still had four kinds of row between the session and its conversation: a collapsed
+"Secrets (n)" disclosure with the grant control, the secret restart notes (variables waiting for a
+restart, secrets withdrawn, a schedule with old variables), the git sign-in note and the startup
+failure panel. Each took height for as long as its state lasted, on a phone a quarter of the
+screen for the failure panel alone.
+
+- **Secret grants are edited in Edit session only.** It had the same control already; it now
+  shows it for scheduled sessions too (with the "applies from the next scheduled run" note) and
+  sends the grants and the selection with a schedule's other changes, which the hub has accepted
+  since #301. A refused grant is the dialog's error, announced as an alert.
+  *Rejected: keeping the row collapsed.* Closed it was still a row, and it was the one place a
+  grant was saved without a Save step, so the same control behaved two ways.
+- **The effective secrets are a read-only list in the ⋯ details** (name · delivery · provenance ·
+  inheritance), behind a "Secrets (n)" disclosure. A Viewer or Collaborator has no Edit session,
+  and this was the only place they saw what the agent holds; a share link gets nothing, as before.
+- **Ongoing states are entries of the ⚠ indicator, each with its action:** *Restart to apply
+  secret changes* (two clicks, then the progress-warning dialog when recent state is not saved),
+  *Secrets withdrawn* (write again), *Schedule has old secrets* (update schedule), *sign-in
+  expired* per git provider (sign in again), and *Session could not start* with the full,
+  copyable diagnostic. The outcome of an action is a toast. The secret and git entries are for
+  people who manage the session; the startup failure is shown to everyone who can open it,
+  as before.
+- **The stopped-state bar keeps the failure visible**: it still says "Session could not start",
+  and its "View startup failure details" opens the indicator instead of jumping to a panel.
+  *Rejected: keeping the failure panel and moving it into the bottom bar.* A diagnostic of a dozen
+  lines there pushes the composer area up by the same height it took at the top.
+- Settings › Secrets keeps the full restart notes, one per affected session: there they are the
+  content of the page, not chrome around a conversation.
+
 ## Touch actions and conversation overlays (#670, #671)
 
 - A popover can scroll and its rows sit close together. Reserve the full shared hit height

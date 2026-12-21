@@ -180,11 +180,14 @@ async function save() {
     if (!scheduled.value && f.value.authMode !== 'Auto') {
       Object.assign(payload, agentPayload(f.value))
     }
+    // A schedule's secrets are edited like any other session's (#301): the hub rewrites the
+    // CronJob template with them, so leaving them out here would make the Workspace row, removed
+    // in #684, the only place a scheduled session's grants could change.
+    if (JSON.stringify(selectedGrants.value) !== JSON.stringify(props.session.secretGrants || [])) payload.secretGrants = selectedGrants.value
+    Object.assign(payload, secretIdsChange(selectedSecrets.value, secrets.value, !!selectedProject.value, props.session.secretIds))
     if (!scheduled.value) {
-      if (JSON.stringify(selectedGrants.value) !== JSON.stringify(props.session.secretGrants || [])) payload.secretGrants = selectedGrants.value
       Object.assign(payload, credentialChange())
       Object.assign(payload, gitPatIdsChange(selectedGitPats.value, gitPats.value, props.session.gitPatIds))
-      Object.assign(payload, secretIdsChange(selectedSecrets.value, secrets.value, !!selectedProject.value, props.session.secretIds))
       // Sent only when changed: null means "unchanged" on the API, and the hub reads the stored
       // value when a limit is reported, so this applies to the running session at once.
       const storedFailover = props.session.accountFailover === 'off' ? 'off' : 'auto'
@@ -235,9 +238,10 @@ async function save() {
         <SystemPromptField v-model="f.systemPrompt" :readonly="scheduled"
           readonly-hint="Fixed by the CronJob spec — delete and recreate the session to change it." />
         <div class="field last"><label>Project</label><select v-model="f.projectId"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
-        <SecretGrantsPicker v-if="!scheduled" v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
+        <SecretGrantsPicker v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" :effective="session.effectiveSecrets || []" />
-        <SecretConflictNote v-if="!scheduled" :secrets="chosen" />
+        <p v-if="scheduled && storedSecrets.length" class="note" data-scheduled-grants-note>Secret changes apply from the next scheduled run; a run in progress keeps its variables.</p>
+        <SecretConflictNote :secrets="chosen" />
         <div class="field last toggle-field">
           <label>Auto approve <span class="dim">— run tools without asking</span></label>
           <button type="button" class="toggle" role="switch" data-auto-approve
@@ -349,7 +353,7 @@ async function save() {
       <p v-else-if="resourcesDirty && !scheduled && session.phase === 'Running'" class="note" data-resources-next-start>
         New resources apply at the session's next start; a running {{ session.mode.toLowerCase() }} session is not restarted for them.
       </p>
-      <p v-if="error" class="err">{{ error }}</p>
+      <p v-if="error" class="err" role="alert" data-edit-error>{{ error }}</p>
       <div class="row">
         <button class="primary" data-submit :disabled="busy || secretClash" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
