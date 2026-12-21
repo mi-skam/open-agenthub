@@ -1,12 +1,14 @@
-// The prompt-suggestion hint moves nothing (#703), against a real backend and a live Claude CLI.
+// A suggestion and its accept button move nothing (#703), against a real backend and a live Claude CLI.
 // Usage (see README.md): CDP=http://<browser-pod>:9222 UI_HOST=<pod-ip> SESSION=<id> \
 //   OUT=<dir> SIDE=before|after node hint-layout.cjs
 //
 // For each screen and colour scheme it waits until the CLI's own prediction shows in the composer
 // (sending turns until Claude offers one), records the form, the card, the text field, the control
-// row and every control with the hint shown, then presses Escape, which dismisses the suggestion
-// and with it the hint, and records them again. Any difference is a layout jump. Hit areas come
-// from the hit test in ../WorkspaceFrameProof/composer-controls.cjs.
+// row and every control with the suggestion and its accept button shown, then presses Escape,
+// which dismisses both, and records them again. Any difference is a layout jump. The row's hit
+// areas come from ../WorkspaceFrameProof/composer-controls.cjs; the accept button gets the same
+// pixel-by-pixel hit test here. Finally it taps (or clicks) the button on a fresh load and checks
+// that the suggestion is in the draft and nothing was sent.
 const { chromium } = require(process.env.PLAYWRIGHT || '/opt/session-agent/node_modules/playwright-core')
 const { measure } = require('../WorkspaceFrameProof/composer-controls.cjs')
 const fs = require('node:fs')
@@ -20,7 +22,8 @@ const user = process.env.PROOF_USER || 'alice'
 const TURN_MS = Number(process.env.TURN_MS || 60000)
 const screens = [
   { width: 1440, height: 900, touch: false },
-  { width: 390, height: 844, touch: true }
+  { width: 390, height: 844, touch: true },
+  { width: 360, height: 780, touch: true }
 ].filter(s => !process.env.WIDTHS || process.env.WIDTHS.split(',').includes(String(s.width)))
 const schemes = (process.env.SCHEMES || 'light,dark').split(',')
 
@@ -56,18 +59,32 @@ function layout() {
     const name = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 24)
     parts[name] = box(el)
   }
-  const hint = document.querySelector('.suggestion-hint')
   const ghost = document.querySelector('[data-composer-suggestion]')
-  const hr = hint?.getBoundingClientRect()
-  // A hint that overlaps a control would steal its clicks or hide its label.
-  const overlaps = hint && hint.textContent.trim() ? [...row.children].filter(el => el !== hint && el.getBoundingClientRect().width > 0)
-    .filter(el => { const r = el.getBoundingClientRect(); return r.left < hr.right - 0.5 && r.right > hr.left + 0.5 && r.top < hr.bottom && r.bottom > hr.top })
-    .map(el => el.getAttribute('aria-label') || el.className) : []
-  // The words the hint shows: a phone hides "to accept suggestion" from sight, not from a screen reader.
-  const shown = hint ? [...hint.childNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && n.getBoundingClientRect().width > 1)).map(n => n.textContent).join('').trim() : ''
-  return { parts, ghost: ghost?.textContent || null,
-    hint: hint && { text: hint.textContent, shown, role: hint.getAttribute('role'), inRow: hint.parentElement === row, box: box(hint),
-      visibleWidth: Math.round(hint.clientWidth), fullWidth: Math.round(hint.scrollWidth), color: getComputedStyle(hint).color, overlaps } }
+  const accept = document.querySelector('[data-suggestion-accept]')
+  const field = form.querySelector('.composer-input').getBoundingClientRect()
+  let button = null
+  if (accept) {
+    const r = accept.getBoundingClientRect(), touch = matchMedia('(pointer: coarse)').matches, size = touch ? 44 : 24
+    // Every pixel of the promised square centred on the button must land on it.
+    let misses = 0
+    for (let dx = 0; dx < size; dx++) for (let dy = 0; dy < size; dy++) {
+      const x = r.left + r.width / 2 - size / 2 + dx + 0.5, y = r.top + r.height / 2 - size / 2 + dy + 0.5
+      const hit = document.elementFromPoint(x, y)
+      if (!hit || !(hit === accept || accept.contains(hit))) misses++
+    }
+    const visible = [...accept.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
+    button = { box: box(accept), visibleLabel: visible, name: accept.getAttribute('aria-label'), tabIndex: accept.tabIndex,
+      clipped: accept.scrollWidth > accept.clientWidth + 1, insideField: r.left >= field.left - 0.5 && r.right <= field.right + 0.5,
+      hitSize: size, hitMisses: misses }
+  }
+  const input = form.querySelector('textarea')
+  const described = input.getAttribute('aria-describedby')
+  const status = form.querySelector('[data-suggestion-status]')
+  return { parts, ghost: ghost?.textContent || null, ghostOneLine: ghost ? ghost.getBoundingClientRect().height <= 24 : null, button,
+    description: described ? document.getElementById(described)?.textContent : null,
+    status: status && { role: status.getAttribute('role'), text: status.textContent },
+    model: form.querySelector('[data-model-current]')?.textContent || null,
+    microphone: !!form.querySelector('.composer-controls .voice-input') }
 }
 
 function shifts(a, b) {
@@ -145,19 +162,43 @@ async function suggestion(page, input, label) {
       result.withoutHintMeasure = await measure(page)
       await page.screenshot({ path: path.join(out, label + '-2-dismissed.png') })
       result.shifts = shifts(result.withHint, result.withoutHint)
+      // A tap (a click with a mouse) accepts into the draft and sends nothing.
+      await page.goto(`${origin}/s/${session}`, { waitUntil: 'domcontentloaded' })
+      await input.waitFor({ state: 'visible', timeout: 20000 })
+      await page.locator('[data-suggestion-accept]').waitFor({ state: 'visible', timeout: 30000 })
+      const userTurns = () => page.evaluate(() => document.querySelectorAll('[data-workspace-role=user]').length)
+      const before = await userTurns()
+      const b = await page.locator('[data-suggestion-accept]').boundingBox()
+      const x = b.x + b.width / 2, y = b.y + b.height / 2
+      if (screen.touch) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else await page.mouse.click(x, y)
+      await page.waitForTimeout(2500)
+      result.tap = { draft: await input.inputValue(), focused: await page.evaluate(() => document.activeElement?.tagName),
+        sent: (await userTurns()) !== before, stopVisible: await page.evaluate(() => { const s = document.querySelector('[data-composer-stop]')
+          return !!s && getComputedStyle(s).visibility !== 'hidden' }) }
+      await page.screenshot({ path: path.join(out, label + '-3-accepted.png') })
+      await input.fill('')
     } catch (e) {
       result.error = String(e.stack || e).slice(0, 400)
     }
     results.push(result)
-    console.log(label, result.error || `suggestion "${result.withHint.ghost}", hint "${result.withHint.hint?.shown}" ` +
-      `${result.withHint.hint?.visibleWidth}/${result.withHint.hint?.fullWidth} px, shifts ${JSON.stringify(result.shifts)}`)
+    const bt = result.withHint?.button
+    console.log(label, result.error || `model "${result.withHint.model}", mic ${result.withHint.microphone}, suggestion "${result.withHint.ghost}", ` +
+      `button "${bt?.visibleLabel}" ${bt?.box?.[2]}x${bt?.box?.[3]} clipped=${bt?.clipped} hit ${bt?.hitSize}px misses=${bt?.hitMisses}, ` +
+      `shifts ${JSON.stringify(result.shifts)}, tap -> draft "${result.tap.draft}" sent=${result.tap.sent}`)
   }
   fs.writeFileSync(path.join(out, `${side}.json`), JSON.stringify(results, null, 1))
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   await browser.close().catch(() => {})
-  const failed = results.filter(r => r.error || r.shifts.length || !r.withHint.ghost || r.withoutHint.ghost ||
-    !r.withHint.hint?.text.trim() || r.withoutHint.hint?.text.trim() || r.withHint.hint.role !== 'status' || r.withHint.hint.visibleWidth < r.withHint.hint.fullWidth || r.withHint.hint.overlaps.length ||
-    [r.withHintMeasure, r.withoutHintMeasure].some(m => m.horizontalScroll || m.composerControls?.list.some(c => c.hitOk === false || c.overflows)))
+  const failed = results.filter(r => { if (r.error) return true
+    const h = r.withHint, w = r.withoutHint, bt = h.button
+    return r.shifts.length || !h.ghost || !h.ghostOneLine || w.ghost || w.button || !bt || bt.clipped || !bt.insideField ||
+      bt.hitMisses || bt.visibleLabel !== 'Tab: accept' || bt.tabIndex !== -1 || h.description !== `Suggested message: ${h.ghost}` ||
+      w.description || h.status?.role !== 'status' || !h.status.text || w.status?.text ||
+      (process.env.EXPECT_MIC && !h.microphone) || r.tap.draft !== h.ghost || r.tap.sent || r.tap.stopVisible ||
+      [r.withHintMeasure, r.withoutHintMeasure].some(m => m.horizontalScroll || m.composerControls?.list.some(c => c.hitOk === false || c.overflows)) })
   console.log(failed.length ? `FAILED ${failed.map(r => r.label).join(', ')}` : 'all passed')
   process.exit(failed.length ? 1 : 0)
 })()

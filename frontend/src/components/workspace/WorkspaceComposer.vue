@@ -279,13 +279,17 @@ function menuKey(event) {
   event.preventDefault()
   return true
 }
+// Into the draft only: sending still takes Enter or Send.
+function acceptSuggestion() {
+  text.value = ghost.value
+  trackCaret()
+  void nextTick(() => { input.value?.focus(); input.value?.setSelectionRange(text.value.length, text.value.length) })
+}
 function keydown(event) {
   if (ghost.value && !event.isComposing && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
       (event.key === 'ArrowRight' || event.key === 'Tab')) {
     event.preventDefault()
-    text.value = ghost.value
-    trackCaret()
-    void nextTick(() => input.value?.setSelectionRange(text.value.length, text.value.length))
+    acceptSuggestion()
     return
   }
   if (!event.isComposing && event.key === 'Escape' && ghost.value) dismissedSuggestion.value = props.suggestion
@@ -326,13 +330,28 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
       <ChatAttachments v-if="attachmentItems.length" class="composer-attachments" :items="attachmentItems"
         :retry="attachments.retry" :remove="attachments.remove" />
       <div class="composer-input">
-      <span v-if="ghost" class="composer-ghost" aria-hidden="true" data-composer-suggestion>{{ ghost }}</span>
+      <!-- The suggestion and its accept button sit inside the empty field (#703). As a hint line under
+           the field they moved it 16 px each time a suggestion came or went, and in the control row
+           a phone with the microphone left them about 4 px. The field is empty while a suggestion
+           shows, so its own width is free at every screen size and with any set of controls. -->
+      <div v-if="ghost" class="composer-suggestion">
+        <span class="suggestion-text" aria-hidden="true" :title="ghost" data-composer-suggestion>{{ ghost }}</span>
+        <!-- A tap is the only way to accept on a touch screen without a keyboard. Out of the tab
+             order: from the field, Tab itself accepts. -->
+        <button type="button" class="suggestion-accept" tabindex="-1" aria-label="Tab: accept suggestion"
+          title="Accept the suggestion into your message (→ or Tab)" data-suggestion-accept
+          @mousedown.prevent @click="acceptSuggestion">Tab: accept</button>
+      </div>
+      <span :id="`suggestion-${sessionId}`" class="visually-hidden">{{ ghost ? `Suggested message: ${ghost}` : '' }}</span>
       <textarea ref="input" v-model="text" :disabled="!accepting || pending" rows="1" aria-label="Message the agent"
+        :aria-describedby="ghost ? `suggestion-${sessionId}` : undefined"
         :placeholder="ghost ? '' : phone ? 'Message the agent…' : 'Give your agent a task… / for commands · Shift+Enter for a new line'" aria-autocomplete="list" :aria-expanded="menuOpen"
         :aria-controls="menuOpen ? `slash-menu-${sessionId}` : undefined"
         :aria-activedescendant="menuOpen ? `slash-${sessionId}-${menuIndex}` : undefined"
         @keydown="keydown" @input="trackCaret" @click="trackCaret" @keyup="trackCaret" @paste="pasteFiles"></textarea>
       </div>
+      <!-- Always mounted (#703): a live region inserted together with its text is often not read. -->
+      <span class="visually-hidden" role="status" data-suggestion-status>{{ ghost ? 'Suggestion available: Right Arrow or Tab accepts it.' : '' }}</span>
       <div class="composer-controls">
         <input v-if="attach" ref="fileInput" class="file-input" type="file" multiple
           @change="addFiles($event.target.files); $event.target.value = ''">
@@ -346,12 +365,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
         <slot name="controls" />
         <!-- No connection text here (#648): cut to "Claude · di…" on a phone it said nothing. The
              session bar's dot carries the state, and the hint under the composer says what to do. -->
-        <!-- The suggestion hint lives in the row's flexible gap (#703): as a line of its own under the
-             field it pushed the field up by 16 px each time a suggestion came or went. The gap only
-             takes leftover width, so the hint truncates instead of moving a control. The status is
-             always mounted, because a live region that is inserted together with its text is not
-             announced. -->
-        <span class="controls-gap suggestion-hint" role="status" data-suggestion-hint><template v-if="ghost">→ or Tab<span class="hint-rest"> to accept suggestion</span></template></span>
+        <span class="controls-gap"></span>
         <!-- Stop and Send are marks only, at every width (#665, owner): their words made the row too
              wide for one line. Each keeps its name for a screen reader and as a tooltip. Stop is there
              only while a turn runs (#686). -->
@@ -378,7 +392,20 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
 .workspace-composer { width: 100%; max-width: 904px; margin: 0 auto; padding: 6px 32px 10px; box-sizing: border-box; container-type: inline-size; }
 .composer-card { padding: 8px 10px 6px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
 .composer-input { position: relative; }
-.composer-ghost { position: absolute; inset: 0; pointer-events: none; color: var(--muted-3); white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.6 var(--ui); }
+/* One line, like the empty field under it: a wrapped suggestion ran over the control row. The
+   full text is the title and the field's description, and accepting it puts all of it in. */
+.composer-suggestion { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; gap: var(--composer-gap); pointer-events: none; }
+.suggestion-text { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-3); font: 14px/1.6 var(--ui); }
+/* Drawn at the row's control height on a touch screen and at the hit size with a pointer, so it
+   fits the one-line field (24 px) without making it taller; the hit area reaches --composer-hit. */
+/* Through .composer-input: the composer's shared button rule (style.css) would otherwise keep its
+   26 px minimum and make the one-line field taller with a mouse. */
+.composer-input .suggestion-accept { position: relative; flex: none; pointer-events: auto; height: min(var(--composer-target), var(--composer-hit)); min-height: 0;
+  padding: 0 8px; border: 1px solid var(--border-2); background: var(--panel-2); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.composer-input .suggestion-accept::before { content: ''; position: absolute;
+  inset: calc((min(var(--composer-target), var(--composer-hit)) - var(--composer-hit)) / 2 - 1px) -1px; }
+.suggestion-accept:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 textarea { position: relative; display: block; width: 100%; min-height: 24px; max-height: 240px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 0; font: 14px/1.6 var(--ui); box-shadow: none; }
 textarea:focus { outline: none; }
 /* One line high while empty (#665): the placeholder is cut rather than wrapped into a scrolled
@@ -393,7 +420,6 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
 .composer-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--composer-gap);
   margin-top: max(4px, calc((var(--composer-hit) - var(--composer-target)) / 2)); color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .controls-gap { flex: 1 1 0; min-width: 0; }
-.suggestion-hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-3); font-size: 10px; line-height: 1.5; pointer-events: none; }
 button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
@@ -433,7 +459,5 @@ button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
      chip (#665) — a bare ○ said nothing. */
   .composer-controls :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .composer-controls :deep(.auto-approve .short) { display: inline; }
-  /* A phone's gap holds only the keys; cut mid-word ("→ or Tab t…") it read as a fault. */
-  .suggestion-hint .hint-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 </style>
