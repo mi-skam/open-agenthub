@@ -73,13 +73,17 @@ function rowState() {
     width: Math.round(row.getBoundingClientRect().width * 10) / 10 })
   if (input) others.push({ name: 'text field', left: Math.round(input.getBoundingClientRect().left * 10) / 10,
     top: Math.round(input.getBoundingClientRect().top * 10) / 10, width: Math.round(input.getBoundingClientRect().width * 10) / 10 })
-  return { stop: stopState, send: send && { label: send.getAttribute('aria-label'), path: send.querySelector('svg path')?.getAttribute('d') },
+  // The prompt-suggestion hint (a line between the text field and the row) shows only at an idle
+  // prompt with a suggestion; it moves the text field by its own height, not because of Stop.
+  const hint = document.querySelector('.suggestion-hint')
+  return { suggestionHint: !!hint && hint.getBoundingClientRect().height > 0, stop: stopState, send: send && { label: send.getAttribute('aria-label'), path: send.querySelector('svg path')?.getAttribute('d') },
     others, rowHeight: Math.round(row.getBoundingClientRect().height) }
 }
 
 function shifts(a, b) {
   const moved = []
   for (const c of a.others) {
+    if (c.name === 'text field' && a.suggestionHint !== b.suggestionHint) continue
     const d = b.others.find(x => x.name === c.name)
     if (!d) moved.push({ name: c.name, gone: true })
     else if (Math.abs(d.left - c.left) > 0.5 || Math.abs(d.top - c.top) > 0.5 || Math.abs(d.width - c.width) > 0.5)
