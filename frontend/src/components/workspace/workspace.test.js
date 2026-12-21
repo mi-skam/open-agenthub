@@ -357,6 +357,50 @@ describe('workspace interaction boundaries', () => {
     expect(wrapper.get('[data-find-next]').attributes('disabled')).toBeDefined()
   })
 
+  it('counts every occurrence and leaves Enter on a find button to that button (#712, review of #713)', async () => {
+    const wrapper = mount(ConversationTimeline, { attachTo: document.body, props: { items: [
+      { role: 'result', label: 'Result', text: Array.from({ length: 100 }, (_, i) => i === 97 ? 'late needle here' : `line ${i}`).join('\n') },
+      { role: 'assistant', label: 'Agent', text: 'needle one, needle two' }
+    ] } })
+    wrappers.push(wrapper)
+    await wrapper.vm.openFind()
+    await flushPromises()
+    await wrapper.get('[data-find-input]').setValue('needle')
+    await flushPromises()
+    // Three places, not two messages; Copy, Quote and time stamps are not searched.
+    expect(wrapper.get('[data-find-count]').text()).toBe('3 of 3')
+    await wrapper.get('[data-find-input]').setValue('copy')
+    await flushPromises()
+    expect(wrapper.get('[data-find-count]').text()).toBe('No matches')
+    await wrapper.get('[data-find-input]').setValue('needle')
+    await flushPromises()
+    // A native button activates with Enter as a click; the row must not also step on that key.
+    const enterOn = async selector => {
+      const button = wrapper.get(selector)
+      button.element.focus()
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      button.element.dispatchEvent(event)
+      if (!event.defaultPrevented) await button.trigger('click')
+      await flushPromises()
+    }
+    await enterOn('[data-find-prev]')
+    expect(wrapper.get('[data-find-count]').text()).toBe('2 of 3')
+    await enterOn('[data-find-next]')
+    expect(wrapper.get('[data-find-count]').text()).toBe('3 of 3')
+    await enterOn('[data-find-prev]')
+    await enterOn('[data-find-prev]')
+    // The first hit is the late line of the tool output: its log opens.
+    expect(wrapper.get('[data-find-count]').text()).toBe('1 of 3')
+    expect(wrapper.get('[data-work-log]').element.open).toBe(true)
+    await enterOn('[data-find-close]')
+    expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+    // Escape from a button closes too.
+    await wrapper.vm.openFind()
+    await flushPromises()
+    await wrapper.get('[data-find-close]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+  })
+
   it('opens find with Ctrl+F, leaves the key to a terminal, and gives focus back on Escape (#712)', async () => {
     const opener = document.createElement('button')
     const term = document.createElement('div')

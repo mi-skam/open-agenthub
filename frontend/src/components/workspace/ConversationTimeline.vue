@@ -52,11 +52,15 @@ const findInput = ref(null)
 const current = ref(-1)
 let returnFocus = null
 const needle = computed(() => query.value.trim().toLocaleLowerCase())
-const matches = computed(() => !needle.value ? [] : visible.value
-  .filter(item => `${item.label || ''} ${item.text || ''}`.toLocaleLowerCase().includes(needle.value))
-  .map(item => item.index))
-const currentIndex = computed(() => matches.value[current.value] ?? null)
-const findCount = computed(() => !needle.value ? '' : matches.value.length ? `${current.value + 1} of ${matches.value.length}` : 'No matches')
+// Every occurrence is a hit, counted and stepped through one by one, as the browser's find does:
+// a long tool output with the word on lines 3 and 97 is two places to look, not one. The hits are
+// read from the rendered DOM, so "n of m" counts what can be seen (markdown removed, buttons and
+// time stamps left out), and the Ranges are kept outside Vue's reactivity.
+const hits = ref([])
+let hitRanges = []
+const currentHit = computed(() => hits.value[current.value] || null)
+const currentIndex = computed(() => currentHit.value?.index ?? null)
+const findCount = computed(() => !needle.value ? '' : hits.value.length ? `${current.value + 1} of ${hits.value.length}` : 'No matches')
 async function openFind() {
   if (!findOpen.value) returnFocus = document.activeElement
   findOpen.value = true
@@ -68,36 +72,37 @@ function closeFind() {
   if (!findOpen.value) return
   findOpen.value = false
   query.value = ''
+  hits.value = []
+  hitRanges = []
   clearHighlights()
   const back = returnFocus
   returnFocus = null
   if (back?.isConnected && typeof back.focus === 'function') back.focus()
 }
 function toggleFind() { findOpen.value ? closeFind() : openFind() }
-// The newest match first: in a conversation the recent turn is the likely one, and Enter walks
+// The newest hit first: in a conversation the recent turn is the likely one, and Enter walks
 // back in time from there, as a chat's search does.
-function step(delta) {
-  const count = matches.value.length
+async function step(delta) {
+  const count = hits.value.length
   if (!count) return
   current.value = (current.value + delta + count) % count
+  await nextTick()
+  paint({ scroll: true })
 }
+// Escape works anywhere in the row; Enter and the arrows step only from the field. On a focused
+// button Enter is the button's own activation: handled here as well, it stepped back once more
+// instead of closing (review of #713).
 function onFindKey(event) {
-  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind() }
-  else if (event.key === 'Enter') { event.preventDefault(); step(event.shiftKey ? 1 : -1) }
-  else if (event.key === 'ArrowUp') { event.preventDefault(); step(-1) }
-  else if (event.key === 'ArrowDown') { event.preventDefault(); step(1) }
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind(); return }
+  if (event.target !== findInput.value) return
+  if (event.key === 'Enter') { event.preventDefault(); void step(event.shiftKey ? 1 : -1) }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); void step(-1) }
+  else if (event.key === 'ArrowDown') { event.preventDefault(); void step(1) }
 }
-let lastQuery = ''
-watch(matches, (now, before) => {
-  // Typing narrows the set; new messages arriving keep the one being looked at.
-  const kept = before && currentIndex.value !== null ? now.indexOf(currentIndex.value) : -1
-  current.value = kept >= 0 && query.value === lastQuery ? kept : now.length - 1
-  lastQuery = query.value
-})
 
 // The matched words are marked with the CSS Custom Highlight API: it paints ranges without
 // touching the DOM, so markdown, mermaid and the message actions stay as rendered. Where the
-// browser lacks it, the outline on the current match still shows where it is.
+// browser lacks it, the outline on the current message still shows where it is.
 const highlights = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined' ? CSS.highlights : null
 function clearHighlights() {
   highlights?.delete('conversation-find')
@@ -105,7 +110,11 @@ function clearHighlights() {
 }
 function rangesIn(element, text) {
   const ranges = []
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+    // The Copy and Quote buttons and the time stamps are on every message: matching "copy" or
+    // "pm" there would count the page's chrome, not the conversation.
+    acceptNode: node => node.parentElement?.closest('button, time') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  })
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const value = node.nodeValue
     const lower = value.toLocaleLowerCase()
@@ -120,27 +129,54 @@ function rangesIn(element, text) {
   }
   return ranges
 }
+// Read the hits from the DOM again. keep: the same query, new messages or a re-render, so the
+// hit being looked at stays current (by message and occurrence); otherwise start at the newest.
+function collect({ keep = false } = {}) {
+  const root = scroller.value
+  const before = keep ? currentHit.value : null
+  const found = []
+  hitRanges = []
+  if (root && findOpen.value && needle.value) {
+    for (const element of root.querySelectorAll('[data-find-index]')) {
+      const index = Number(element.dataset.findIndex)
+      rangesIn(element, needle.value).forEach((range, nth) => { found.push({ index, nth }); hitRanges.push(range) })
+    }
+  }
+  hits.value = found
+  const kept = before ? found.findIndex(hit => hit.index === before.index && hit.nth === before.nth) : -1
+  current.value = kept >= 0 ? kept : found.length - 1
+}
+// Center the current hit in every scroller it sits in, innermost first: a tool log scrolls inside
+// its own 384 px box, and scrolling only the conversation left a late line out of sight. The
+// conversation's bottom edge is reduced by the find row floating over it.
+function reveal(range, target) {
+  const root = scroller.value
+  if (target?.tagName === 'DETAILS') target.open = true
+  if (typeof range?.getBoundingClientRect !== 'function') { target?.scrollIntoView?.({ block: 'center' }); return }
+  const row = root.parentElement?.querySelector('[data-conversation-find]')
+  for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
+    const style = getComputedStyle(el)
+    if (el === root || (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight)) {
+      const box = el.getBoundingClientRect()
+      const bottom = el === root && row ? Math.min(box.bottom, row.getBoundingClientRect().top - 8) : box.bottom
+      const hit = range.getBoundingClientRect()
+      if (hit.top < box.top || hit.bottom > bottom) el.scrollTop += hit.top - box.top - (bottom - box.top - hit.height) / 2
+    }
+    if (el === root) break
+  }
+}
 function paint({ scroll = false } = {}) {
   clearHighlights()
   const root = scroller.value
   if (!root || !findOpen.value || !needle.value) return
   const target = currentIndex.value === null ? null : root.querySelector(`[data-find-index="${currentIndex.value}"]`)
-  // Only when the match changes: a poll that brings new messages must not pull the view back.
-  if (scroll && target?.tagName === 'DETAILS') target.open = true
-  if (scroll && target) target.scrollIntoView?.({ block: 'center' })
+  // Only when the hit changes: a poll that brings new messages must not pull the view back.
+  if (scroll && target) reveal(hitRanges[current.value], target)
   if (!highlights) return
-  const all = []
-  const now = []
-  for (const index of matches.value) {
-    const element = root.querySelector(`[data-find-index="${index}"]`)
-    if (!element) continue
-    const ranges = rangesIn(element, needle.value)
-    ;(index === currentIndex.value ? now : all).push(...ranges)
-  }
-  highlights.set('conversation-find', new Highlight(...all))
-  highlights.set('conversation-find-current', new Highlight(...now))
+  highlights.set('conversation-find', new Highlight(...hitRanges.filter((_, i) => i !== current.value)))
+  highlights.set('conversation-find-current', new Highlight(...(hitRanges[current.value] ? [hitRanges[current.value]] : [])))
 }
-watch([currentIndex, needle, findOpen], async () => { await nextTick(); paint({ scroll: true }) })
+watch([needle, findOpen], async () => { await nextTick(); collect(); await nextTick(); paint({ scroll: true }) })
 
 // Ctrl+F (⌘F on a Mac) finds in the conversation while it is on screen. Not from inside a
 // terminal, where the CLI or the shell owns the key, and a second press while find has focus
@@ -169,7 +205,7 @@ watch([() => props.items, () => props.pending, () => props.decided], async () =>
   }
   if (following.value && !(findOpen.value && needle.value) && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
   if (scroller.value) void renderMermaidBlocks(scroller.value)
-  if (findOpen.value && needle.value) paint()
+  if (findOpen.value && needle.value) { collect({ keep: true }); await nextTick(); paint() }
 }, { immediate: true })
 </script>
 
@@ -245,9 +281,9 @@ watch([() => props.items, () => props.pending, () => props.decided], async () =>
         :aria-label="source === 'native' || !source ? 'Find in conversation' : 'Find in terminal history'"
         :placeholder="source === 'native' || !source ? 'Find in conversation…' : 'Find in terminal history…'" data-find-input>
       <span class="find-count" role="status" aria-live="polite" data-find-count>{{ findCount }}</span>
-      <button type="button" class="find-btn" aria-label="Previous match (older)" title="Previous match — Enter or ↑" :disabled="matches.length < 2" data-find-prev @click="step(-1)">
+      <button type="button" class="find-btn" aria-label="Previous match (older)" title="Previous match — Enter or ↑" :disabled="hits.length < 2" data-find-prev @click="step(-1)">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg></button>
-      <button type="button" class="find-btn" aria-label="Next match (newer)" title="Next match — Shift+Enter or ↓" :disabled="matches.length < 2" data-find-next @click="step(1)">
+      <button type="button" class="find-btn" aria-label="Next match (newer)" title="Next match — Shift+Enter or ↓" :disabled="hits.length < 2" data-find-next @click="step(1)">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg></button>
       <button type="button" class="find-btn" aria-label="Close find" title="Close — Escape" data-find-close @click="closeFind">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>

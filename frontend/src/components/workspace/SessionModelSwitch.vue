@@ -149,6 +149,9 @@ onBeforeUnmount(() => {
 .pop.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
 .model-switch.inline { flex-direction: column; align-items: flex-start; max-width: 100%; }
 .pop.inline { position: static; width: 100%; box-sizing: border-box; margin-top: 6px; box-shadow: none; }
+/* The picker's rows sit close together and the panel can scroll, so on a touch screen each reserves
+   the whole touch height rather than reaching past its edge (#654, review of #713). */
+@media (pointer: coarse) { .pop :is(button, input) { min-height: var(--composer-hit, 44px); box-sizing: border-box; } }
 .note { margin: 0 0 8px; font-size: 11px; line-height: 1.5; color: var(--muted-3); }
 .note.restart { color: var(--warn); }
 .options { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; margin: 0 0 8px; padding: 0; list-style: none; }

@@ -76,4 +76,6 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
 @media (max-width: 640px) { .confirm { position: fixed; bottom: 12px; left: 16px; right: 16px; width: auto; } }
 .auto-approve.inline { flex-direction: column; align-items: flex-start; }
 .confirm.inline { position: static; width: auto; margin-top: 6px; box-shadow: none; }
+/* Turn on and Cancel sit 6 px apart; on a touch screen each reserves the whole touch target. */
+@media (pointer: coarse) { .actions button { min-height: var(--composer-hit, 44px); min-width: var(--composer-hit, 44px); } }
 </style>

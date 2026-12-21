@@ -36,6 +36,14 @@ function mountTerminal(props = {}) {
     global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } }
   })
 }
+// Lays the bar out at a width (jsdom lays nothing out) and lets it measure itself again (#712).
+async function barWidth(wrapper, width, scrollWidth = width) {
+  const bar = wrapper.get('[data-session-bar]').element
+  Object.defineProperty(bar, 'clientWidth', { configurable: true, value: width })
+  Object.defineProperty(bar, 'scrollWidth', { configurable: true, value: scrollWidth })
+  window.dispatchEvent(new Event('resize'))
+  await flushPromises()
+}
 // The bar's own row, without what the menu holds.
 const barOnly = wrapper => {
   const bar = wrapper.get('[data-session-bar]').element.cloneNode(true)
@@ -155,7 +163,7 @@ describe('session bar (#551)', () => {
   })
 
   it('gives a viewer the view switch, the read-only model and Files only', async () => {
-    // Twice: the bar's chip and the one in ⋯ for a phone each load it.
+    // Twice: the bar's chip, then the one in ⋯ once the bar is phone-sized.
     mocks.api.sessionModels.mockResolvedValueOnce({ selected: 'model-a', switchMode: 'live', canSwitch: false, models: [] })
       .mockResolvedValueOnce({ selected: 'model-a', switchMode: 'live', canSwitch: false, models: [] })
     wrapper = mountTerminal({ session: session({ accessRole: 'Viewer' }) })
@@ -165,13 +173,52 @@ describe('session bar (#551)', () => {
     // No composer for a viewer: the model is read-only in the session bar, and in ⋯ on a phone (#712).
     expect(wrapper.find('[data-workspace-composer]').exists()).toBe(false)
     expect(bar.querySelector('[data-model-readonly]')).not.toBeNull()
-    expect(wrapper.get('[data-menu-session-controls]').find('[data-model-readonly]').exists()).toBe(true)
+    expect(wrapper.find('[data-menu-session-controls]').exists()).toBe(false)
     expect(wrapper.find('.conversation-toolbar').exists()).toBe(false)
     expect(wrapper.find('[data-model-switch-toggle]').exists()).toBe(false)
     expect(wrapper.find('[data-auto-approve-toggle]').exists()).toBe(false)
     expect(bar.textContent).toContain('Read-only')
-    const items = wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())
-    expect(items).toEqual(['Find in conversation', 'Files', '⌘ Terminal below conversation'])
+    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Files', '⌘ Terminal below conversation'])
+    // A phone: find, the model and the billing type move into ⋯; one model chip, not two.
+    await barWidth(wrapper, 390)
+    expect(barOnly(wrapper).querySelector('[data-model-readonly], [data-find-toggle]')).toBeNull()
+    const controls = wrapper.get('[data-menu-session-controls]')
+    expect(controls.find('[data-model-readonly]').exists()).toBe(true)
+    expect(controls.get('[data-menu-account]').text()).toBe('Subscription')
+    expect(wrapper.findAll('[data-model-switch]')).toHaveLength(1)
+    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Find in conversation', 'Files', '⌘ Terminal below conversation'])
+  })
+
+  it('moves find and the composer-less controls into ⋯ when the wide bar would overflow, and back with room (#712)', async () => {
+    wrapper = mountTerminal({ session: session({ phase: 'Stopped' }) })
+    await flushPromises()
+    await barWidth(wrapper, 600, 760)
+    expect(wrapper.find('[data-session-bar]').attributes('data-bar-compact')).toBe('')
+    expect(barOnly(wrapper).querySelector('[data-find-toggle], [data-model-switch]')).toBeNull()
+    // The owner's account stays named on a phone-sized bar, without a selector (stopped session).
+    expect(wrapper.find('[data-account-switch]').exists()).toBe(false)
+    expect(wrapper.get('[data-menu-account]').text()).toContain('Work')
+    // Not back at a width that still overflowed, back once the measured room exists.
+    await barWidth(wrapper, 700, 700)
+    expect(wrapper.find('[data-session-bar]').attributes('data-bar-compact')).toBe('')
+    await barWidth(wrapper, 800, 800)
+    expect(wrapper.find('[data-session-bar]').attributes('data-bar-compact')).toBeUndefined()
+    expect(barOnly(wrapper).querySelector('[data-find-toggle]')).not.toBeNull()
+  })
+
+  it('gives focus back to ⋯ after the terminal drawer is toggled from it (#712)', async () => {
+    wrapper = mountTerminal()
+    await flushPromises()
+    await wrapper.get('[data-session-bar] [data-session-menu-toggle]').trigger('click')
+    await wrapper.get('[data-drawer-agent]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-drawer-agent]').attributes('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(wrapper.get('[data-session-bar] [data-session-menu-toggle]').element)
+    await wrapper.get('[data-session-bar] [data-session-menu-toggle]').trigger('click')
+    await wrapper.get('[data-drawer-agent]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-drawer-agent]').attributes('aria-pressed')).toBe('false')
+    expect(document.activeElement).toBe(wrapper.get('[data-session-bar] [data-session-menu-toggle]').element)
   })
 
   it('opens find from the bar and has no toolbar above the conversation (#712)', async () => {
@@ -189,6 +236,7 @@ describe('session bar (#551)', () => {
     await flushPromises()
     expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
     // On a phone the same row opens from ⋯, and Escape then returns focus to ⋯.
+    await barWidth(wrapper, 390)
     await wrapper.get('[data-session-menu-toggle]').trigger('click')
     await wrapper.get('[data-find-menu]').trigger('click')
     await flushPromises()
@@ -206,7 +254,7 @@ describe('session bar (#551)', () => {
     await flushPromises()
     expect(wrapper.find('[data-model-switch]').exists()).toBe(false)
     expect(wrapper.find('[data-share-toggle]').exists()).toBe(false)
-    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Find in conversation', 'Files', '⌘ Terminal below conversation'])
+    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Files', '⌘ Terminal below conversation'])
   })
 
   it('shows the connection as a dot whose words are its accessible name', async () => {
