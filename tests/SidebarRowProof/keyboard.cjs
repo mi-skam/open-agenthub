@@ -4,6 +4,7 @@
 // bottom (with its actions) is scrolled fully into view, also after the phone's drawer is reopened.
 //   CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 OUT=<dir> SIDE=after node keyboard.cjs
 const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { CDP, UI, OUT = '.', SIDE = 'run' } = process.env
 
@@ -75,6 +76,30 @@ const selectedInView = () => {
     entry.enterSelects = page.url().endsWith('/s/' + rows.at(-1))
     if (s.drawer) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); await openDrawer() }
     entry.selectedAfterEnter = await page.evaluate(selectedInView)
+    if (!s.touch && SIDE === 'after') {
+      // The bottom row catches a panel clipped by the sidebar's scrolling boundary.
+      const selected = page.locator('[data-session-row].active')
+      await selected.locator('[data-session-pick]').focus()
+      const walk = []
+      for (const key of ['Tab', 'Tab', 'Enter', 'Shift+Tab', 'Tab', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'Escape']) {
+        await page.keyboard.press(key)
+        const { label, ring } = await page.evaluate(focused)
+        walk.push({ key, label, ring })
+        if (key === 'Enter') {
+          await page.waitForTimeout(200)
+          await page.screenshot({ path: `${OUT}/${SIDE}-bottom-menu.png` })
+          assert.ok(await selected.locator('[data-menu-closes]').evaluateAll(items => items.every(item => {
+            const r = item.getBoundingClientRect()
+            return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          })))
+        }
+      }
+      entry.menuWalk = walk
+      const more = 'More session actions', first = 'Organize session', lastAction = 'Delete session'
+      assert.deepEqual(walk.map(f => f.label), ['Pause session', more, first, lastAction, first, 'Duplicate session', first, lastAction, first, more])
+      assert.ok(walk.every(f => f.ring))
+      assert.equal(await selected.locator('[data-session-menu-toggle]').getAttribute('aria-expanded'), 'false')
+    }
     // From the selected row's stop, Tab reaches its actions (and only its actions).
     await page.locator(`[data-session-row="${rows.at(-1)}"] [data-session-pick]`).focus()
     const after = []

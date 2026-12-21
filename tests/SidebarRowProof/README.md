@@ -55,3 +55,17 @@ the drawer open. It tabs from the session search through the sidebar and checks:
 ```bash
 CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 OUT=<dir> SIDE=after node keyboard.cjs
 ```
+
+For #678 select a long title **without a description** so the status is directly below it.
+The desktop run measures the same selected row at rest, under the mouse and with keyboard
+focus. It compares all row, title button and metadata rectangles and samples every interior
+pixel of each target. With the new disclosure it also captures the open menu and its hit tests.
+
+Use running sessions you own. With SIDE=after the keyboard walk opens More on the last row,
+checks that each item can be hit inside the scroll area, wraps in both directions with Tab and
+the arrow keys, and checks visible focus and Escape returning to More.
+
+Use the same OUT directory and session order for both runs. The after run compares each idle
+title box with its width on main, then checks the first unselected row under hover and focus.
+The text can truncate sooner while the actions show. Every row must stay put and the title
+must recover its original width when both pointer and focus leave.

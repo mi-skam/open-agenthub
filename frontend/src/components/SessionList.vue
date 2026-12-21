@@ -1,4 +1,5 @@
 <script setup>
+import SessionMenu from './workspace/SessionMenu.vue'
 import SessionIcon from './SessionIcon.vue'
 import { canPause, questionTooltip, sessionStatus, statusStyle } from '../lib/status.js'
 import { sessionCapabilities } from '../lib/access.js'
@@ -7,6 +8,10 @@ import { formatRemaining, isExpiringSoon } from '../lib/expiry.js'
 import { groupLabel } from '../lib/groups.js'
 import { nextTick, ref, watch } from 'vue'
 
+const moreActions = [
+  ['organize', 'Organize session'], ['duplicate', 'Duplicate session'], ['edit', 'Edit session'],
+  ['share', 'Share session'], ['remove', 'Delete session']
+]
 const props = defineProps({ sessions: Array, active: String })
 defineEmits(['select', 'remove', 'resume', 'pause', 'edit', 'duplicate', 'share', 'organize', 'drag-session', 'drop-session'])
 
@@ -25,7 +30,7 @@ watch(() => props.active, id => {
     <div class="info">
       <!-- The row takes the click; this button is its keyboard stop. Where only the selected row
            shows actions, a row had no focusable element left and could not be reached with Tab. -->
-      <div class="title"><button type="button" class="pick" :aria-current="s.id === active ? 'true' : null" data-session-pick>{{ s.title }}</button></div>
+      <div class="title"><button type="button" class="pick" :title="s.title" :aria-current="s.id === active ? 'true' : null" data-session-pick>{{ s.title }}</button></div>
       <!-- Only a marker: the full diagnostic wrapped over a dozen lines here and pushed the other
            sessions out of view. The selected session's Workspace shows it in full. -->
       <div v-if="s.failureReason" class="startup-failure" data-session-failure-marker>Cannot start · open for details</div>
@@ -36,15 +41,21 @@ watch(() => props.active, id => {
       <div class="meta"><span class="st" :style="{ color: statusStyle(s).color }" :title="questionTooltip(s) || null">{{ sessionStatus(s) }}</span><span v-if="s.mode && s.mode !== sessionStatus(s)"> · {{ s.mode }}</span><span v-if="s.agent"> · {{ s.agent }}<template v-if="s.authMode"> / {{ authLabel(s.authMode) }}</template></span><span v-if="s.accessRole && s.accessRole !== 'Owner'" class="role"> · {{ s.accessRole }}</span><span v-if="s.sharedBy" class="owner"> · by {{ s.sharedBy }}</span><span v-if="s.sharedViaProject" class="owner" data-shared-via-project> · via project {{ s.sharedViaProject }}</span><span v-else-if="s.sharedViaGroup" class="owner" data-shared-via-group> · via group {{ groupLabel(s.sharedViaGroup) }}</span><span v-if="s.parentTitle" class="child" :title="'Child of ' + s.parentTitle" data-child-marker> · child of {{ s.parentTitle }}</span><span v-if="s.schedule" class="cron"> · ▶ {{ s.schedule }}</span><span v-if="s.expiresAt" class="expires" :class="{ soon: isExpiringSoon(s.expiresAt) }" data-expires-at> · <SessionIcon name="expiry" /> {{ formatRemaining(s.expiresAt) }}</span></div>
     </div>
     <span v-if="sessionCapabilities(s).canManage" class="acts">
-      <button class="act" title="Organize session" aria-label="Organize session" @click.stop="$emit('organize', s.id)">⋮</button>
+      <button class="act touch" title="Organize session" aria-label="Organize session" @click.stop="$emit('organize', s.id)">⋮</button>
       <button v-if="canPause(s)" class="act" title="Pause session" aria-label="Pause session" @click.stop="$emit('pause', s.id)">❚❚</button>
-      <span v-if="s.outdatedImage" class="status">outdated image</span>
+      <span v-if="s.outdatedImage" class="status touch">outdated image</span>
       <button v-if="s.canResume" class="act" title="Resume session" aria-label="Resume session" @click.stop="$emit('resume', s.id)">▶</button>
-      <button class="act" title="Duplicate session" @click.stop="$emit('duplicate', s.id)" aria-label="Duplicate session"><SessionIcon name="duplicate" /></button>
-      <button class="act" title="Edit session" aria-label="Edit session" @click.stop="$emit('edit', s.id)"><span aria-hidden="true">✎</span></button>
-      <button class="act" title="Share session" aria-label="Share session" @click.stop="$emit('share', s.id)"><span aria-hidden="true">↗</span></button>
+      <button class="act touch" title="Duplicate session" @click.stop="$emit('duplicate', s.id)" aria-label="Duplicate session"><SessionIcon name="duplicate" /></button>
+      <button class="act touch" title="Edit session" aria-label="Edit session" @click.stop="$emit('edit', s.id)"><span aria-hidden="true">✎</span></button>
+      <button class="act touch" title="Share session" aria-label="Share session" @click.stop="$emit('share', s.id)"><span aria-hidden="true">↗</span></button>
       <!-- A ✕ read as "close" on a touch screen, where there is no tooltip to say otherwise. -->
-      <button class="act del" title="Delete session" aria-label="Delete session" @click.stop="$emit('remove', s.id)"><SessionIcon name="delete" /></button>
+      <button class="act del touch" title="Delete session" aria-label="Delete session" @click.stop="$emit('remove', s.id)"><SessionIcon name="delete" /></button>
+      <SessionMenu class="more" placement="sidebar" label="More session actions"
+        :attention="s.outdatedImage ? 'outdated image' : ''" @click.stop>
+        <span v-if="s.outdatedImage" class="status">outdated image</span>
+        <button v-for="[action, label] in moreActions" :key="action" type="button" class="menu-item"
+          :class="{ del: action === 'remove' }" :aria-label="label" data-menu-closes @click="$emit(action, s.id)">{{ label }}</button>
+      </SessionMenu>
     </span>
   </li><li v-if="!sessions.length" class="none">No sessions yet.</li></ul>
 </template>
@@ -73,19 +84,25 @@ watch(() => props.active, id => {
 .cron { color: var(--sched); }
 .expires { color: var(--muted); }
 .expires.soon { color: var(--warn); font-weight: 700; }
-/* The actions float over the row instead of taking part in its flex layout. In the flow, the
-   strip kept its ~104px while invisible, so every title was cut to a few characters unless the
-   sidebar was dragged very wide (#179). Hidden, it ignores the pointer so a click on the end of
-   a title opens the session instead of hitting an invisible Delete. */
-.acts { position: absolute; top: 7px; right: 6px; display: flex; gap: 1px; padding-left: 14px; background: linear-gradient(to right, transparent, var(--row-bg) 12px); opacity: 0; pointer-events: none; transition: opacity .12s; }
-li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; }
+/* Idle rows need the full title width (#179). Bring the controls into flow before revealing
+   them, and hide them immediately on exit so they never fade over the expanding text (#678). */
+.acts { position: absolute; right: 6px; display: flex; gap: 1px; opacity: 0; pointer-events: none; }
+li.active .acts, li:hover .acts, li:focus-within .acts { position: static; }
+.acts .touch { display: none; }
+.more :deep(.menu-btn) { width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; color: var(--muted-3); }
+.more :deep(.menu-btn:hover) { background: var(--border-2); color: var(--text); }
+.more :deep(.panel) { min-width: max-content; }
+.menu-item { padding: 7px 10px; text-align: left; border: none; background: none; color: var(--text); font-size: 12px; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); }
+.menu-item.del { color: var(--danger); }
+li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; transition: opacity .12s; }
 /* 24 px, the pointer target minimum (#654); 44 px where the row is touched (below). */
 .act { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 10px; border-radius: 6px; border: none; background: none; color: var(--muted-3); padding: 0; font-weight: 400; }
 .act:hover { background: var(--border-2); color: var(--text); }
 /* The rounded corners are not hit-tested, so without this square a tap or click near a corner
    of the promised target fell through to the row and selected the session instead. */
 .act { position: relative; }
-.act::before { content: ''; position: absolute; inset: 0; }
+.act::before, .more :deep(.menu-btn)::before { content: ''; position: absolute; inset: 0; }
 .act.del:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 /* A touch screen, or the phone's navigation drawer: these are tapped, not pointed at, and with
    no hover the selected row is the only way to reach them. Floated over the row as above, seven
@@ -95,7 +112,9 @@ li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; }
    is tapped, never under a pointer. */
 @media (hover: none), (max-width: 760px) {
   .list li { flex-wrap: wrap; row-gap: 2px; }
-  .acts { position: static; flex-wrap: wrap; width: 100%; padding-left: 0; background: none; transition: none; }
+  .acts { flex-wrap: wrap; width: 100%; transition: none; }
+  .acts .more { display: none; }
+  .acts .touch { display: flex; }
   li:not(.active) .acts { display: none; }
   li.active .acts { opacity: 1; pointer-events: auto; }
   .act { width: 44px; height: 44px; font-size: 13px; }

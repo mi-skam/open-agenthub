@@ -4,12 +4,7 @@ import { mount } from '@vue/test-utils'
 import SessionList from './SessionList.vue'
 import source from './SessionList.vue?raw'
 
-// Vitest does not load component CSS, and happy-dom does no layout, so the regression from #179
-// (an invisible action strip that still took ~104px of every sidebar row) would pass any
-// DOM-only test. The component's own stylesheet is injected unscoped instead — only this
-// component is mounted, so its selectors match exactly what they match in the app — and the
-// test asserts the property that broke: whatever is hidden must not take part in the row's
-// flex layout, and must not take clicks meant for the title.
+// DOM tests cannot measure overlap. Check that idle actions leave the flex layout, then measure the rendered boxes in SidebarRowProof.
 const css = source.match(/<style scoped>([\s\S]*?)<\/style>/)[1]
 
 const owner = { phase: 'Running', mode: 'Interactive', agent: 'Codex', accessRole: 'Owner', outdatedImage: true, canResume: true }
@@ -29,16 +24,34 @@ function render() {
 }
 
 describe('session list row layout', () => {
-  it('keeps the row actions out of the flex flow, so the title gets the row width', () => {
+  it('reserves desktop disclosure space on the selected row while idle rows keep full width', () => {
     const wrapper = render()
     const rows = wrapper.findAll('li')
     expect(rows).toHaveLength(2)
     for (const row of rows) {
       const actions = getComputedStyle(row.get('.acts').element)
-      expect(actions.position).toBe('absolute')
+      expect(actions.position).toBe(row.classes('active') ? 'static' : 'absolute')
+      expect(getComputedStyle(row.get('.touch').element).display).toBe('none')
+      expect(row.get('.more button').attributes('aria-label')).toContain('More session actions')
       expect(getComputedStyle(row.element).position).toBe('relative')
       expect(getComputedStyle(row.get('.info').element).flexGrow).toBe('1')
     }
+    wrapper.unmount()
+  })
+
+  it('routes each menu action to its own session without selecting the row', async () => {
+    const wrapper = render()
+    const menu = wrapper.findAll('.more')[1]
+    const trigger = menu.get('button')
+    const actions = ['organize', 'duplicate', 'edit', 'share', 'remove']
+    expect(menu.findAll('[data-menu-closes]')).toHaveLength(actions.length)
+    for (const [index, action] of actions.entries()) {
+      await trigger.trigger('click')
+      await menu.findAll('[data-menu-closes]')[index].trigger('click')
+      expect(wrapper.emitted(action)).toEqual([['b']])
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+    }
+    expect(wrapper.emitted('select')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -60,7 +73,8 @@ describe('session list row layout', () => {
     document.head.append(extra)
     const [selected, other] = wrapper.findAll('li')
     const actions = getComputedStyle(selected.get('.acts').element)
-    expect(actions.position).toBe('static')
+    expect(getComputedStyle(selected.get('.more').element).display).toBe('none')
+    expect(getComputedStyle(selected.get('.touch').element).display).toBe('flex')
     expect(actions.flexWrap).toBe('wrap')
     expect(actions.opacity).toBe('1')
     expect(getComputedStyle(selected.element).flexWrap).toBe('wrap')
