@@ -300,11 +300,16 @@ watch([() => props.items, () => props.pending, () => props.decided], async () =>
 .find-count { flex: none; min-width: 5ch; color: var(--muted-3); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .find-btn { position: relative; flex: none; display: grid; place-items: center; width: var(--composer-target); height: var(--composer-target); padding: 0; border-radius: 9px; }
 .find-btn::before { content: ''; position: absolute; inset: min(-1px, calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px)) calc(var(--composer-gap) / -2 - 1px); }
+/* The space the row takes at the bottom, with its margin. A token of its own: the composer tokens
+   are set on the row, not on the timeline or Jump to latest, and an undefined one in a calc()
+   dropped the whole declaration, leaving the newest match under the row. */
+.finding { --find-reach: 56px; }
 /* Jump to latest stands above the find row rather than under it. */
-.finding .jump-latest { bottom: calc(24px + var(--composer-target) + 12px); }
-/* The last lines stay readable above the row once scrolled to the end. */
-.finding .timeline { padding-bottom: calc(36px + var(--composer-target)); }
+.finding .jump-latest { bottom: calc(var(--find-reach) + 8px); }
+/* The newest match, and the last lines, can scroll clear of the row. */
+.finding .timeline { padding-bottom: calc(var(--find-reach) + 16px); }
 @media (pointer: coarse) {
+  .finding { --find-reach: 72px; }
   .conversation-find input { height: var(--composer-hit); }
   .find-btn { min-width: calc(var(--composer-hit) - var(--composer-gap)); }
 }

@@ -143,9 +143,17 @@ async function findChecks(page, cdp, label, width) {
   const marked = await page.evaluate(() => ({
     highlights: typeof CSS !== 'undefined' && CSS.highlights ? [...(CSS.highlights.get('conversation-find') || [])].length + [...(CSS.highlights.get('conversation-find-current') || [])].length : null,
     current: !!document.querySelector('.find-current'),
-    currentVisible: (() => { const c = document.querySelector('.find-current')?.getBoundingClientRect(); const s = document.querySelector('.conversation-scroll')?.getBoundingClientRect(); return !!(c && s && c.bottom > s.top && c.top < s.bottom) })()
+    currentVisible: (() => { const c = document.querySelector('.find-current')?.getBoundingClientRect(); const s = document.querySelector('.conversation-scroll')?.getBoundingClientRect(); return !!(c && s && c.bottom > s.top && c.top < s.bottom) })(),
+    // The matched word itself must not sit under the find row (or above the conversation).
+    wordClear: (() => {
+      const range = CSS.highlights && [...(CSS.highlights.get('conversation-find-current') || [])][0]
+      if (!range) return null
+      const w = range.getBoundingClientRect(), row = document.querySelector('[data-conversation-find]').getBoundingClientRect()
+      const s = document.querySelector('.conversation-scroll').getBoundingClientRect()
+      return w.bottom <= row.top && w.top >= s.top
+    })()
   }))
-  check(marked.current && marked.currentVisible, `${name}: current match outlined and scrolled into view`, JSON.stringify(marked))
+  check(marked.current && marked.currentVisible && marked.wordClear !== false, `${name}: current match outlined, in view and clear of the find row`, JSON.stringify(marked))
   const hits = await hitTest(page, '[data-conversation-find] button:not([disabled]), [data-conversation-find] input, [data-find-toggle]')
   for (const h of hits) check(h.missed === 0, `${name}: hit area of ${h.name}`, `${h.drawn}, ${h.missed} points of a ${h.need} px square missed`)
   await page.keyboard.press('Escape')

@@ -334,7 +334,7 @@ try {
   await as('bob')
   await open(AFTER)
   check('a viewer sees the model read-only, no switch, no auto-approve control, no approval buttons',
-    await page.locator('.conversation-toolbar [data-model-readonly]').count() === 1 && await page.locator('[data-model-switch-toggle]').count() === 0 &&
+    await page.locator('[data-session-bar] [data-model-readonly]').count() === 1 && await page.locator('[data-model-switch-toggle]').count() === 0 &&
     await page.locator('[data-auto-approve-toggle]').count() === 0 && await page.locator('[data-approval]').count() === 0)
   await page.screenshot({ path: path.join(out, 'after-viewer.png') })
   await as('carol')
