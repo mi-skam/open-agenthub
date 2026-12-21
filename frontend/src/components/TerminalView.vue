@@ -147,7 +147,11 @@ watch(() => props.session.id, () => { promptSuggestion.value = ''; agentActivity
 // Whether the composer's Stop has a turn to stop (#686). The runtime's own state, not
 // workspaceActivity: that also says "waiting" for a CLI menu at an idle prompt, where Esc stops
 // nothing. A turn waiting for an approval or an answer still runs, and Stop ends it.
-const turnRunning = computed(() => canCompose.value && ['working', 'waiting'].includes(agentActivity.value.state))
+// A runtime without turn hooks (source "output") only knows whether the screen changed in the
+// last moments: Stop would vanish during a quiet tool run and flash on an idle redraw, so there it
+// stays while the agent is connected, as before #686. Esc at an idle prompt does nothing.
+const turnRunning = computed(() => canCompose.value &&
+  (agentActivity.value.source === 'output' || ['working', 'waiting'].includes(agentActivity.value.state)))
 // The banner over the session (#343): "asking" only while a question is open. The hub's
 // questionPending, set whenever a turn ends, still means "your turn" where the activity line and
 // notice are not shown — the terminal tab and streaming sessions — and says so, not "asking".
@@ -862,6 +866,9 @@ function interruptWorkspaceAgent() {
           <!-- The session's controls and the Shell drawer's toggle sit in the chat composer's row too
                (#665), as in the terminal session's composer (#579): a row of their own under it cost
                a line of conversation. -->
+          <template #activity>
+            <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
+          </template>
           <template v-if="chatComposer" #controls>
             <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
             <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
@@ -871,7 +878,7 @@ function interruptWorkspaceAgent() {
               data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
           </template>
         </WorkspaceStream>
-        <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
+        <WorkspaceActivity v-if="modern && !isChat" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
         <CliSignInNotice v-if="modern && !isChat && cliMenu?.kind === 'signin'" :menu="cliMenu" :agent="session.agent" :can-answer="capabilities.canWrite && isLive" :send="sendSignInCode"
           @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
         <CliMenuNotice v-else-if="modern && !isChat && questionMenu" :menu="questionMenu" :can-answer="capabilities.canWrite && isLive" :readonly="!capabilities.canWrite"

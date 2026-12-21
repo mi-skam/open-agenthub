@@ -5,7 +5,9 @@ Proves, against a real backend and a live agent turn, that the composer's Stop b
 - is not visible at an idle prompt, and is out of the tab order and the accessibility tree;
 - appears right after a message is sent (the turn starts) and is hit-testable;
 - disappears when the turn ends;
-- never moves any other control in the row, in either direction.
+- never moves any other control in the row, the row itself or the text field (left, top, width),
+  in either direction;
+- hands keyboard focus to the text field when it hides while focused (`FOCUS=end|space`).
 
 The same run checks that Send is the up-arrow with its accessible name and that every row control
 passes the hit test from `../WorkspaceFrameProof/composer-controls.cjs` (44 px on touch, 24 px
@@ -33,7 +35,9 @@ CDP=http://<browser-pod>:9222 UI_HOST=<pod-ip> SESSION=<id> KIND=terminal OUT=<d
   node tests/ComposerStopProof/stop-lifecycle.cjs
 ```
 
-`WIDTHS=1440` or `SCHEMES=dark` narrow the run. For each of 1440×900 (mouse) and 390×844 (touch)
+`WIDTHS=1440` or `SCHEMES=dark` narrow the run. `FOCUS=end` sends with Enter, Tabs to Stop and
+waits for the turn's end; `FOCUS=space` then presses Space on Stop to interrupt. Both require focus
+in the text field afterwards. For each of 1440×900 (mouse) and 390×844 (touch)
 in light and dark, the script writes three screenshots (idle, running, ended) and a JSON report
 with the time from send to Stop visible and to Stop hidden, Stop's attributes, and the row
 positions. With `SIDE=before` against main, it reports the disabled Stop at idle as a failure.

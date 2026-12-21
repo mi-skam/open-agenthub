@@ -25,6 +25,9 @@ const screens = [
   { width: 390, height: 844, touch: true }
 ].filter(s => !process.env.WIDTHS || process.env.WIDTHS.split(',').includes(String(s.width)))
 const schemes = (process.env.SCHEMES || 'light,dark').split(',')
+// FOCUS=end: send with Enter, Tab to Stop and wait for the turn to end. FOCUS=space: the same,
+// then Space on Stop interrupts the turn. Either way focus must land in the text field.
+const focus = process.env.FOCUS || ''
 
 async function signIn(page) {
   await page.goto(origin + '/', { waitUntil: 'domcontentloaded' })
@@ -62,7 +65,14 @@ function rowState() {
   }
   const others = [...row.children].filter(el => el !== stop && el.getBoundingClientRect().width > 0 && !el.classList.contains('controls-gap') && !el.classList.contains('row-gap'))
     .map(el => ({ name: (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 24),
-      left: Math.round(el.getBoundingClientRect().left * 10) / 10, width: Math.round(el.getBoundingClientRect().width * 10) / 10 }))
+      left: Math.round(el.getBoundingClientRect().left * 10) / 10, top: Math.round(el.getBoundingClientRect().top * 10) / 10,
+      width: Math.round(el.getBoundingClientRect().width * 10) / 10 }))
+  // The text field and the row itself: a strip mounted under the composer moved both up (#686).
+  const input = document.querySelector('[data-workspace-composer] textarea, [data-chat-input]')
+  others.push({ name: 'row', left: Math.round(row.getBoundingClientRect().left * 10) / 10, top: Math.round(row.getBoundingClientRect().top * 10) / 10,
+    width: Math.round(row.getBoundingClientRect().width * 10) / 10 })
+  if (input) others.push({ name: 'text field', left: Math.round(input.getBoundingClientRect().left * 10) / 10,
+    top: Math.round(input.getBoundingClientRect().top * 10) / 10, width: Math.round(input.getBoundingClientRect().width * 10) / 10 })
   return { stop: stopState, send: send && { label: send.getAttribute('aria-label'), path: send.querySelector('svg path')?.getAttribute('d') },
     others, rowHeight: Math.round(row.getBoundingClientRect().height) }
 }
@@ -72,7 +82,8 @@ function shifts(a, b) {
   for (const c of a.others) {
     const d = b.others.find(x => x.name === c.name)
     if (!d) moved.push({ name: c.name, gone: true })
-    else if (Math.abs(d.left - c.left) > 0.5 || Math.abs(d.width - c.width) > 0.5) moved.push({ name: c.name, from: [c.left, c.width], to: [d.left, d.width] })
+    else if (Math.abs(d.left - c.left) > 0.5 || Math.abs(d.top - c.top) > 0.5 || Math.abs(d.width - c.width) > 0.5)
+      moved.push({ name: c.name, from: [c.left, c.top, c.width], to: [d.left, d.top, d.width] })
   }
   return moved
 }
@@ -91,7 +102,7 @@ function shifts(a, b) {
   let n = 0
   for (const screen of screens) for (const scheme of schemes) {
     n += 1
-    const label = `${side}-${kind}-${screen.width}-${scheme}`
+    const label = `${side}-${kind}-${screen.width}-${scheme}${focus ? '-focus-' + focus : ''}`
     const result = { label, kind, width: screen.width, scheme, touch: screen.touch }
     try {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: screen.width, height: screen.height, deviceScaleFactor: 1, mobile: screen.touch })
@@ -115,7 +126,8 @@ function shifts(a, b) {
       await input.click()
       await input.fill(`Run check ${n} (${label})`)
       const sentAt = Date.now()
-      await page.locator('[data-composer-send], [data-chat-send]').first().click()
+      if (focus) await page.keyboard.press('Enter')
+      else await page.locator('[data-composer-send], [data-chat-send]').first().click()
       let shown = null
       while (Date.now() - sentAt < TURN_MS) {
         const s = await page.evaluate(rowState)
@@ -124,7 +136,19 @@ function shifts(a, b) {
       }
       result.stopShownAfterMs = shown ? Date.now() - sentAt : null
       if (!shown) throw new Error('Stop never appeared')
-      await page.waitForTimeout(600)
+      if (focus) {
+        // Reach Stop with Tab from the control before it, as a keyboard user does.
+        await page.evaluate(() => {
+          const stop = document.querySelector('[data-composer-stop], [data-chat-stop]')
+          const all = [...stop.closest('.composer-controls, .composer-row').querySelectorAll('button, select, [tabindex]')]
+            .filter(el => el.tabIndex >= 0 && !el.disabled && el.getBoundingClientRect().width > 0)
+          all[all.indexOf(stop) - 1].focus()
+        })
+        await page.keyboard.press('Tab')
+        result.stopFocusedByTab = await page.evaluate(() => document.activeElement?.matches('[data-composer-stop], [data-chat-stop]'))
+        if (focus === 'space') { await page.waitForTimeout(1500); await page.keyboard.press('Space'); result.pressedSpaceAtMs = Date.now() - sentAt }
+      }
+      await page.waitForTimeout(focus === 'space' ? 0 : 600)
       result.running = await page.evaluate(rowState)
       result.runningMeasure = await measure(page)
       result.shiftIdleToRunning = shifts(result.idle, result.running)
@@ -137,6 +161,11 @@ function shifts(a, b) {
       }
       result.stopGoneAfterSendMs = gone ? Date.now() - sentAt : null
       if (!gone) throw new Error('Stop never disappeared')
+      if (focus) {
+        await page.waitForTimeout(300)
+        result.focusAfterEnd = await page.evaluate(() => { const el = document.activeElement
+          return el?.matches('[data-workspace-composer] textarea, [data-chat-input]') ? 'text field' : (el?.tagName || 'none') + (el?.getAttribute('aria-label') ? ' ' + el.getAttribute('aria-label') : '') })
+      }
       result.lastAssistantText = await page.evaluate(() => {
         const all = [...document.querySelectorAll('[data-workspace-role=assistant], .bubble.assistant')]
         return all.length ? all[all.length - 1].textContent.trim().replace(/\s+/g, ' ').slice(0, 80) : null
@@ -152,10 +181,11 @@ function shifts(a, b) {
     results.push(result)
     console.log(label, result.error || `stop +${result.stopShownAfterMs} ms, gone +${result.stopGoneAfterSendMs} ms, shifts ${result.shiftIdleToRunning.length}/${result.shiftRunningToEnded.length}`)
   }
-  fs.writeFileSync(path.join(out, `${side}-${kind}.json`), JSON.stringify(results, null, 1))
+  fs.writeFileSync(path.join(out, `${side}-${kind}${focus ? '-focus-' + focus : ''}.json`), JSON.stringify(results, null, 1))
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   await browser.close().catch(() => {})
-  const failed = results.filter(r => r.error || r.idle.stop.visible || !r.running.stop.visible || !r.running.stop.hitAtCentre ||
+  const failed = results.filter(r => r.error || (focus && (!r.stopFocusedByTab || r.focusAfterEnd !== 'text field')) ||
+    r.idle.stop.visible || (!focus && !r.running.stop.visible) || (!focus && !r.running.stop.hitAtCentre) ||
     r.ended.stop.visible || r.idle.stop.tabIndex !== -1 || r.shiftIdleToRunning.length || r.shiftRunningToEnded.length ||
     [r.idleMeasure, r.runningMeasure, r.endedMeasure].some(m => m.horizontalScroll || m.composerControls?.list.some(c => c.hitOk === false || c.overflows)))
   console.log(failed.length ? `FAILED ${failed.map(r => r.label).join(', ')}` : 'all passed')

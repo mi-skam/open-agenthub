@@ -187,6 +187,45 @@ describe('WorkspaceStream', () => {
     expectStopHidden(wrapper.get('[data-chat-stop]'))
   })
 
+  it('hands focus to the text field when a focused Stop hides at the turn end (#686)', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } }, attachTo: document.body })
+    await flushPromises()
+    const socket = mocks.sockets[0]
+    socket.onopen()
+    socket.onmessage({ data: line({ type: 'user', agenthub_echo: true, message: { content: [{ type: 'text', text: 'go' }] } }) })
+    await flushPromises()
+    wrapper.get('[data-chat-stop]').element.focus()
+    expect(document.activeElement).toBe(wrapper.get('[data-chat-stop]').element)
+    socket.onmessage({ data: line({ type: 'result', is_error: false }) })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-chat-input]').element)
+    wrapper.unmount()
+  })
+
+  it('leaves focus alone at the turn end when Stop did not have it', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } }, attachTo: document.body })
+    await flushPromises()
+    const socket = mocks.sockets[0]
+    socket.onopen()
+    socket.onmessage({ data: line({ type: 'user', agenthub_echo: true, message: { content: [{ type: 'text', text: 'go' }] } }) })
+    await flushPromises()
+    wrapper.get('[data-chat-send]').element.focus()
+    const before = document.activeElement
+    socket.onmessage({ data: line({ type: 'result', is_error: false }) })
+    await flushPromises()
+    expect(document.activeElement).toBe(before)
+    wrapper.unmount()
+  })
+
+  it('puts the activity slot above the composer, so the input row does not move when it mounts (#686)', async () => {
+    const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } },
+      slots: { activity: '<div data-activity-probe>Working…</div>' } })
+    await flushPromises()
+    const probe = wrapper.get('[data-activity-probe]').element
+    const composer = wrapper.get('.composer.message-composer').element
+    expect(probe.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('follows streamed output only while the reader is at the bottom', async () => {
     const wrapper = mount(WorkspaceStream, { props: { session: { id: 's1', phase: 'Running' } } })
     await flushPromises()

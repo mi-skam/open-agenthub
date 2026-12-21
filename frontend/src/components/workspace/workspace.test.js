@@ -242,6 +242,14 @@ describe('integrated workspace', () => {
     terminal.vm.$emit('activity', { state: 'working', source: 'hooks' })
     await flushPromises()
     expect(visible()).toBe(true)
+    // A runtime without turn hooks only reports recent output: Stop stays while it is connected
+    // rather than vanishing in a quiet tool run and flashing on an idle redraw.
+    terminal.vm.$emit('activity', { state: 'idle', source: 'output' })
+    await flushPromises()
+    expect(visible()).toBe(true)
+    terminal.vm.$emit('activity', { state: 'working', source: 'output' })
+    await flushPromises()
+    expect(visible()).toBe(true)
     // A dropped agent socket has nothing to interrupt.
     mocks.status('disconnected')
     await flushPromises()

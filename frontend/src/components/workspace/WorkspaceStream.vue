@@ -374,6 +374,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <button v-if="!following" type="button" class="jump-latest" @click="scrollToEnd({ force: true })">↓ Jump to latest</button>
+    <!-- The parent's activity line ("Working…") sits above the composer, as in the terminal
+         session's Workspace (#686): mounted under it, it pushed the input row 28 px up at every turn
+         start and back at its end, so a tap aimed at Send or Stop could land elsewhere. -->
+    <slot name="activity" />
     <div v-if="canSend" class="composer message-composer" @dragover.prevent @drop.prevent="dropFiles">
       <ChatAttachments v-if="attachmentItems.length" :items="attachmentItems"
         :retry="attachmentQueue.retry" :remove="attachmentQueue.remove" />
@@ -417,7 +421,7 @@ onBeforeUnmount(() => {
 .note { align-self: center; color: var(--muted-3); font-size: 12px; }
 .note.err { align-self: stretch; color: var(--danger); }
 .note.err pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); }
-.composer button:not(.composer-icon) { padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.composer button:not(.composer-icon, .composer-stop) { padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .composer .attach:hover { color: var(--accent); }
 .file-input { display: none; }
 .composer { display: flex; flex-direction: column; flex-shrink: 0; gap: 4px; width: calc(100% - 64px); max-width: 840px; align-self: center; box-sizing: border-box; padding: 8px 10px 6px; margin: 6px 0 10px; border: 1px solid var(--border-2); border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px var(--shadow-sm); }
