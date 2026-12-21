@@ -84,9 +84,10 @@ watch(() => props.active, id => {
 .cron { color: var(--sched); }
 .expires { color: var(--muted); }
 .expires.soon { color: var(--warn); font-weight: 700; }
-/* Keep only two targets in flow. The full strip left almost no title (#179), while floating
-   it hid the very session someone was about to manage (#678). */
-.acts { display: flex; gap: 1px; opacity: 0; pointer-events: none; transition: opacity .12s; }
+/* Idle rows need the full title width (#179). Bring the controls into flow before revealing
+   them, and hide them immediately on exit so they never fade over the expanding text (#678). */
+.acts { position: absolute; right: 6px; display: flex; gap: 1px; opacity: 0; pointer-events: none; }
+li.active .acts, li:hover .acts, li:focus-within .acts { position: static; }
 .acts .touch { display: none; }
 .more :deep(.menu-btn) { width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; color: var(--muted-3); }
 .more :deep(.menu-btn:hover) { background: var(--border-2); color: var(--text); }
@@ -94,7 +95,7 @@ watch(() => props.active, id => {
 .menu-item { padding: 7px 10px; text-align: left; border: none; background: none; color: var(--text); font-size: 12px; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); }
 .menu-item.del { color: var(--danger); }
-li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; }
+li:hover .acts, li:focus-within .acts { opacity: 1; pointer-events: auto; transition: opacity .12s; }
 /* 24 px, the pointer target minimum (#654); 44 px where the row is touched (below). */
 .act { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 10px; border-radius: 6px; border: none; background: none; color: var(--muted-3); padding: 0; font-weight: 400; }
 .act:hover { background: var(--border-2); color: var(--text); }

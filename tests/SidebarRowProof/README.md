@@ -64,3 +64,8 @@ pixel of each target. With the new disclosure it also captures the open menu and
 Use running sessions you own. With SIDE=after the keyboard walk opens More on the last row,
 checks that each item can be hit inside the scroll area, wraps in both directions with Tab and
 the arrow keys, and checks visible focus and Escape returning to More.
+
+Use the same OUT directory and session order for both runs. The after run compares each idle
+title box with its width on main, then checks the first unselected row under hover and focus.
+The text can truncate sooner while the actions show. Every row must stay put and the title
+must recover its original width when both pointer and focus leave.

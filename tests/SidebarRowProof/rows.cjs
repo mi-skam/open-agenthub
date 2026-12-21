@@ -44,7 +44,7 @@ function measure() {
     }) : []
     return {
       id: li.dataset.sessionRow, active: li.classList.contains('active'), title: title.textContent.slice(0, 40),
-      titleTextWidth: Math.round(textBox.width), titleCovered: a ? covered(textBox, a) : 0, statusCovered: a ? covered(m, a) : 0,
+      titleWidth: t.width, titleTextWidth: Math.round(textBox.width), titleCovered: a ? covered(textBox, a) : 0, statusCovered: a ? covered(m, a) : 0,
       titleTappable: hits.every(Boolean), actionsShown: !!shown, minTarget: min, buttons,
       rowHeight: Math.round(li.getBoundingClientRect().height),
     }
@@ -65,6 +65,7 @@ function measure() {
     await page.evaluate(t => localStorage.setItem('agenthub.theme', t), theme)
     await page.reload(); await page.waitForSelector('[data-session-row]', { state: 'attached' }); await page.waitForTimeout(1200)
     if (s.drawer) { await page.locator('[data-navigation-toggle]').first().click(); await page.waitForTimeout(600) }
+    if (!s.touch) await page.mouse.move(900, 600)
     const rows = await page.evaluate(measure)
     const shot = `${SIDE}-${s.name}-${theme}`
     await page.screenshot({ path: `${OUT}/${shot}.png` })
@@ -76,6 +77,25 @@ function measure() {
         const { x, y, width, height } = el.getBoundingClientRect()
         return [x, y, width, height]
       })
+      // An idle title can ellipsize earlier while its controls are visible. Only the text
+      // width may change, and leaving the row must give that space back.
+      const idle = rows.find(r => !r.active)
+      const other = page.locator(`[data-session-row="${idle.id}"]`)
+      const boxes = () => [...document.querySelectorAll('[data-session-row]')].map(el => el.getBoundingClientRect().toJSON())
+      const initial = JSON.stringify(await page.evaluate(boxes))
+      await other.hover(); await page.waitForTimeout(300)
+      entry.otherHover = (await page.evaluate(measure)).find(r => r.id === idle.id)
+      entry.otherHoverShift = initial !== JSON.stringify(await page.evaluate(boxes))
+      await page.screenshot({ path: `${OUT}/${shot}-other-hover.png` })
+      await page.mouse.move(900, 600)
+      await other.locator('[data-session-pick]').focus()
+      await page.keyboard.press('Tab'); await page.waitForTimeout(300)
+      entry.otherFocus = (await page.evaluate(measure)).find(r => r.id === idle.id)
+      entry.otherFocusShift = initial !== JSON.stringify(await page.evaluate(boxes))
+      await row.locator('[data-session-pick]').focus()
+      await page.waitForTimeout(300)
+      entry.restoredWidth = (await page.evaluate(measure)).find(r => r.id === idle.id).titleWidth
+      await page.evaluate(() => document.activeElement.blur())
       const before = JSON.stringify(await page.evaluate(geometry))
       await row.hover(); await page.waitForTimeout(300)
       entry.hovered = (await page.evaluate(measure)).find(r => r.active)
@@ -106,12 +126,19 @@ function measure() {
   if (SIDE === 'after') for (const entry of results) {
     const desktop = entry.screen === '1440-mouse'
     if (desktop) {
+      const baseline = JSON.parse(fs.readFileSync(`${OUT}/before-rows.json`, 'utf8'))
+        .find(e => e.screen === entry.screen && e.theme === entry.theme)
+      const idleWidths = e => e.rows.filter(r => !r.active).map(r => [r.id, r.titleWidth])
+      assert.deepEqual(idleWidths(entry), idleWidths(baseline))
+      assert.equal(entry.restoredWidth, idleWidths(entry)[0][1])
+      assert.equal(entry.otherHoverShift, false)
+      assert.equal(entry.otherFocusShift, false)
       assert.equal(entry.layoutShiftOnHover, false)
       assert.equal(entry.layoutShiftOnFocus, false)
       assert.equal(entry.menu.length, 7)
       assert.ok(entry.menu.every(b => b.target && b.w >= 24 && b.h >= 24))
     }
-    for (const row of desktop ? [entry.hovered, entry.focused] : [entry.rows.find(r => r.active)]) {
+    for (const row of desktop ? [entry.hovered, entry.focused, entry.otherHover, entry.otherFocus] : [entry.rows.find(r => r.active)]) {
       assert.equal(row.titleCovered, 0)
       assert.equal(row.statusCovered, 0)
       assert.ok(row.titleTappable && row.titleTextWidth > 0)

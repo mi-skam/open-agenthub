@@ -4,8 +4,7 @@ import { mount } from '@vue/test-utils'
 import SessionList from './SessionList.vue'
 import source from './SessionList.vue?raw'
 
-// DOM tests cannot measure overlap. Check the rules that reserve the same compact space
-// before and during hover, then measure the rendered boxes in SidebarRowProof.
+// DOM tests cannot measure overlap. Check that idle actions leave the flex layout, then measure the rendered boxes in SidebarRowProof.
 const css = source.match(/<style scoped>([\s\S]*?)<\/style>/)[1]
 
 const owner = { phase: 'Running', mode: 'Interactive', agent: 'Codex', accessRole: 'Owner', outdatedImage: true, canResume: true }
@@ -25,13 +24,13 @@ function render() {
 }
 
 describe('session list row layout', () => {
-  it('reserves space for the desktop disclosure without the full action strip', () => {
+  it('reserves desktop disclosure space on the selected row while idle rows keep full width', () => {
     const wrapper = render()
     const rows = wrapper.findAll('li')
     expect(rows).toHaveLength(2)
     for (const row of rows) {
       const actions = getComputedStyle(row.get('.acts').element)
-      expect(actions.position).not.toBe('absolute')
+      expect(actions.position).toBe(row.classes('active') ? 'static' : 'absolute')
       expect(getComputedStyle(row.get('.touch').element).display).toBe('none')
       expect(row.get('.more button').attributes('aria-label')).toContain('More session actions')
       expect(getComputedStyle(row.element).position).toBe('relative')
