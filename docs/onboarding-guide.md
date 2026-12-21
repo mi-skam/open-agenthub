@@ -62,6 +62,10 @@ Two demos exist: *Demo · Browser* (opens example.com and describes it) and *Dem
   the person's AI account (a small amount of cost or plan quota) with Start and Cancel.
 - They are ordinary Interactive sessions on the user's own account, so session limits, budgets,
   allowed agents and the admin's session defaults apply unchanged.
+- That includes auto-approve: a demo takes the instance's session default and does not set it
+  itself. The default is the owner's choice (#607), and the demo prompts only open a public page
+  or ask one question. *Rejected: forcing auto-approve off for demos* — the demo would then behave
+  differently from the first real session the person starts right after it.
 - The agent is the one the person can start right away: a stored subscription login first, then a
   stored API key; with neither, Subscription, so the session shows its own sign-in card — the
   sign-in step in its real place, instead of an imitation of it.
