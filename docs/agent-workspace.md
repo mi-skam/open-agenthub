@@ -70,9 +70,27 @@ multiline prompt, and Enter is sent after the existing CLI paste delay. The pend
 cancelled on a disconnect or session change. A send completing means bytes were sent to the
 socket; terminal protocols provide no provider receipt. If the connection changes after paste,
 the draft remains and the error asks the person to check the terminal before retrying. Stop
-sends Ctrl+C to that same agent connection. Attachments go ahead of the text as pasted file paths,
+requests a turn interrupt on that same agent connection (#704). Attachments go ahead of the text as pasted file paths,
 the form every pinned CLI takes an image in; they have no delivery receipt either, so a failed
 hand-over keeps the draft and its files (#148, `terminal-clipboard.md`).
+
+### Stop belongs to the runtime (#704)
+
+The terminal composer sends an interrupt frame with `stop: true`. The runtime uses the driver's
+`stopKeys` if present (Claude's Ctrl+C), otherwise its existing interrupt sequence (two Escapes
+300 ms apart for OpenCode, one Escape by default). A universal Ctrl+C quit OpenCode mid-turn.
+Mapping keys in the browser would duplicate the runtime's timing and couple it to CLI versions.
+The existing interrupt frame also works with older runtimes, which ignore the extra field and
+use their usual interrupt keys. Chat keeps its native interrupt.
+
+A late Stop can reach an idle prompt and clear a draft or quit. Ignore it when hooks show no
+active turn, including after a Claude interrupt with no Stop hook. Output silence alone cannot
+rule out a running tool. Leave ordinary terminal input and Interrupt and send unchanged.
+
+Stop never clears or replays CLI-held text. Claude 2.1.319 took a queued prompt immediately,
+and with no queue could restore the interrupted prompt for editing. Codex 0.167.0 put a
+Tab-queued follow-up back in the terminal input for Enter. Automatically pressing Enter could
+resubmit cancelled work or send a draft the person was still editing.
 
 ### The agent CLI's own menus (#112)
 
@@ -305,7 +323,7 @@ that means differs by where the message waits:
   `not_submitted`; the message then stays in the list although the model has it.
 - A composer message is already in the CLI's own queue, so it offers only *Interrupt and send*.
   Pushing its text as well would deliver it twice. The button sends the driver's interruption key
-  (Escape; two for OpenCode), not the composer's Ctrl+C. Measured with the pinned CLIs and a model
+  (Escape, twice for OpenCode). Measured with the pinned CLIs and a model
   holding the turn: Claude Code 2.1.287 sent the queued message as the next request right after
   the interrupt, and Codex 0.160.0, whose queue reads *press esc to interrupt and send
   immediately*, showed *Model interrupted to submit steer instructions* and sent it. Without an
