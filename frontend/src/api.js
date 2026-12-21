@@ -297,6 +297,9 @@ export const api = {
   sessionDefaults: () => req('GET', '/session-defaults'),
   setSessionDefaults: autoApprove => req('PUT', '/session-defaults', { autoApprove }),
   getAllowedAgents: () => req('GET', '/agents/allowed'),
+  // Progress in the getting-started guide; 204 (null) for a user who never opened it.
+  getOnboarding: () => req('GET', '/me/onboarding'),
+  saveOnboarding: (state) => req('PUT', '/me/onboarding', state),
   // Enterprise admin: raw allowlist (empty = unrestricted). 402 without license; 403 if not admin.
   adminGetAllowedAgents: () => req('GET', '/admin/allowed-agents'),
   adminSetAllowedAgents: (agents) => req('PUT', '/admin/allowed-agents', { agents }),

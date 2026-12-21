@@ -16,6 +16,8 @@ import AdminView from './components/AdminView.vue'
 import SharedSessionView from './components/SharedSessionView.vue'
 import SessionSearch from './components/SessionSearch.vue'
 import ApiKeyLogin from './components/ApiKeyLogin.vue'
+import OnboardingGuide from './components/OnboardingGuide.vue'
+import { loadGuideState, saveGuideState, shouldAutoOpen } from './lib/onboarding.js'
 import { sessionCapabilities } from './lib/access.js'
 import ProgressWarning from './components/ProgressWarning.vue'
 import { provideProgressWarnings } from './lib/progress-warning.js'
@@ -140,7 +142,29 @@ function openEdit(id) { editId.value = id; page.value = 'edit' }
 function openDuplicate(id) { editId.value = id; page.value = 'duplicate' }
 function openShare(id) { editId.value = id; page.value = 'share' }
 function openSettings(tab = SETTINGS_DEFAULT_TAB) { initialUi.value = null; settingsTab.value = tab; page.value = 'settings' }
-function closePage() { page.value = null; editId.value = null }
+function closePage() { page.value = null; editId.value = null; newPrompt.value = '' }
+
+// The getting-started guide (#692). `guideResume` remembers the step while the person is on a
+// page the guide sent them to (a demo session, Settings), so the bar there leads back to it.
+const guideState = ref(null)
+const guideResume = ref(null)
+const newPrompt = ref('')
+function openGuide() { initialUi.value = null; page.value = 'guide'; activeId.value = null }
+async function updateGuide(state) { guideState.value = state; guideState.value = await saveGuideState(state) }
+function closeGuide() { guideResume.value = null; closePage() }
+function guideSettings(tab) { guideResume.value = { ...(guideResume.value || {}), ...currentGuideStep() }; openSettings(tab) }
+function guideNewSession(prompt) { guideResume.value = null; openPage('new'); newPrompt.value = prompt }
+async function guideOpenSession({ id, path, step }) {
+  guideResume.value = { path, step, demo: true }
+  await refresh()
+  selectSession(id)
+  initialUi.value = 'workspace'
+}
+// The guide reports its position through events; between them, the last known one stands.
+const guideStep = ref(null)
+function currentGuideStep() { return guideStep.value || {} }
+function returnToGuide() { openGuide() }
+provide('openGuide', openGuide)
 // LicenseGate sits several levels deep (share dialog inside TerminalView, share controls inside
 // a library row); threading `isAdmin` and a navigation callback through every prop list would
 // couple panes that have nothing to do with licensing. Injected instead.
@@ -173,6 +197,7 @@ function restoreLocation() {
     // The active session is left untouched: closing the settings returns to it.
     return
   }
+  if (location.pathname.replace(/\/$/, '') === '/getting-started') { page.value = 'guide'; activeId.value = null; return }
   page.value = null
   activeId.value = sessionIdFromLocation()
 }
@@ -220,13 +245,13 @@ function closeNavigation() {
   void nextTick(() => document.querySelector('[data-navigation-toggle]')?.focus())
 }
 const pageLabel = computed(() => page.value === 'settings' ? 'Settings' : page.value === 'usage' ? 'Usage & cost' : page.value === 'sessions' ? 'Sessions'
-  : page.value === 'new' ? 'New task' : page.value === 'admin' ? 'Admin' : page.value ? 'Open AgentHub' : 'Home')
+  : page.value === 'new' ? 'New task' : page.value === 'admin' ? 'Admin' : page.value === 'guide' ? 'Getting started' : page.value ? 'Open AgentHub' : 'Home')
 
 // The URL follows the state, never the other way round (except in restoreLocation). Only the
 // pathname is compared: a `?git=` or legacy `?session=` query on the same path must not push a
 // second entry before the component that reads it has mounted.
 watch([page, settingsTab, activeId], ([current, tab, id]) => {
-  const target = current === 'settings' ? settingsPath(tab) : (id ? `/s/${encodeURIComponent(id)}` : '/')
+  const target = current === 'settings' ? settingsPath(tab) : current === 'guide' ? '/getting-started' : (id ? `/s/${encodeURIComponent(id)}` : '/')
   if (location.pathname !== target) history.pushState({}, '', target)
 })
 
@@ -237,6 +262,10 @@ onMounted(async () => {
   window.addEventListener('keydown', onKey)
   await refresh()
   refreshTimer = setInterval(refresh, 5000)
+  const guide = await loadGuideState()
+  guideState.value = guide.state
+  // Only from Home: a link to a session or a settings page is where the person meant to go.
+  if (!page.value && !activeId.value && shouldAutoOpen({ stored: guide.stored, sessions: sessions.value })) openGuide()
   // A hidden tab's interval is throttled to once a minute; coming back shows the current list at once.
   stopResumeWatch = watchResume(() => { void refresh() })
   try {
@@ -269,6 +298,7 @@ onBeforeUnmount(() => {
       <nav class="nav">
         <button class="nav-item" :class="{ on: !page && !activeId }" data-nav-home @click="goHome">◈ Home<span v-if="inboxCount" class="wait-badge nav-badge" data-nav-needs-you :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
         <button class="nav-item" :class="{ on: page === 'usage' }" @click="openPage('usage')">∿ Usage &amp; cost</button>
+        <button class="nav-item" :class="{ on: page === 'guide' }" data-nav-guide @click="openGuide">? Getting started</button>
       </nav>
       <div class="sessions-head" :class="{ on: page === 'sessions' }" role="button" @click="openPage('sessions')">
         <span>SESSIONS</span>
@@ -296,6 +326,7 @@ onBeforeUnmount(() => {
       <button type="button" class="icon-btn" data-sidebar-expand aria-controls="app-sidebar" aria-expanded="false" title="Show sidebar" aria-label="Show sidebar" @click="toggleSidebar">»</button>
       <button type="button" class="icon-btn" title="Find a session (⌘K)" aria-label="Find a session" data-rail-search @click="openSearch">⌕</button>
       <button type="button" class="icon-btn rail-home" :class="{ on: !page && !activeId }" title="Home" aria-label="Home" @click="goHome">◈<span v-if="inboxCount" class="wait-badge rail-badge" :title="`${inboxCount} item(s) need you`">{{ inboxCount }}</span></button>
+      <button type="button" class="icon-btn" :class="{ on: page === 'guide' }" title="Getting started" aria-label="Getting started" data-rail-guide @click="openGuide">?</button>
       <span class="spacer"></span>
       <button type="button" class="icon-btn" :class="{ on: page === 'settings' && settingsTab !== 'profile' }" title="Settings" aria-label="Settings" @click="openSettings()">⚙</button>
       <button type="button" class="avatar" :title="`Profile — ${auth.user}`" aria-label="Profile" @click="openSettings('profile')">{{ initials(auth.user) }}</button>
@@ -316,12 +347,21 @@ onBeforeUnmount(() => {
           It is visible to the identity-provider user with the same username. Check it before that username can sign in,
           or hand it over to its owner under Admin → Users &amp; seats.</span>
       </div>
+      <div v-if="guideResume && page !== 'guide'" class="banner guide-return" role="status" data-guide-return>
+        <span>{{ guideResume.demo ? 'Getting started — this is your demo session. Look around, then continue the guide.' : 'Getting started' }}</span>
+        <span class="guide-return-actions">
+          <button type="button" class="primary" data-guide-return-open @click="returnToGuide">Back to the guide</button>
+          <button type="button" class="ghost" aria-label="Close the getting-started bar" data-guide-return-close @click="guideResume = null">✕</button>
+        </span>
+      </div>
       <ToastHost />
       <ProgressWarning ref="progressDialog" />
       <section class="content">
         <SettingsView v-if="page === 'settings'" :initial-tab="settingsTab" :is-admin="isAdmin" @navigate="settingsTab = $event" @close="closePage" />
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
-        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded :projects="projects" @close="closePage" @created="created" /></div>
+        <div v-else-if="page === 'guide' && guideState" class="page"><OnboardingGuide :state="guideState" :resume="guideResume" :sessions="sessions"
+          @update="updateGuide" @step="guideStep = $event" @close="closeGuide" @settings="guideSettings" @new="guideNewSession" @open-session="guideOpenSession" @demo-started="guideOpenSession" /></div>
+        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded :projects="projects" :initial-prompt="newPrompt" @close="closePage" @created="created" /></div>
         <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>
@@ -401,6 +441,8 @@ onBeforeUnmount(() => {
 .banner.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .banner.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .banner.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.banner.guide-return { color: var(--text); font-weight: 500; background: color-mix(in srgb, var(--accent) 8%, transparent); padding-block: 6px; }
+.guide-return-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .content { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .page { display: flex; flex: 1; min-width: 0; }
 
@@ -411,7 +453,8 @@ onBeforeUnmount(() => {
   .shell.side-collapsed .side { display: flex; }
   .side-resize, .side-toggle, .rail { display: none; }
   /* Touch targets on a phone are 44 px (#654). */
-  .side-account .icon-btn, .side-profile, .side-signout, .task-btn, .nav-item, .sessions-head, .phone-nav { min-height: 44px; min-width: 44px; }
+  .side-account .icon-btn, .side-profile, .side-signout, .task-btn, .nav-item, .sessions-head, .phone-nav, .guide-return button { min-height: 44px; min-width: 44px; }
+  .banner.guide-return { padding-inline: 12px; flex-wrap: wrap; }
   .side-search :deep(.search) { min-height: 44px; box-sizing: border-box; }
   .side-search :deep(.search input) { min-height: 44px; padding-block: 0; font-size: 16px; }
   .shell { flex-direction: column; }

@@ -20,7 +20,8 @@ import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
 
 const emit = defineEmits(['close', 'created'])
-const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] } })
+// initialPrompt: a task handed over by the getting-started guide (#692).
+const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' } })
 
 const MODES = [
   { key: 'Interactive', hint: 'watch & reply' },
@@ -48,7 +49,7 @@ const form = ref({
   description: '',
   mode: 'Interactive',
   uiMode: preferredUi(),
-  prompt: '',
+  prompt: props.initialPrompt,
   systemPrompt: '',
   schedule: '0 6 * * 1-5',
   projectId: '',
