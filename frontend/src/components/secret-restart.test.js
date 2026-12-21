@@ -71,6 +71,18 @@ describe('the problems entry', () => {
     expect(toasts).toHaveLength(0)
   })
 
+  it('disarms when the warning is cancelled, so the next click asks again', async () => {
+    const ask = vi.fn().mockResolvedValue(false)
+    const wrapper = inMenu(running, { setup: progress => { progress.withheld.add('r1'); progress.dialog.value = { ask } } })
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-secret-restart]').text()).toBe('Restart now')
+    await wrapper.get('[data-secret-restart]').trigger('click')
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(mocks.api.applySessionResources).not.toHaveBeenCalled()
+  })
+
   it('keeps a refused restart in the entry', async () => {
     mocks.api.applySessionResources.mockRejectedValue(new Error('Session maintenance is already in progress.'))
     const wrapper = inMenu(running)

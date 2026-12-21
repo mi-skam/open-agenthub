@@ -19,7 +19,9 @@ const props = defineProps({
   // The session's effective secrets, so a secret it holds some other way (inherited from its
   // parent, say) is labelled as such rather than looking unused.
   effective: { type: Array, default: () => [] },
-  disabled: { type: Boolean, default: false }
+  disabled: { type: Boolean, default: false },
+  // A schedule cannot be paused, so its hint names the next run instead (#684 review).
+  scheduled: { type: Boolean, default: false }
 })
 // `change` carries both halves of one choice, for a caller that saves them in one request.
 const emit = defineEmits(['update:modelValue', 'update:selected', 'change'])
@@ -66,7 +68,9 @@ function makeDirect(id) {
     <small data-secret-hint>
       <template v-if="inProject">The project's secrets start at “Also child sessions”; with all of them there the session follows the project, including later changes.</template>
       <template v-else>Outside a project a session gets only what is allowed here.</template>
-      “This session” keeps a secret from child sessions. Files update live; variables change at the next start. Pause the session to revoke a variable immediately.
+      “This session” keeps a secret from child sessions.
+      <span v-if="scheduled" data-scheduled-grants-note>Changes apply from the next scheduled run; a run in progress keeps its variables.</span>
+      <template v-else>Files update live; variables change at the next start. Pause the session to revoke a variable immediately.</template>
     </small>
   </fieldset>
 </template>
@@ -83,4 +87,6 @@ code { font-family: var(--mono); font-size: 12px; }
 .id { display: inline; margin-left: 6px; font-family: var(--mono); font-size: 11px; color: var(--faint); }
 .direct { width: auto; font-size: 12px; }
 .follow-note { color: var(--warn); }
+/* The control takes its own full-width line under the name, so its three targets are not squeezed. */
+@media (pointer: coarse), (max-width: 640px) { .row > .segmented { flex: 1 1 100%; } }
 </style>

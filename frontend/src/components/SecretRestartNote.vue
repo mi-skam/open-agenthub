@@ -37,11 +37,16 @@ async function resync() {
 }
 const busy = ref(false)
 const error = ref('')
+// The problems panel keeps its entries mounted while closed (v-show), so it disarms the button
+// when it closes; otherwise one click after reopening restarted at once (#684 review).
+function disarm() { armed.value = false }
+defineExpose({ disarm })
 
 async function restart() {
   // A schedule's template update restarts nothing, so it needs no second click.
   if (!armed.value && !props.session.scheduleSecretsOutdated) { armed.value = true; return }
-  if (!props.session.scheduleSecretsOutdated && !await progress.confirm(props.session.id, 'Restart')) return
+  // A cancelled warning disarms too: left armed, the next click would restart without a second look.
+  if (!props.session.scheduleSecretsOutdated && !await progress.confirm(props.session.id, 'Restart')) { armed.value = false; return }
   busy.value = true
   error.value = ''
   try {

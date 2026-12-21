@@ -43,7 +43,14 @@ above the conversation (the old Secrets row, restart note, git sign-in note and 
 and the conversation's height. It also records targets in the open panel, dialog, bar or stopped
 notice that are below 44 px on a phone or 24 px on desktop, and whether the page scrolls sideways.
 
-`actions.cjs` checks what the hub stores, not only what the page shows. The first click on
+It also records, per view, whether the secrets list and the failure details exist at all (a
+Viewer's shared record carries neither, so both must be absent for bob), the height of each grant
+control in Edit session, and whether Save is in view.
+
+`actions.cjs` first drives the ⋯ details with the keyboard. ↓ reaches the Secrets summary and
+Space opens it. Tab and Shift+Tab come back to it and cycle inside the panel. Escape returns
+focus to ⋯. It then checks that closing the ⚠ panel disarms an armed restart. After that it checks
+what the hub stores, not only what the page shows. The first click on
 *Restart now* arms the button. The second sends exactly one `apply-resources`, shows a toast,
 and afterwards the hub reports no pending restart and the entry is gone. A grant chosen in Edit
 session for the scheduled session is in its `secretGrants` after Save.

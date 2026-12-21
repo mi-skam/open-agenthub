@@ -41,7 +41,7 @@ it.each([SessionList, SessionsView])('keeps only a short marker in session lists
 // that the stopped notice points to.
 it('shows the full startup failure as escaped, line-preserving text in the problems indicator', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })))
-  const wrapper = mount(TerminalView, { props: { session: { ...session, accessRole: 'Viewer' } }, attachTo: document.body,
+  const wrapper = mount(TerminalView, { props: { session: { ...session, accessRole: 'Owner' } }, attachTo: document.body,
     global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
   await flushPromises()
   expect(wrapper.find('.terminal-stack [data-session-failure]').exists()).toBe(false)

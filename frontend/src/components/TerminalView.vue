@@ -123,6 +123,7 @@ const startupFailure = computed(() => props.session.failureReason || '')
 const problemCount = computed(() => [startupFailure.value, stateWithheld.value, replacementPending.value, handoverProblem.value].filter(Boolean).length
   + secretProblems.value + gitSignIn.refused.value.length)
 const problemsMenu = ref(null)
+const secretNote = ref(null)
 // Viewers without manage rights get no Edit session, so this is where they see what the session holds.
 const effectiveSecrets = computed(() => props.sharedToken ? [] : props.session.effectiveSecrets || [])
 const promptSuggestion = ref('')
@@ -1003,13 +1004,13 @@ function interruptWorkspaceAgent() {
         <button class="bar-btn primary icon-btn wide-only" aria-label="Share" title="Share" :aria-expanded="shareOpen ? 'true' : 'false'" data-share-toggle
           @click="shareOpen = !shareOpen; localOpen = false"><span aria-hidden="true">↗</span><span class="btn-text"> Share</span></button>
       </template>
-      <SessionMenu v-if="problemCount" ref="problemsMenu" class="problems" placement="up" data-session-problems
+      <SessionMenu v-if="problemCount" ref="problemsMenu" class="problems" placement="up" data-session-problems @open-change="open => open || secretNote?.disarm()"
         :label="`${problemCount} session problem${problemCount === 1 ? '' : 's'}`">
         <template #trigger><span class="warning" aria-hidden="true">⚠ {{ problemCount }}</span></template>
         <div v-if="startupFailure" class="menu-info" data-startup-failure-problem>
           <SessionStartupFailure compact :reason="startupFailure" />
         </div>
-        <SecretRestartNote v-if="secretProblems" menu :session="session" @restarted="emit('runtime-updated')" />
+        <SecretRestartNote v-if="secretProblems" ref="secretNote" menu :session="session" @restarted="emit('runtime-updated')" />
         <div v-for="p in gitSignIn.refused.value" :key="p.id" class="menu-info" :data-git-sign-in="p.id">
           <strong>{{ p.displayName }} sign-in expired</strong>
           <span>{{ p.displayName }} no longer accepts your stored sign-in, so git and the CLI fail against it. The running session picks up a new sign-in without a restart.</span>

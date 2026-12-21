@@ -31,7 +31,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     <!-- Diagnostics are clone output, admission messages and pod events: line breaks and
          indentation carry meaning there, so the text keeps them and scrolls instead of being
          reflowed into the narrow sidebar row where it used to wrap over a dozen lines. -->
-    <pre data-session-failure tabindex="0">{{ reason }}</pre>
+    <pre data-session-failure data-menu-scrolls tabindex="0">{{ reason }}</pre>
   </section>
 </template>
 <style scoped>

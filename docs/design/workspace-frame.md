@@ -212,19 +212,25 @@ screen for the failure panel alone.
   *Rejected: keeping the row collapsed.* Closed it was still a row, and it was the one place a
   grant was saved without a Save step, so the same control behaved two ways.
 - **The effective secrets are a read-only list in the ⋯ details** (name · delivery · provenance ·
-  inheritance), behind a "Secrets (n)" disclosure. A Viewer or Collaborator has no Edit session,
-  and this was the only place they saw what the agent holds; a share link gets nothing, as before.
+  inheritance), behind a "Secrets (n)" disclosure, for the owner. A Viewer or Collaborator does
+  not see it: the shared-session record (`SharedSessionInfo`) carries no `effectiveSecrets`, and
+  they did not see the removed row either. Showing them the names would be new access, which
+  this change deliberately does not add.
 - **Ongoing states are entries of the ⚠ indicator, each with its action:** *Restart to apply
   secret changes* (two clicks, then the progress-warning dialog when recent state is not saved),
   *Secrets withdrawn* (write again), *Schedule has old secrets* (update schedule), *sign-in
   expired* per git provider (sign in again), and *Session could not start* with the full,
   copyable diagnostic. The outcome of an action is a toast. The secret and git entries are for
-  people who manage the session; the startup failure is shown to everyone who can open it,
-  as before.
+  people who manage the session. The startup failure is the owner's too: `SharedSessionInfo`
+  carries no `failureReason`, so a Viewer or Collaborator sees the stopped state without the
+  diagnostic, as before.
 - **The stopped-state bar keeps the failure visible**: it still says "Session could not start",
   and its "View startup failure details" opens the indicator instead of jumping to a panel.
   *Rejected: keeping the failure panel and moving it into the bottom bar.* A diagnostic of a dozen
   lines there pushes the composer area up by the same height it took at the top.
+- **Edit session's footer** holds Save, Cancel, the restart choice and one note on when changes
+  apply, and stays in view. A scheduled session's note names the next run, since a schedule
+  cannot be paused. Saving ends with a toast.
 - Settings › Secrets keeps the full restart notes, one per affected session: there they are the
   content of the page, not chrome around a conversation.
 

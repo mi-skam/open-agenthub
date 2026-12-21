@@ -41,7 +41,8 @@ async function measure(page, width) {
       .flatMap(sel => [...document.querySelectorAll(sel)].filter(el => visible(el) && !el.closest('[data-session-menu-panel], [data-session-failure-marker]') && !el.matches('[data-session-failure-marker]'))
         .map(el => `${sel} ${Math.round(el.getBoundingClientRect().height)}`))
     const small = []
-    for (const root of document.querySelectorAll('[data-session-menu-panel], .modal, [data-session-bar], [data-session-stopped]')) {
+    // Edit session renders as a page (.page), not a .modal, so the grant control and the footer are scanned by themselves.
+    for (const root of document.querySelectorAll('[data-session-menu-panel], .modal, [data-session-bar], [data-session-stopped], [data-secret-grants], .footer')) {
       if (!visible(root)) continue
       for (const el of root.querySelectorAll('button, a[href], summary, select, input:not([type="hidden"]):not([type="file"]), [role="radio"]')) {
         if (!visible(el)) continue
@@ -56,6 +57,11 @@ async function measure(page, width) {
       areaHeight: area ? Math.round(area.getBoundingClientRect().height) : null,
       conversationHeight: conversation ? Math.round(conversation.getBoundingClientRect().height) : null,
       problems: document.querySelector('[data-session-problems] button')?.getAttribute('aria-label') || null,
+      // What a Viewer must not get: the shared record has neither effectiveSecrets nor failureReason.
+      secretsListShown: !!document.querySelector('[data-session-secrets]'),
+      failureDetailsShown: !!document.querySelector('[data-session-failure]'),
+      saveInView: (() => { const b = document.querySelector('[data-submit]'); if (!b) return null; const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })(),
+      grantRows: [...document.querySelectorAll('[data-secret-grants] [role="radiogroup"]')].map(g => Math.round(g.getBoundingClientRect().height)),
       belowMin: small
     }
   }, width <= 640 ? 44 : 24)
@@ -109,7 +115,7 @@ async function capture(page, cdp, origin, width, scheme, who, views) {
       ['workspace', session], ['problems', session, openProblems], ['menu-secrets', session, menuSecrets], ['edit', session, editSession],
       ['failed', failed], ['failed-problems', failed, click('[data-stopped-failure-details]')]
     ]).catch(e => results.push({ width, scheme, who: 'alice', error: String(e).slice(0, 300) }))
-    await capture(page, cdp, origin, width, scheme, 'bob', [['workspace', session], ['menu-secrets', session, menuSecrets]])
+    await capture(page, cdp, origin, width, scheme, 'bob', [['workspace', session], ['menu', session, openMenu], ['failed', failed]])
       .catch(e => results.push({ width, scheme, who: 'bob', error: String(e).slice(0, 300) }))
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})

@@ -66,14 +66,58 @@ it('puts no secrets row above the conversation, for any role', async () => {
   }
 })
 
-it.each(['Owner', 'Viewer'])('lists the effective secrets read-only in the ⋯ details for a %s', async accessRole => {
-  const wrapper = mount(TerminalView, { props: { session: { ...session, accessRole } }, attachTo: document.body,
+it('lists the effective secrets read-only in the ⋯ details for the owner', async () => {
+  const wrapper = mount(TerminalView, { props: { session }, attachTo: document.body,
     global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
   await flushPromises()
   const list = wrapper.get('[data-session-menu-panel] [data-session-secrets]')
   expect(list.get('summary').text()).toBe('Secrets (1)')
   expect(list.get('[data-session-secret="p"]').text()).toBe('PROJECT_KEY · env · project · inherits to children')
   expect(list.find('[role="radiogroup"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+// The shared-session record (SharedSessionInfo) has no effectiveSecrets: a Viewer gets no list,
+// and the view must not invent one.
+it('shows no secrets list to a Viewer, whose shared record has none', async () => {
+  const { effectiveSecrets, ...shared } = session
+  const wrapper = mount(TerminalView, { props: { session: { ...shared, accessRole: 'Viewer', sharedBy: 'alice' } }, attachTo: document.body,
+    global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
+  await flushPromises()
+  expect(effectiveSecrets).toHaveLength(1)
+  expect(wrapper.find('[data-session-secrets]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('reaches the secrets list with Tab and the arrow keys, and opens it from the keyboard', async () => {
+  const wrapper = mount(TerminalView, { props: { session }, attachTo: document.body,
+    global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
+  await flushPromises()
+  const menu = wrapper.get('[data-session-bar] [data-session-menu-toggle]').element.closest('[data-session-menu]')
+  menu.querySelector('[data-session-menu-toggle]').click()
+  await flushPromises()
+  const panel = menu.querySelector('[data-session-menu-panel]')
+  const summary = panel.querySelector('[data-session-secrets] summary')
+  const { focusableIn } = await import('../lib/focus-trap.js')
+  const items = focusableIn(panel)
+  expect(items).toContain(summary)
+  // ↓ from the item before it lands on it, ↑ from it goes back.
+  const at = items.indexOf(summary)
+  items[at - 1]?.focus()
+  if (at > 0) {
+    items[at - 1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(summary)
+  } else summary.focus()
+  // Shift+Tab from the first item wraps to the last; Tab from the last wraps to the first.
+  items[0].focus()
+  items[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+  expect(document.activeElement).toBe(items[items.length - 1])
+  // A native summary toggles its details on click, which Enter and Space produce.
+  summary.click()
+  expect(summary.parentElement.open).toBe(true)
+  summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flushPromises()
+  expect(panel.style.display).toBe('none')
   wrapper.unmount()
 })
 
@@ -90,12 +134,18 @@ it("edits a scheduled session's grants in Edit session, applying from its next r
   const wrapper = mount(EditSessionDialog, { props: { session: { ...session, mode: 'Scheduled', schedule: '0 6 * * *' }, projects: [] }, ...editOptions })
   await flushPromises()
   expect(wrapper.get('[data-scheduled-grants-note]').text()).toContain('next scheduled run')
+  // A schedule cannot be paused: neither the picker nor the footer suggests it.
+  expect(wrapper.text()).not.toContain('Pause the session')
+  expect(wrapper.text()).not.toContain('paused and resumed')
+  expect(wrapper.get('[data-save-timing]').text()).toBe('Changes apply from the next scheduled run; a run in progress keeps going.')
   expect(wrapper.get('[data-secret-provenance="p"]').text()).toBe('project')
   await wrapper.get('[data-secret-grant="g"] [data-grant-level="session"]').trigger('click')
   await wrapper.get('[data-submit]').trigger('click')
   await flushPromises()
   expect(api.updateSession.mock.calls[0][1].secretGrants).toEqual([{ secretId: 'g', inheritToChildren: false }])
   expect(api.updateSession.mock.calls[0][1]).toHaveProperty('schedule', '0 6 * * *')
+  const { toasts } = await import('../lib/toasts.js')
+  expect(toasts.map(t => t.text)).toContain('Session saved.')
 })
 
 it('in a project, narrows the selection and grants in one save', async () => {

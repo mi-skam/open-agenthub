@@ -38,7 +38,8 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
 .stopped-text strong { font-size: 13px; }
 .stopped-text .link { align-self: flex-start; min-height: 24px; padding: 0; border: none; background: none; color: var(--accent); font-size: 12px; text-decoration: underline; }
 .stopped-text .link { margin-left: 0; }
-@media (pointer: coarse) { .stopped-text .link { min-height: 44px; } }
+/* Touch: the Resume button and the details link are 44 px targets (#699). */
+@media (pointer: coarse) { .stopped-text .link, button { min-height: 44px; } }
 .stopped-text > span { font-size: 12px; line-height: 1.5; color: var(--muted); }
 button { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12px; }
 @media (max-width: 640px) { .stopped-notice { padding: 12px; gap: 10px; flex-wrap: wrap; } .stopped-text { flex-basis: calc(100% - 30px); } button { margin-left: 28px; } }

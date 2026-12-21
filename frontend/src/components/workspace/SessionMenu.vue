@@ -5,6 +5,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { focusableIn, trapKeydown } from '../../lib/focus-trap.js'
 
+const emit = defineEmits(['open-change'])
 const props = defineProps({
   label: { type: String, default: 'Session details and actions' },
   // Shown as a dot on the button: something in the menu wants attention (open messages, an
@@ -46,6 +47,8 @@ function onKeydown(event) {
   if (event.key === 'Tab' && open.value && panel.value?.contains(event.target)) { trapKeydown(event, panel.value, () => close({ refocus: true })); return }
   if (!open.value || !panel.value?.contains(event.target)) return
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  // A long log in the panel (the startup failure) scrolls with the arrow keys once focused.
+  if (event.target?.closest?.('[data-menu-scrolls]')) return
   // A select keeps its arrow keys: they change its value.
   if (event.target?.tagName === 'SELECT') return
   const items = focusable()
@@ -60,6 +63,7 @@ function onKeydown(event) {
 function onPointerDown(event) { if (!root.value?.contains(event.target)) close() }
 function onFocusOut(event) { if (event.relatedTarget && !root.value?.contains(event.relatedTarget)) close() }
 watch(open, value => {
+  emit('open-change', value)
   if (value) document.addEventListener('pointerdown', onPointerDown, true)
   else document.removeEventListener('pointerdown', onPointerDown, true)
 })

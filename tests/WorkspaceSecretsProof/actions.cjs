@@ -53,6 +53,34 @@ async function signIn(page, origin, user) {
   await page.goto(`${origin}/s/${session}`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(3000)
   check((await api('/sessions/' + session)).body?.secretsPendingRestart === true, 'hub reports secretsPendingRestart before')
+
+  // Keyboard through the ⋯ details: the Secrets summary is reached with ↓ and Tab, opens with
+  // Space, and Escape returns to the ⋯ button.
+  const toggle = page.locator('[data-session-bar] [data-session-menu-toggle]')
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  const isSummary = () => page.evaluate(() => document.activeElement?.matches('[data-session-secrets] summary'))
+  let reached = false
+  for (let i = 0; i < 12 && !reached; i++) { await page.keyboard.press('ArrowDown'); reached = await isSummary() }
+  check(reached, 'ArrowDown reaches the Secrets summary in ⋯')
+  await page.keyboard.press('Space')
+  check(await page.evaluate(() => document.querySelector('[data-session-menu-panel] [data-session-secrets]').open), 'Space opens the Secrets list')
+  await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab')
+  check(await isSummary(), 'Tab then Shift+Tab come back to the summary')
+  let wrapped = false
+  for (let i = 0; i < 20 && !wrapped; i++) { await page.keyboard.press('Shift+Tab'); wrapped = await isSummary() }
+  check(wrapped, 'Shift+Tab cycles inside the panel and passes the summary again')
+  await page.screenshot({ path: path.join(out, 'action-menu-keyboard.png') })
+  await page.keyboard.press('Escape')
+  check(await page.evaluate(() => document.activeElement?.matches('[data-session-bar] [data-session-menu-toggle]')), 'Escape returns focus to ⋯')
+
+  // An armed restart does not survive closing the panel.
+  await page.locator('[data-session-problems] button').first().click()
+  await page.locator('[data-secret-restart]').click()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-session-problems] button').first().click()
+  check((await page.locator('[data-secret-restart]').textContent()).trim() === 'Restart now', 'closing the ⚠ panel disarms the restart')
+  await page.keyboard.press('Escape')
   const requests = []
   page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/apply-resources')) requests.push(r.url()) })
   await page.locator('[data-session-problems] button').first().click()
