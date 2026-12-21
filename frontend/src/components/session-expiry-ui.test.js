@@ -38,7 +38,10 @@ describe('auto-delete in the session dialogs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
-    mocks.api.getCredentialStatus.mockResolvedValue({})
+    // Every login and key stored: an unattended session without one is refused before the request
+    // (#700), and these tests are about what the request carries.
+    mocks.api.getCredentialStatus.mockResolvedValue({ anthropicApiKey: true, openAiApiKey: true, cursorApiKey: true, openCodeApiKey: true,
+      claudeSubscription: true, codexSubscription: true, cursorSubscription: true, openclawSubscription: true, opencodeSubscription: true })
     mocks.api.getAllowedAgents.mockResolvedValue({ agents: ['Claude', 'Codex', 'Cursor', 'OpenClaw'] })
     mocks.api.mcpServers.mockResolvedValue([])
     mocks.api.listProviderAccounts.mockResolvedValue({})
@@ -78,11 +81,45 @@ describe('auto-delete in the session dialogs', () => {
   })
 
   it('takes a scheduled task with its schedule from the getting-started guide (#700)', async () => {
-    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5', initialTitle: 'Keep an eye on a price' }, ...mountOptions })
+    const hint = 'Runs on weekdays at 8:00 your time (9:00 after the clocks change). In UTC: Mon–Fri at 07:00 UTC; the UTC time stays fixed.'
+    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5', initialScheduleHint: hint, initialTitle: 'Keep an eye on a price' }, ...mountOptions })
     await flushPromises()
-    expect(wrapper.find('[data-new-schedule-local]').text()).toMatch(/Mon–Fri at 07:00 UTC — Mon–Fri 8:00 in .*UTC.* now/)
+    expect(wrapper.get('[data-new-schedule-local]').text()).toBe(hint)
     await wrapper.get('[data-submit]').trigger('click')
     expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 7 * * 1-5', prompt: 'Check prices', title: 'Keep an eye on a price' })
+  })
+
+  it('starts on the first [placeholder], refuses a schedule with any left and asks once for an interactive task (#700)', async () => {
+    const prompt = 'Check the price of [product] at [2–3 shops].'
+    const scheduled = mount(NewSessionDialog, { attachTo: document.body, props: { projects: [], initialPrompt: prompt, initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5' }, ...mountOptions })
+    await flushPromises()
+    const box = scheduled.get('[data-new-task]').element
+    expect(document.activeElement).toBe(box)
+    expect(box.value.slice(box.selectionStart, box.selectionEnd)).toBe('[product]')
+    expect(scheduled.get('[data-new-placeholders]').text()).toContain('[product], [2–3 shops]')
+    await scheduled.get('[data-submit]').trigger('click')
+    await scheduled.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).not.toHaveBeenCalled()
+    expect(scheduled.get('[role="alert"]').text()).toContain('replace them first')
+    await scheduled.get('[data-new-task]').setValue('Check the price of a kettle at two shops.')
+    await scheduled.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).toHaveBeenCalledOnce()
+    scheduled.unmount()
+
+    mocks.api.createSession.mockClear()
+    const interactive = mount(NewSessionDialog, { props: { projects: [], initialPrompt: prompt }, ...mountOptions })
+    await flushPromises()
+    await interactive.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).not.toHaveBeenCalled()
+    await interactive.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).toHaveBeenCalledOnce()
+    // A form opened without a guide task never checks for brackets.
+    mocks.api.createSession.mockClear()
+    const plain = mount(NewSessionDialog, { props: { projects: [] }, ...mountOptions })
+    await flushPromises()
+    await plain.get('[data-new-task]').setValue('Use [x] as the name')
+    await plain.get('[data-submit]').trigger('click')
+    expect(mocks.api.createSession).toHaveBeenCalledOnce()
   })
 
   it('prefills the edit dialog, shows the remaining time, and sends 0 to switch off', async () => {

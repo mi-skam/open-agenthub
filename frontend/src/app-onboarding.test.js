@@ -95,6 +95,36 @@ describe('getting-started guide in the app', () => {
     wrapper.unmount()
   })
 
+  it('drops the guide task when New session is left: the next "+ Give an agent a task" is empty, Interactive and unattributed (#700)', async () => {
+    const wrapper = await app('/getting-started')
+    await wrapper.get('[data-stub-template]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-stub-cancel]').trigger('click')
+    await flushPromises()
+    // Back in the guide at the same place.
+    expect(wrapper.find('[data-guide-stub]').exists()).toBe(true)
+    await wrapper.findAll('button').find(b => b.text().includes('Give an agent a task')).trigger('click')
+    await flushPromises()
+    const form = wrapper.get('[data-new-stub]')
+    expect(form.text()).toBe('')
+    expect(form.attributes('data-mode') || '').toBe('')
+    expect(form.attributes('data-schedule') || '').toBe('')
+    expect(form.attributes('data-title') || '').toBe('')
+    expect(wrapper.find('[data-guide-return]').exists()).toBe(false)
+    await wrapper.get('[data-stub-create]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.saveOnboarding.mock.calls.flatMap(c => c[0].done)).not.toContain('template:office')
+
+    // Leaving by another route (the sidebar's Getting started) drops it as well.
+    await wrapper.get('[data-nav-guide]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-stub-template]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-nav-guide]').trigger('click'); await flushPromises()
+    await wrapper.findAll('button').find(b => b.text().includes('Give an agent a task')).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-new-stub]').text()).toBe('')
+    wrapper.unmount()
+  })
+
   it('shows the demo bar only on that demo, drops it elsewhere, and closes the loop once the question is answered', async () => {
     const demo = { id: 'd1', title: 'Demo · Assistant', phase: 'Running', mode: 'Interactive' }
     const other = { id: 'o1', title: 'Other', phase: 'Running', mode: 'Interactive', accessRole: 'Viewer' }

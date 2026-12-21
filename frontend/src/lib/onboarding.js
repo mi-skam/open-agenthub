@@ -100,12 +100,47 @@ export const TEMPLATES = [
 // the previous UTC day, which shifts the weekdays too (8:00 Monday in Sydney is Sunday in UTC).
 export const WEEKDAY_HOUR = 8
 export const RUN_COST_TEXT = 'Each run uses your AI account and counts against your plan’s limits or incurs API usage charges.'
-export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export const WEEKDAYS = [1, 2, 3, 4, 5]
+// "Mon–Fri", "Mon", "Sun–Thu": consecutive days as a range, the rest listed.
+export function daysLabel(days) {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  if (sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1))
+    return `${DAY_NAMES[sorted[0]]}–${DAY_NAMES[sorted.at(-1)]}`
+  return sorted.map(d => DAY_NAMES[d]).join(', ')
+}
+function cronDays(days) {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  const consecutive = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1)
+  return consecutive ? `${sorted[0]}-${sorted.at(-1)}` : sorted.join(',')
+}
+// A local "hour on these days" as UTC cron. The UTC days move with the time when the morning
+// falls on the other side of midnight in UTC.
+export function localScheduleCron({ hour = WEEKDAY_HOUR, days = WEEKDAYS } = {}, offsetMinutes = -new Date().getTimezoneOffset()) {
   let minutes = hour * 60 - offsetMinutes
   const shift = Math.floor(minutes / 1440)
   minutes -= shift * 1440
-  const days = shift < 0 ? '0-4' : shift > 0 ? '2-6' : '1-5'
-  return `${minutes % 60} ${Math.floor(minutes / 60)} * * ${days}`
+  const utcDays = days.map(d => ((d + shift) % 7 + 7) % 7)
+  return { cron: `${minutes % 60} ${Math.floor(minutes / 60)} * * ${cronDays(utcDays)}`, utcDays }
+}
+export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
+  return localScheduleCron({ hour, days: WEEKDAYS }, offsetMinutes).cron
+}
+// Everything the guide and New session say about one local schedule, in the order a person reads
+// it: their own time first (now and after the next clock change), the UTC schedule underneath.
+export function scheduleSummary(local = {}, offsetMinutes = -new Date().getTimezoneOffset(), year = new Date().getFullYear()) {
+  const hour = local.hour ?? WEEKDAY_HOUR
+  const days = local.days ?? WEEKDAYS
+  const { cron, utcDays } = localScheduleCron({ hour, days }, offsetMinutes)
+  const localDays = days.length === 5 && days.every((d, i) => d === i + 1) ? 'on weekdays' : `every ${daysLabel(days)}`
+  const localTime = `${hour}:00`
+  const later = afterClockChange(cron, year, offsetMinutes)
+  const utc = `${daysLabel(utcDays)} at ${utcTimeOf(cron)} UTC`
+  return {
+    cron, utc, localDays, localTime, later,
+    label: `Run ${localDays} at ${localTime} your time`,
+    line: `Runs ${localDays} at ${localTime} your time${later ? ` (${later} after the clocks change)` : ''}.`
+  }
 }
 // "Europe/Berlin, UTC+1": the zone the 8:00 is read in, so nobody has to guess whose morning it is.
 export function localZoneLabel(offsetMinutes = -new Date().getTimezoneOffset(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
@@ -124,11 +159,6 @@ export function afterClockChange(cron, year = new Date().getFullYear(), nowOffse
   const local = (((h * 60 + m + other) % 1440) + 1440) % 1440
   return `${Math.floor(local / 60)}:${String(local % 60).padStart(2, '0')}`
 }
-// The days a converted schedule really runs on in UTC: east of UTC a local Monday morning can be
-// Sunday in UTC, and calling that "every weekday" in UTC would be wrong.
-const UTC_DAYS = { '1-5': 'Mon–Fri', '0-4': 'Sun–Thu', '2-6': 'Tue–Sat' }
-export function utcDaysOf(cron) { return UTC_DAYS[cron.split(' ')[4]] || cron.split(' ')[4] }
-export const LOCAL_DAYS = 'Mon–Fri'
 export function utcTimeOf(cron) {
   const [m, h] = cron.split(' ').map(Number)
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
@@ -144,8 +174,10 @@ export const GLOSSARY = {
   'needs-you': { term: 'Needs you', text: 'Questions and tool-approval requests you are allowed to answer, shown on Home.' }
 }
 
-// Titles for the scheduled tasks above, so the task can be found on Home by name the next day.
+// Titles and cadence for the scheduled tasks above: the title so the task can be found on Home by
+// name the next day, the cadence so the advice, the task text and the form say the same thing.
 export const SCHEDULED_TITLES = { browser: 'Weekly comparison', assistant: 'Morning summary' }
+export const SCHEDULED_CADENCE = { browser: { hour: 8, days: [1] }, assistant: { hour: 8, days: WEEKDAYS } }
 
 // The small team is the first example; the larger one is an illustration only, which is why it
 // gets no prompt of its own: a team of ten costs real money and should be grown step by step.
@@ -326,3 +358,7 @@ export function demoStatus(kind, session, { asked = false, answered = false } = 
   if (asked) return { tone: 'warn', text: 'Your agent asked you something. Answer it under Needs you on Home.' }
   return { tone: 'muted', text: 'Your agent is introducing itself. Its question will appear under Needs you on Home.' }
 }
+
+// The parts of a handed-over task still to be filled in: "[product]", "[2–3 shops]". A scheduled
+// task started with them would run every weekday on the literal placeholder.
+export function placeholdersIn(text) { return [...new Set(String(text || '').match(/\[[^\]\n]{1,80}\]/g) || [])] }

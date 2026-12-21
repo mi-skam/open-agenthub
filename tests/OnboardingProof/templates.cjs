@@ -27,15 +27,37 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function measure(page, width) {
   return page.evaluate(min => {
     const doc = document.scrollingElement
-    const small = [...document.querySelectorAll('[data-onboarding-guide] button, [data-onboarding-guide] summary, [data-onboarding-guide] a, [data-onboarding-guide] label.choice, [data-guide-return] button')]
-      .filter(el => el.offsetParent !== null)
-      .map(el => { const r = el.getBoundingClientRect(); return { text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 40), w: Math.round(r.width), h: Math.round(r.height) } })
-      .filter(r => r.w < min || r.h < min)
+    // The guide, the bar over a page it opened, and New session's choice controls (#654). Text
+    // inputs are measured for height only: their width is the column's.
+    const targets = [...document.querySelectorAll([
+      '[data-onboarding-guide] button', '[data-onboarding-guide] summary', '[data-onboarding-guide] a', '[data-onboarding-guide] label.choice',
+      '[data-guide-return] button', '.embed-inner button', '.embed-inner summary', '.embed-inner select', '.embed-inner input:not([type=checkbox]):not([type=radio])'
+    ].join(','))].filter(el => el.offsetParent !== null)
+    const label = el => (el.textContent || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.tagName).trim().slice(0, 40)
+    const small = targets
+      .map(el => { const r = el.getBoundingClientRect(); return { text: label(el), w: Math.round(r.width), h: Math.round(r.height), field: el.matches('input, select') } })
+      .filter(r => r.h < min || (!r.field && r.w < min))
+    // Occlusion: a target whose centre is on screen must be what a tap there hits.
+    // A control scrolled under a sticky header or footer is not covered: scrolling reaches it.
+    const pinned = node => { for (let n = node; n && n !== document.body; n = n.parentElement) { const p = getComputedStyle(n).position; if (p === 'sticky' || p === 'fixed') return true } return false }
+    const covered = targets.filter(el => {
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false
+      for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+        if (!/(auto|scroll|hidden)/.test(getComputedStyle(n).overflowY)) continue
+        const c = n.getBoundingClientRect()
+        if (y < c.top || y > c.bottom || x < c.left || x > c.right) return false
+      }
+      const hit = document.elementFromPoint(x, y)
+      if (!hit || el.contains(hit) || hit.contains(el)) return false
+      if (hit.closest('[data-glossary-pop]')) return !el.closest('[data-glossary]')
+      return !pinned(hit) && !hit.closest('.guide-head, .guide-foot, [data-guide-return], .phone-bar')
+    }).map(el => ({ text: label(el), by: (document.elementFromPoint(el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2, el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)?.closest('[data-glossary-pop], [class]')?.className || '').toString().slice(0, 40) }))
     const pops = [...document.querySelectorAll('[data-glossary-pop]')].map(el => {
       const r = el.getBoundingClientRect()
       return { left: Math.round(r.left), right: Math.round(r.right), inside: r.left >= 0 && r.right <= window.innerWidth }
     })
-    return { overflowX: doc.scrollWidth > window.innerWidth + 1, small, pops }
+    return { overflowX: doc.scrollWidth > window.innerWidth + 1, targets: targets.length, small, covered, pops }
   }, width <= 760 ? 44 : 24)
 }
 
@@ -58,8 +80,8 @@ async function measure(page, width) {
     await page.screenshot({ path: path.join(OUT, file), fullPage: full })
     const m = await measure(page, width)
     results.push({ file, theme, width, name, ...m })
-    const bad = m.overflowX || m.small.length || m.pops.some(p => !p.inside)
-    console.log(`${bad ? 'WARN' : 'ok  '} ${file}${m.overflowX ? ' overflow-x' : ''}${m.small.length ? ' small:' + JSON.stringify(m.small) : ''}${m.pops.some(p => !p.inside) ? ' pop-outside:' + JSON.stringify(m.pops) : ''}`)
+    const bad = m.overflowX || m.small.length || m.covered.length || m.pops.some(p => !p.inside)
+    console.log(`${bad ? 'WARN' : 'ok  '} ${file} (${m.targets} targets)${m.overflowX ? ' overflow-x' : ''}${m.small.length ? ' small:' + JSON.stringify(m.small) : ''}${m.covered.length ? ' covered:' + JSON.stringify(m.covered) : ''}${m.pops.some(p => !p.inside) ? ' pop-outside:' + JSON.stringify(m.pops) : ''}`)
   }
   async function view(theme, width) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: HEIGHT[width] || 900, deviceScaleFactor: 1, mobile: width <= 760 })
@@ -158,8 +180,16 @@ async function measure(page, width) {
   // The form says by itself that a scheduled run needs a stored login; with only a key stored,
   // the person picks "API key", as here.
   form.readinessSubscription = (await page.locator('[data-readiness]').innerText().catch(() => '')).trim()
+  form.unattendedNote = (await page.locator('[data-new-unattended-login]').innerText().catch(() => '')).trim()
+  form.placeholderSelected = await page.evaluate(() => { const el = document.activeElement; return el?.matches('[data-new-task]') ? el.value.slice(el.selectionStart, el.selectionEnd) : null })
+  // Starting with a login the run cannot use, or with [placeholders] left, is refused before the request.
+  await page.click('[data-submit]'); await sleep(300)
+  form.refusedLogin = { alert: (await page.locator('[role="alert"]').innerText().catch(() => '')).trim(), url: new URL(page.url()).pathname }
   await page.click('[data-auth-option="ApiKey"]')
   form.readinessApiKey = (await page.locator('[data-readiness]').innerText().catch(() => '')).trim()
+  await page.click('[data-submit]'); await sleep(300)
+  form.refusedPlaceholders = { alert: (await page.locator('[role="alert"]').innerText().catch(() => '')).trim(), url: new URL(page.url()).pathname }
+  await page.fill('[data-new-task]', 'Check the price of the 1.7 l kettle at two shops I name in the first run. Compare the same product variant and delivery destination. Do not buy anything.')
   await page.locator('[data-new-schedule-local]').scrollIntoViewIfNeeded()
   await shot('new-session-from-template', 'light', 1440)
   await page.click('[data-submit]')
@@ -176,6 +206,24 @@ async function measure(page, width) {
   }
   results.push({ name: 'template-to-scheduled-session', ...form })
   console.log('template → session:', JSON.stringify(form))
+
+  // Cancel from a guide task, then the generic "+ Give an agent a task": empty, Interactive, no bar.
+  await guide()
+  await scrollTo('[data-guide-template="sales"]')
+  await page.click('[data-guide-template="sales"] [data-guide-template-weekday]')
+  await page.click('[data-guide-template-start="sales"]')
+  await page.waitForSelector('[data-submit]')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.waitForSelector('[data-onboarding-guide]')
+  const handoff = { backInGuide: true }
+  await page.getByRole('button', { name: '+ Give an agent a task' }).click()
+  await page.waitForSelector('[data-submit]'); await sleep(500)
+  handoff.task = await page.locator('[data-new-task]').inputValue().catch(() => '(no task field)')
+  handoff.mode = (await page.locator('[data-mode-option].on').first().innerText()).trim()
+  handoff.title = await page.locator('.embed-inner input').first().inputValue()
+  handoff.bar = await page.locator('[data-guide-return]').count()
+  results.push({ name: 'handoff-cleared', ...handoff })
+  console.log('handoff after cancel:', JSON.stringify(handoff))
 
   // Back in the guide after a reload: the card says Started (stored on the server, not the tab).
   await page.evaluate(() => localStorage.removeItem('agenthub.onboarding'))
@@ -215,7 +263,8 @@ async function measure(page, width) {
       await t.evaluate(el => el.scrollIntoView({ block: 'center' }))
       await t.locator('button').click(); await sleep(150)
       const key = await t.getAttribute('data-glossary')
-      await shot(`glossary-${key}`, theme, width)
+      const placement = await t.evaluate(el => el.querySelector('[data-glossary-pop]')?.classList.contains('above') ? 'above' : 'below')
+      await shot(`glossary-${key}-${placement}`, theme, width)
       await t.locator('button').click(); await sleep(100)
     }
     // The assistant path: its first task with the example row, and the schedule step.
@@ -242,12 +291,16 @@ async function measure(page, width) {
     await page.waitForSelector('[data-new-schedule-local]')
     await page.locator('[data-new-schedule-local]').scrollIntoViewIfNeeded()
     await shot('new-session-schedule', theme, width)
+    await page.locator('[data-ui-mode-option]').first().scrollIntoViewIfNeeded()
+    await shot('new-session-interface', theme, width)
+    await page.locator('[data-submit]').scrollIntoViewIfNeeded()
+    await shot('new-session-submit', theme, width)
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride')
   await cdp.send('Emulation.setTimezoneOverride', { timezoneId: '' }).catch(() => {})
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, errors }, null, 1))
   const screens = results.filter(r => r.file)
-  console.log(`screens: ${screens.length}, overflow: ${screens.filter(r => r.overflowX).length}, small: ${screens.filter(r => r.small.length).length}, pop outside: ${screens.filter(r => r.pops.some(p => !p.inside)).length}`)
+  console.log(`screens: ${screens.length}, targets measured: ${screens.reduce((n, r) => n + r.targets, 0)}, overflow: ${screens.filter(r => r.overflowX).length}, small: ${screens.filter(r => r.small.length).length}, covered: ${screens.filter(r => r.covered.length).length}, pop outside: ${screens.filter(r => r.pops.some(p => !p.inside)).length}`)
   console.log('errors:', JSON.stringify(errors))
   process.exit(0)
 })().catch(e => { console.error(e); process.exit(1) })

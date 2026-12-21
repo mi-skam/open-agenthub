@@ -176,3 +176,30 @@ needs neither code nor the browser runtime, so it is the one path that works eve
 task shows one finished row of the comparison (marked *example*, `example.com` as the source), so
 "a table with cost, fit and sources" is something one can picture; on a phone the row turns into
 labelled lines.
+
+### Review fixes (#707)
+
+- **The hand-off ends with the form.** Cancel, Back or any other way out of New session drops the
+  guide's task, title, mode, schedule and the "started" attribution; only the guide position is
+  kept. Before, the next "+ Give an agent a task" opened prefilled and Scheduled, and starting it
+  marked the guide card *Started*.
+- **Placeholders.** The card's button is "Edit this task"; New session puts the cursor on the first
+  `[placeholder]`, lists the ones left, refuses a schedule with any left (it would run on
+  "[product]" every time) and asks once for an interactive task, where the agent can still ask.
+  Only for tasks the guide handed over: a typed `[x]` is nobody's business.
+- **Readiness of the chosen source, not "any key".** An Autonomous or Scheduled session whose
+  billing source has no stored login or key is refused in New session before the request (the
+  backend would fail it at once: `AgentPodSpecFactory.MissingCredentialDiagnostic` reads only the
+  owner's own credentials), naming a saved source that would work. Switching billing stays the
+  person's choice. Interactive is never refused: the sign-in happens in the session.
+- **One cadence everywhere.** "Make it regular" hands over the cadence its advice and task text name
+  (browser: every Monday; assistant: weekdays), 8:00 local, with the same note as the templates.
+- **Reading order of the schedule note:** your own time first ("Runs on weekdays at 8:00 your time
+  (9:00 after the clocks change)"), the UTC schedule underneath, then cost, the instance's Auto
+  approve default (shown as "…" until it has loaded, never a guessed "off") and the manual trial;
+  the approval exceptions under *Details*.
+- **Glossary cards** close when the focus moves on and open above the word when that covers fewer
+  controls than below. **Touch targets** in New session are 44 px on a phone, agent card included;
+  `tests/OnboardingProof/templates.cjs` now measures every form control and checks with
+  `elementFromPoint` that nothing covers one (scroll-clipped controls under the sticky bars do not
+  count; another glossary word under an open card does not count either).

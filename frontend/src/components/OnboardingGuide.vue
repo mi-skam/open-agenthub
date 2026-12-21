@@ -4,10 +4,11 @@ import { api, config } from '../api.js'
 import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
-  BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
-  RUN_COST_TEXT, WEEKDAY_HOUR, demoAccountOptions, localZoneLabel, afterClockChange, utcDaysOf, LOCAL_DAYS, demoPayload, demoStatus, markDone, pathProgress, signInStatus, utcTimeOf, weekdayCron
+  BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_CADENCE, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
+  RUN_COST_TEXT, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, scheduleSummary, signInStatus
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
+import GuideScheduleNote from './GuideScheduleNote.vue'
 import TeamChart from './TeamChart.vue'
 
 // The getting-started guide (#692, docs/onboarding-guide.md). It only explains and links: every
@@ -147,19 +148,26 @@ async function removeDemos() {
 }
 const showLarge = ref(false)
 function startTask(prompt, mode = 'Interactive', title = '') { emit('new', { prompt, mode, ...(title ? { title } : {}), path: path.value, step: step.value }) }
+// "Make it regular" hands over the cadence its advice and task text name (weekly for the browser,
+// weekdays for the assistant), not New session's default.
+const pathSchedule = computed(() => SCHEDULED_CADENCE[path.value] ? scheduleSummary(SCHEDULED_CADENCE[path.value]) : null)
+function startScheduled() {
+  const s = pathSchedule.value
+  emit('new', { prompt: SCHEDULED_PROMPTS[path.value], mode: 'Scheduled', title: SCHEDULED_TITLES[path.value],
+    schedule: s.cron, scheduleHint: scheduleHint(s), path: path.value, step: step.value })
+}
+function scheduleHint(s) { return `${s.line} In UTC: ${s.utc}; the UTC time stays fixed.` }
+const approveDefault = computed(() => loaded.value ? defaultAutoApprove.value : null)
 
 // Ready-made tasks (#700). The toggle only preselects Scheduled mode and the time in New session;
 // the person still sees and can change both before anything starts.
 const weekday = ref({})
-const cron = weekdayCron()
-const utcTime = utcTimeOf(cron)
+const weekdays = scheduleSummary()
 const zone = localZoneLabel()
-const laterLocal = afterClockChange(cron)
-const utcDays = utcDaysOf(cron)
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
-  emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? cron : '',
-    path: null, step: 'goal', done: `template:${t.key}` })
+  emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? weekdays.cron : '',
+    ...(scheduled ? { scheduleHint: scheduleHint(weekdays) } : {}), path: null, step: 'goal', done: `template:${t.key}` })
 }
 // A scheduled run has nobody to sign in, so it needs a saved plan login or API key; without one
 // the backend fails the session at once ("Subscription credential is not stored", seen on the rig).
@@ -205,18 +213,17 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
               <h4>{{ t.title }}</h4>
               <p class="small">{{ t.result }}</p>
               <details class="more">
-                <summary>Show the task</summary>
+                <summary>Preview the task</summary>
                 <pre tabindex="0" :aria-label="`Task: ${t.title}`" data-guide-template-prompt>{{ t.prompt }}</pre>
               </details>
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
-                <span>{{ utcDays }} at {{ utcTime }} UTC <small>· {{ LOCAL_DAYS }} {{ WEEKDAY_HOUR }}:00 your time now<template v-if="laterLocal">, {{ laterLocal }} after the clocks change</template></small></span></label>
-              <div v-if="weekday[t.key]" class="small schedule-note" data-guide-template-schedule-note>
-                <p>Runs {{ utcDays }} at {{ utcTime }} UTC — that is {{ LOCAL_DAYS }} at {{ WEEKDAY_HOUR }}:00 in {{ zone }} now<template v-if="laterLocal">, and {{ laterLocal }} after the clocks change</template>. Schedules run in UTC: your {{ WEEKDAY_HOUR }}:00 is converted once, when you create the task, and the UTC time stays fixed. You can change it in the form.</p>
-                <p>Scheduled runs work unattended. With <em>Auto approve</em> on ({{ defaultAutoApprove ? 'on' : 'off' }} by default here) tool-approval requests handled by AgentHub are approved automatically; the agent’s own checks and MCP restrictions still apply. With it off, requests that need approval wait for the session owner for a limited time — under Needs you, for agents that send them to AgentHub; unanswered requests expire and the requested action is denied. These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>
-                <p v-if="loaded && !hasStoredCredential" class="warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs. A key your administrator provides also works.</p>
+                <span>{{ weekdays.label }} <small>· {{ weekdays.utc }}</small></span></label>
+              <div v-if="weekday[t.key]" data-guide-template-schedule-note>
+                <GuideScheduleNote :summary="weekdays" :zone="zone" :auto-approve="approveDefault" />
+                <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs.</p>
               </div>
               <div class="actions template-actions">
-                <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Give an agent this task</button>
+                <button type="button" :data-guide-template-start="t.key" @click="startTemplate(t)">Edit this task</button>
                 <span v-if="templateStarted(t.key)" class="pill chip done" data-guide-template-started>Started</span>
               </div>
             </li>
@@ -225,6 +232,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
         <aside class="answer card" aria-labelledby="guide-answer" data-guide-answer>
           <h3 id="guide-answer">Where to find my answer tomorrow</h3>
           <p>On <strong>Home</strong>: your <GlossaryTerm term="session">session</GlossaryTerm> is listed under “What your agents are up to” with the task’s title — open it to read the answer. If the agent has a question for you, it is at the top under <GlossaryTerm term="needs-you">Needs you</GlossaryTerm>.</p>
+          <p data-guide-answer-search>Can’t see it? Home shows the latest six: choose <strong>All sessions</strong> there, or type the title into <strong>Find a session</strong> in the sidebar.</p>
           <div class="actions"><button type="button" data-guide-answer-home @click="emit('home')">Open Home</button></div>
         </aside>
       </template>
@@ -358,18 +366,20 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
       <!-- Browser, Assistant · schedule -->
       <template v-else-if="step === 'schedule'">
         <h2 id="guide-heading" ref="heading" tabindex="-1">Make it regular</h2>
-        <p class="lead-text">Give a task a schedule — for example every Monday — and it runs on its own and reports back.</p>
+        <p class="lead-text">Give a task a schedule and it runs on its own and reports back — this one {{ pathSchedule.localDays }} at {{ pathSchedule.localTime }}.</p>
         <div class="prompt-box">
           <pre tabindex="0" aria-label="Example scheduled task" data-guide-scheduled-prompt>{{ SCHEDULED_PROMPTS[path] }}</pre>
         </div>
-        <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-schedule-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: start your first task by hand and sign in there — the sign-in is saved for later runs. A key your administrator provides also works.</p>
-        <p class="small">Every run uses your AI account. Start with a weekly schedule and look at the cost after the first runs under Usage &amp; cost.</p>
+        <p class="small">{{ RUN_COST_TEXT }} Look at the cost after the first runs under Usage &amp; cost.</p>
+        <GuideScheduleNote :summary="pathSchedule" :zone="zone" :auto-approve="approveDefault" />
+        <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-schedule-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: start your first task by hand and sign in there — the sign-in is saved for later runs.</p>
         <div class="actions">
-          <button type="button" class="primary" data-guide-scheduled-task @click="startTask(SCHEDULED_PROMPTS[path], 'Scheduled', SCHEDULED_TITLES[path])">Give an agent a scheduled task</button>
+          <button type="button" class="primary" data-guide-scheduled-task @click="startScheduled">Give an agent a scheduled task</button>
         </div>
         <aside class="answer card" aria-labelledby="guide-answer" data-guide-answer>
           <h3 id="guide-answer">Where to find my answer tomorrow</h3>
           <p>On <strong>Home</strong>: the task is listed under “What your agents are up to” with its title — open it to read the latest run. A question for you is at the top under <GlossaryTerm term="needs-you">Needs you</GlossaryTerm>.</p>
+          <p data-guide-answer-search>Can’t see it? Home shows the latest six: choose <strong>All sessions</strong> there, or type the title into <strong>Find a session</strong> in the sidebar.</p>
           <div class="actions"><button type="button" data-guide-answer-home @click="emit('home')">Open Home</button></div>
         </aside>
       </template>
@@ -512,16 +522,16 @@ p { line-height: 1.5; margin: 0 0 10px; }
 .ee { background: color-mix(in srgb, var(--sched) 16%, transparent); color: var(--sched); }
 .templates { margin: 22px 0 16px; }
 .templates h3 { font-size: 17px; margin-bottom: 4px; }
-.template-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* Top-aligned: opening one card's preview must not push its neighbour's button down. */
+.template-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .template { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
 .template h4 { margin: 0; font-size: 15px; color: var(--strong); }
 .template .small { margin: 0; }
 .template pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; padding: 10px 12px; background: var(--input); border: 1px solid var(--border-2); border-radius: var(--radius); font: 12px/1.55 var(--mono); color: var(--code-text); user-select: all; }
 .template pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .template .toggle { margin: 0; }
-.schedule-note p { margin: 0 0 6px; }
 .warn-text { padding: 6px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); }
-.template-actions { margin-top: auto; padding-top: 4px; }
+.template-actions { padding-top: 4px; }
 .job { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--section-label); }
 .example { padding: 14px 16px; margin: 0 0 14px; max-width: 760px; }
 .example figcaption { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }

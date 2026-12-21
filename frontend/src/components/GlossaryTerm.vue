@@ -13,18 +13,40 @@ const pinned = ref(false)
 const root = ref(null)
 const pop = ref(null)
 const shift = ref(0)
+const above = ref(false)
+
+// The card must not hide the control a person reaches for next ("Open Home" sat right under the
+// last word on a phone), nor hang below the window. Below the word is the default; above it when
+// that covers fewer controls. Another glossary word does not count: it is a word in the text,
+// not an action, and stays readable once this card closes.
+const CONTROLS = 'button, a[href], summary, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+function covered(rect) {
+  if (rect.bottom > window.innerHeight || rect.top < 0) return Infinity
+  return [...document.querySelectorAll(CONTROLS)].filter(el => {
+    if (root.value?.contains(el) || el.offsetParent === null || el.closest('[data-glossary]')) return false
+    const r = el.getBoundingClientRect()
+    return r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top
+  }).length
+}
 
 async function show() {
   if (open.value) return
   open.value = true
   shift.value = 0
+  above.value = false
   document.addEventListener('keydown', onEscape, true)
   document.addEventListener('pointerdown', onOutside, true)
   await nextTick()
   // Kept inside the window: next to the right edge of a phone screen the card would otherwise
   // stick out and give the whole guide a horizontal scrollbar.
   const rect = pop.value?.getBoundingClientRect()
-  if (rect) shift.value = Math.min(0, window.innerWidth - 16 - rect.right) || Math.max(0, 16 - rect.left)
+  if (!rect) return
+  shift.value = Math.min(0, window.innerWidth - 16 - rect.right) || Math.max(0, 16 - rect.left)
+  const placed = { left: rect.left + shift.value, right: rect.right + shift.value }
+  const below = covered({ ...placed, top: rect.top, bottom: rect.bottom })
+  if (!below) return
+  const term = root.value.getBoundingClientRect()
+  if (covered({ ...placed, top: term.top - rect.height, bottom: term.top }) < below) above.value = true
 }
 function hide() {
   open.value = false
@@ -44,13 +66,15 @@ function onEscape(event) {
   hide()
 }
 function onOutside(event) { if (!root.value?.contains(event.target)) hide() }
+// Tabbing on closes it: an open card left behind would sit over whatever has the focus now.
+function onFocusOut(event) { if (open.value && !root.value?.contains(event.relatedTarget)) hide() }
 onBeforeUnmount(hide)
 </script>
 <template>
-  <span ref="root" class="term" :data-glossary="term" @pointerenter="enter" @pointerleave="leave">
+  <span ref="root" class="term" :data-glossary="term" @pointerenter="enter" @pointerleave="leave" @focusout="onFocusOut">
     <button type="button" class="term-btn" :aria-expanded="open ? 'true' : 'false'" :aria-controls="id" @click="toggle"><slot /></button>
     <span :id="id" class="term-live" role="status">
-      <span v-if="open" ref="pop" class="term-pop" :style="{ transform: `translateX(${shift}px)` }" data-glossary-pop>
+      <span v-if="open" ref="pop" class="term-pop" :class="{ above }" :style="{ transform: `translateX(${shift}px)` }" data-glossary-pop>
         <strong>{{ entry.term }}</strong> {{ entry.text }}
       </span>
     </span>
@@ -74,6 +98,7 @@ onBeforeUnmount(hide)
   color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal;
   box-shadow: 0 6px 20px color-mix(in srgb, var(--text) 14%, transparent); }
 .term-pop strong { color: var(--strong); }
+.term-pop.above { top: auto; bottom: 100%; }
 /* Touch targets on a phone are 44 px (#654); inline padding keeps the sentence's line height. */
 @media (max-width: 760px) {
   .term-btn { padding: 13px 4px; margin: -13px -4px; }
