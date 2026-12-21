@@ -77,7 +77,8 @@ describe('saved conversation in the Workspace', () => {
     await openTranscript(wrapper)
 
     expect(mocks.api.getConversation).toHaveBeenCalledWith('terminal-1', -1)
-    expect(wrapper.get('.conversation-toolbar').text()).toContain('Conversation')
+    expect(wrapper.get('[data-workspace-conversation]').attributes('aria-label')).toBe('Conversation')
+    expect(wrapper.find('[data-menu-conversation-source]').exists()).toBe(false)
     expect(turns(wrapper).map(item => item.find('.message-label, .work-label').text()))
       .toEqual(['User', 'Agent', 'Tool · Bash', 'Result', 'Agent'])
     expect(texts(wrapper)).toEqual(['Fix the build', 'Looking.', 'ls', 'ok', 'Done.'])
@@ -114,7 +115,9 @@ describe('saved conversation in the Workspace', () => {
 
     await openTranscript(wrapper)
 
-    expect(wrapper.get('.conversation-toolbar').text()).toContain('Terminal history')
+    expect(wrapper.get('[data-workspace-conversation]').attributes('aria-label')).toBe('Terminal history')
+    // The toolbar's label is gone (#712); ⋯'s details say where this conversation comes from.
+    expect(wrapper.get('[data-menu-conversation-source]').text()).toBe('Conversation from terminal history')
     expect(turns(wrapper).map(item => item.find('pre').text())).toEqual(['first\n\nsecond'])
     expect(wrapper.findAll('.message-label').map(item => item.text())).toEqual(['Terminal'])
   })

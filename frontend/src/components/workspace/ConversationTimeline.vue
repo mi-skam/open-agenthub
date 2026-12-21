@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { renderMarkdown } from '../../lib/markdown.js'
 import { renderMermaidBlocks } from '../../lib/mermaid.js'
 import { fullMessageTime, isoMessageTime, shortMessageTime } from '../../lib/message-time.js'
@@ -32,39 +32,188 @@ function earlier() {
   earlierTop = scroller.value?.scrollTop ?? 0
   following.value = false
 }
-const visible = computed(() => {
-  const search = query.value.trim().toLocaleLowerCase()
-  return props.items.map((item, index) => ({ ...item, index: props.startIndex + index }))
-    .filter(item => !search || `${item.label} ${item.text}`.toLocaleLowerCase().includes(search))
-})
+const visible = computed(() => props.items.map((item, index) => ({ ...item, index: props.startIndex + index })))
 function onScroll() {
   const el = scroller.value
   following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48
 }
 function latest() {
-  query.value = ''
   following.value = true
   nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
 }
-watch([() => props.items, () => props.pending, () => props.decided, query], async () => {
+
+// Find (#712). It used to be a filter in a toolbar above the conversation; the toolbar is gone and
+// find opens from the session bar as a row floating over the conversation's bottom edge, so
+// opening it moves nothing. It marks and steps through matches in place instead of hiding the
+// rest: a match is mostly worth reading with the turn around it, and a filtered list cannot say
+// "3 of 7". It covers the messages loaded so far, as the filter did.
+const findOpen = ref(false)
+const findInput = ref(null)
+const current = ref(-1)
+let returnFocus = null
+const needle = computed(() => query.value.trim().toLocaleLowerCase())
+// Every occurrence is a hit, counted and stepped through one by one, as the browser's find does:
+// a long tool output with the word on lines 3 and 97 is two places to look, not one. The hits are
+// read from the rendered DOM, so "n of m" counts what can be seen (markdown removed, buttons and
+// time stamps left out), and the Ranges are kept outside Vue's reactivity.
+const hits = ref([])
+let hitRanges = []
+const currentHit = computed(() => hits.value[current.value] || null)
+const currentIndex = computed(() => currentHit.value?.index ?? null)
+const findCount = computed(() => !needle.value ? '' : hits.value.length ? `${current.value + 1} of ${hits.value.length}` : 'No matches')
+async function openFind() {
+  if (!findOpen.value) returnFocus = document.activeElement
+  findOpen.value = true
+  await nextTick()
+  findInput.value?.focus()
+  findInput.value?.select()
+}
+function closeFind() {
+  if (!findOpen.value) return
+  findOpen.value = false
+  query.value = ''
+  hits.value = []
+  hitRanges = []
+  clearHighlights()
+  const back = returnFocus
+  returnFocus = null
+  if (back?.isConnected && typeof back.focus === 'function') back.focus()
+}
+function toggleFind() { findOpen.value ? closeFind() : openFind() }
+// The newest hit first: in a conversation the recent turn is the likely one, and Enter walks
+// back in time from there, as a chat's search does.
+async function step(delta) {
+  const count = hits.value.length
+  if (!count) return
+  current.value = (current.value + delta + count) % count
+  await nextTick()
+  paint({ scroll: true })
+}
+// Escape works anywhere in the row; Enter and the arrows step only from the field. On a focused
+// button Enter is the button's own activation: handled here as well, it stepped back once more
+// instead of closing (review of #713).
+function onFindKey(event) {
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind(); return }
+  if (event.target !== findInput.value) return
+  if (event.key === 'Enter') { event.preventDefault(); void step(event.shiftKey ? 1 : -1) }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); void step(-1) }
+  else if (event.key === 'ArrowDown') { event.preventDefault(); void step(1) }
+}
+
+// The matched words are marked with the CSS Custom Highlight API: it paints ranges without
+// touching the DOM, so markdown, mermaid and the message actions stay as rendered. Where the
+// browser lacks it, the outline on the current message still shows where it is.
+const highlights = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined' ? CSS.highlights : null
+function clearHighlights() {
+  highlights?.delete('conversation-find')
+  highlights?.delete('conversation-find-current')
+}
+function rangesIn(element, text) {
+  const ranges = []
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+    // The Copy and Quote buttons and the time stamps are on every message: matching "copy" or
+    // "pm" there would count the page's chrome, not the conversation.
+    acceptNode: node => node.parentElement?.closest('button, time') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  })
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = node.nodeValue
+    const lower = value.toLocaleLowerCase()
+    // A case mapping that changes the length would put the range on the wrong letters.
+    if (lower.length !== value.length) continue
+    for (let at = lower.indexOf(text); at >= 0; at = lower.indexOf(text, at + text.length)) {
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + text.length)
+      ranges.push(range)
+    }
+  }
+  return ranges
+}
+// Read the hits from the DOM again. keep: the same query, new messages or a re-render, so the
+// hit being looked at stays current (by message and occurrence); otherwise start at the newest.
+function collect({ keep = false } = {}) {
+  const root = scroller.value
+  const before = keep ? currentHit.value : null
+  const found = []
+  hitRanges = []
+  if (root && findOpen.value && needle.value) {
+    for (const element of root.querySelectorAll('[data-find-index]')) {
+      const index = Number(element.dataset.findIndex)
+      rangesIn(element, needle.value).forEach((range, nth) => { found.push({ index, nth }); hitRanges.push(range) })
+    }
+  }
+  hits.value = found
+  const kept = before ? found.findIndex(hit => hit.index === before.index && hit.nth === before.nth) : -1
+  current.value = kept >= 0 ? kept : found.length - 1
+}
+// Center the current hit in every scroller it sits in, innermost first: a tool log scrolls inside
+// its own 384 px box, and scrolling only the conversation left a late line out of sight. The
+// conversation's bottom edge is reduced by the find row floating over it.
+function reveal(range, target) {
+  const root = scroller.value
+  if (target?.tagName === 'DETAILS') target.open = true
+  if (typeof range?.getBoundingClientRect !== 'function') { target?.scrollIntoView?.({ block: 'center' }); return }
+  const row = root.parentElement?.querySelector('[data-conversation-find]')
+  for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
+    const style = getComputedStyle(el)
+    if (el === root || (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight)) {
+      const box = el.getBoundingClientRect()
+      const bottom = el === root && row ? Math.min(box.bottom, row.getBoundingClientRect().top - 8) : box.bottom
+      const hit = range.getBoundingClientRect()
+      if (hit.top < box.top || hit.bottom > bottom) el.scrollTop += hit.top - box.top - (bottom - box.top - hit.height) / 2
+    }
+    if (el === root) break
+  }
+}
+function paint({ scroll = false } = {}) {
+  clearHighlights()
+  const root = scroller.value
+  if (!root || !findOpen.value || !needle.value) return
+  const target = currentIndex.value === null ? null : root.querySelector(`[data-find-index="${currentIndex.value}"]`)
+  // Only when the hit changes: a poll that brings new messages must not pull the view back.
+  if (scroll && target) reveal(hitRanges[current.value], target)
+  if (!highlights) return
+  highlights.set('conversation-find', new Highlight(...hitRanges.filter((_, i) => i !== current.value)))
+  highlights.set('conversation-find-current', new Highlight(...(hitRanges[current.value] ? [hitRanges[current.value]] : [])))
+}
+watch([needle, findOpen], async () => { await nextTick(); collect(); await nextTick(); paint({ scroll: true }) })
+
+// Ctrl+F (⌘F on a Mac) finds in the conversation while it is on screen. Not from inside a
+// terminal, where the CLI or the shell owns the key, and a second press while find has focus
+// is left to the browser, whose own find still reaches the rest of the page. On a Mac only ⌘:
+// Ctrl+F there moves the caret in a text field.
+const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')
+function onWindowKey(event) {
+  if (event.key !== 'f' && event.key !== 'F') return
+  if (event.altKey || event.shiftKey || !(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return
+  if (!scroller.value?.getClientRects().length) return
+  if (event.target?.closest?.('.xterm, [role="dialog"]')) return
+  if (findOpen.value && event.target === findInput.value) return
+  event.preventDefault()
+  void openFind()
+}
+onMounted(() => window.addEventListener('keydown', onWindowKey))
+onBeforeUnmount(() => { window.removeEventListener('keydown', onWindowKey); clearHighlights() })
+defineExpose({ openFind, closeFind, toggleFind, findOpen })
+
+watch([() => props.items, () => props.pending, () => props.decided], async () => {
   await nextTick()
   if (earlierHeight !== null && scroller.value) {
     // Native scroll anchoring may already have moved scrollTop; adding to it moves twice.
     scroller.value.scrollTop = earlierTop + scroller.value.scrollHeight - earlierHeight
     earlierHeight = null
   }
-  if (following.value && !query.value && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
+  if (following.value && !(findOpen.value && needle.value) && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
   if (scroller.value) void renderMermaidBlocks(scroller.value)
+  if (findOpen.value && needle.value) { collect({ keep: true }); await nextTick(); paint() }
 }, { immediate: true })
 </script>
 
 <template>
-  <section class="conversation" aria-label="Conversation" data-workspace-conversation>
-    <div class="conversation-toolbar">
-      <span>{{ source === 'native' ? 'Conversation' : 'Terminal history' }}</span>
-      <span class="toolbar-actions"><slot name="actions" /></span>
-      <input v-model="query" type="search" aria-label="Search conversation" placeholder="Find in conversation…">
-    </div>
+  <!-- Which record this is — the CLI's own conversation or text recovered from the terminal — is
+       the region's name and find's placeholder now that the toolbar that printed it is gone (#712). -->
+  <section class="conversation" :class="{ finding: findOpen }" :aria-label="source === 'native' || !source ? 'Conversation' : 'Terminal history'" data-workspace-conversation
+    :data-conversation-source="source || null">
     <div ref="scroller" class="conversation-scroll" @scroll.passive="onScroll">
       <div class="timeline">
         <button v-if="hasEarlier" type="button" :disabled="loading" data-load-earlier @click="earlier(); $emit('load-earlier')">Load earlier messages</button>
@@ -81,16 +230,16 @@ watch([() => props.items, () => props.pending, () => props.decided, query], asyn
           <h2>Your agent’s workspace</h2>
           <p>Give your agent a task. Follow the conversation here and open the terminal whenever you need it.</p>
         </div>
-        <p v-else-if="!visible.length" class="empty">No matching messages.</p>
         <template v-for="item in visible" :key="item.index">
-          <div v-if="item.role === 'boundary'" class="conversation-boundary" role="separator" data-conversation-boundary>{{ item.text }}</div>
+          <div v-if="item.role === 'boundary'" :data-find-index="item.index" :class="{ 'find-current': findOpen && item.index === currentIndex }" class="conversation-boundary" role="separator" data-conversation-boundary>{{ item.text }}</div>
           <!-- Something the CLI did on its own, such as a model switch: a line of the record, not a turn. -->
-          <p v-else-if="item.role === 'note'" class="conversation-note" data-conversation-note>{{ item.text }}<time v-if="item.at" class="message-time"
+          <p v-else-if="item.role === 'note'" :data-find-index="item.index" :class="{ 'find-current': findOpen && item.index === currentIndex }" class="conversation-note" data-conversation-note>{{ item.text }}<time v-if="item.at" class="message-time"
             :datetime="isoMessageTime(item.at)" :title="fullMessageTime(item.at)">{{ shortMessageTime(item.at) }}</time></p>
-          <WorkLog v-else-if="item.role === 'tool' || item.role === 'result'" :label="item.label" :state="item.role === 'result' ? 'output' : ''">
+          <WorkLog v-else-if="item.role === 'tool' || item.role === 'result'" :data-find-index="item.index" :class="{ 'find-current': findOpen && item.index === currentIndex }" :label="item.label" :state="item.role === 'result' ? 'output' : ''">
             <pre>{{ item.text }}</pre>
           </WorkLog>
-          <article v-else class="message" :class="'message-' + item.role" :data-workspace-role="item.role">
+          <article v-else class="message" :class="['message-' + item.role, { 'find-current': findOpen && item.index === currentIndex }]" :data-workspace-role="item.role"
+            :data-find-index="item.index">
             <span class="message-label">{{ item.label }}<time v-if="item.at" class="message-time" :datetime="isoMessageTime(item.at)"
               :title="fullMessageTime(item.at)" data-message-time>{{ shortMessageTime(item.at) }}</time></span>
             <!-- What the person or the model wrote is markdown, as in the streaming Workspace;
@@ -101,10 +250,10 @@ watch([() => props.items, () => props.pending, () => props.decided, query], asyn
             <MessageActions :text="item.text" :can-quote="canQuote" @quote="$emit('quote', $event)" />
           </article>
         </template>
-        <p v-for="entry in (query.trim() ? [] : decided)" :key="entry.key" class="conversation-note decided" data-decided-approval
+        <p v-for="entry in decided" :key="entry.key" class="conversation-note decided" data-decided-approval
           :data-decision="entry.decision">{{ entry.text }}<time v-if="entry.at" class="message-time"
             :datetime="isoMessageTime(entry.at)" :title="fullMessageTime(entry.at)">{{ shortMessageTime(entry.at) }}</time></p>
-        <ol v-if="pending.length && !query.trim()" class="pending" aria-label="Waiting for the agent" data-pending-messages>
+        <ol v-if="pending.length" class="pending" aria-label="Waiting for the agent" data-pending-messages>
           <li v-for="entry in pending" :key="entry.key" class="message message-pending" :class="'pending-' + entry.kind" data-pending-message :data-pending-kind="entry.kind">
             <span class="message-label">{{ entry.label }} <span class="pending-state">· {{ entry.state }}</span><time v-if="entry.at" class="message-time"
               :datetime="isoMessageTime(entry.at)" :title="fullMessageTime(entry.at)" data-message-time>{{ shortMessageTime(entry.at) }}</time></span>
@@ -125,19 +274,25 @@ watch([() => props.items, () => props.pending, () => props.decided, query], asyn
       </div>
     </div>
     <button v-if="!following && items.length" class="jump-latest" type="button" @click="latest">↓ Jump to latest</button>
+    <!-- Over the conversation's bottom edge, under the last line rather than above the first: it opens
+         from the session bar below, and nothing shifts when it does. -->
+    <div v-if="findOpen" class="conversation-find" role="search" aria-label="Find in conversation" data-conversation-find @keydown="onFindKey">
+      <input ref="findInput" v-model="query" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+        :aria-label="source === 'native' || !source ? 'Find in conversation' : 'Find in terminal history'"
+        :placeholder="source === 'native' || !source ? 'Find in conversation…' : 'Find in terminal history…'" data-find-input>
+      <span class="find-count" role="status" aria-live="polite" data-find-count>{{ findCount }}</span>
+      <button type="button" class="find-btn" aria-label="Previous match (older)" title="Previous match — Enter or ↑" :disabled="hits.length < 2" data-find-prev @click="step(-1)">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg></button>
+      <button type="button" class="find-btn" aria-label="Next match (newer)" title="Next match — Shift+Enter or ↓" :disabled="hits.length < 2" data-find-next @click="step(1)">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg></button>
+      <button type="button" class="find-btn" aria-label="Close find" title="Close — Escape" data-find-close @click="closeFind">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .conversation { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
-.conversation-toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--muted-3); font-size: 11px; border-bottom: 1px solid var(--border); }
-.toolbar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.toolbar-actions:empty { display: none; }
-.toolbar-actions:not(:empty) + input { margin-left: 0; }
-.toolbar-actions :deep(button) { border: 0; background: transparent; color: var(--muted-2); font-size: 11px; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
-.toolbar-actions :deep(button[aria-expanded=true]) { color: var(--strong); background: var(--panel-2); }
-.conversation-toolbar input { width: min(220px, 40%); margin-left: auto; border: 1px solid transparent; background: transparent; padding: 5px 8px; font-size: 12px; }
-.conversation-toolbar input:focus { border-color: var(--border-2); background: var(--panel); }
 .conversation-scroll { flex: 1; overflow-y: auto; min-height: 0; }
 .timeline { display: flex; flex-direction: column; max-width: 840px; margin: auto; padding: 12px 32px 24px; gap: 12px; }
 .conversation-boundary { display: flex; align-items: center; gap: 12px; color: var(--muted-3); font-size: 12px; padding: 16px 0; }
@@ -171,5 +326,31 @@ watch([() => props.items, () => props.pending, () => props.decided, query], asyn
 @keyframes starting-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .starting-mark { animation: none; border-color: var(--accent); } }
 .jump-latest { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); border-radius: 20px; padding: 7px 14px; font-size: 12px; box-shadow: 0 4px 16px var(--shadow-md); }
-@media(max-width: 640px) { .timeline { padding-inline: 16px; } .conversation-toolbar { padding-inline: 12px; } }
+.find-current { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
+/* The find row (#712): the composer's tokens (style.css), so its controls are drawn and hit like the
+   composer's and the bar's: 26 px drawn and 24 px hit with a pointer, 32 drawn and 44 hit by touch. */
+.conversation-find { position: absolute; z-index: 5; right: 16px; bottom: 12px; display: flex; align-items: center; gap: var(--composer-gap);
+  width: min(420px, calc(100% - 32px)); box-sizing: border-box; padding: 6px 6px 6px 10px; background: var(--panel); border: 1px solid var(--border-3);
+  border-radius: 12px; box-shadow: 0 8px 28px var(--shadow-lg); }
+.conversation-find input { flex: 1 1 auto; min-width: 0; height: var(--composer-target); box-sizing: border-box; padding: 0 8px; font-size: 13px; }
+.find-count { flex: none; min-width: 5ch; color: var(--muted-3); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.find-btn { position: relative; flex: none; display: grid; place-items: center; width: var(--composer-target); height: var(--composer-target); padding: 0; border-radius: 9px; }
+.find-btn::before { content: ''; position: absolute; inset: min(-1px, calc((var(--composer-target) - var(--composer-hit)) / 2 - 1px)) calc(var(--composer-gap) / -2 - 1px); }
+/* The space the row takes at the bottom, with its margin. A token of its own: the composer tokens
+   are set on the row, not on the timeline or Jump to latest, and an undefined one in a calc()
+   dropped the whole declaration, leaving the newest match under the row. */
+.finding { --find-reach: 56px; }
+/* Jump to latest stands above the find row rather than under it. */
+.finding .jump-latest { bottom: calc(var(--find-reach) + 8px); }
+/* The newest match, and the last lines, can scroll clear of the row. */
+.finding .timeline { padding-bottom: calc(var(--find-reach) + 16px); }
+@media (pointer: coarse) {
+  .finding { --find-reach: 72px; }
+  .conversation-find input { height: var(--composer-hit); }
+  .find-btn { min-width: calc(var(--composer-hit) - var(--composer-gap)); }
+}
+@media(max-width: 640px) {
+  .timeline { padding-inline: 16px; }
+  .conversation-find { left: 8px; right: 8px; bottom: 8px; width: auto; }
+}
 </style>

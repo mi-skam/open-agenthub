@@ -333,8 +333,15 @@ try {
   const v = await newPermission()
   await as('bob')
   await open(AFTER)
+  // In the bar, or in ⋯ when the bar is compact (#712): count the visible one, opening ⋯ if needed.
+  let readonlyModel = await page.locator('[data-session-bar] [data-model-readonly]:visible').count()
+  if (!readonlyModel) {
+    await page.click('[data-session-bar] [data-session-menu-toggle]')
+    readonlyModel = await page.locator('[data-menu-session-controls] [data-model-readonly]:visible').count()
+    await page.keyboard.press('Escape')
+  }
   check('a viewer sees the model read-only, no switch, no auto-approve control, no approval buttons',
-    await page.locator('.conversation-toolbar [data-model-readonly]').count() === 1 && await page.locator('[data-model-switch-toggle]').count() === 0 &&
+    readonlyModel === 1 && await page.locator('[data-model-switch-toggle]').count() === 0 &&
     await page.locator('[data-auto-approve-toggle]').count() === 0 && await page.locator('[data-approval]').count() === 0)
   await page.screenshot({ path: path.join(out, 'after-viewer.png') })
   await as('carol')

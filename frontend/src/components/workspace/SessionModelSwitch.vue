@@ -16,7 +16,8 @@ const props = defineProps({
   // Why a switch would be refused now (lib/model-switch.js busyReason), '' when it would not.
   busy: { type: String, default: '' },
   // 'up' opens the picker above the chip: at the bottom of the conversation a panel opening
-  // downwards ends below the window's edge.
+  // downwards ends below the window's edge. 'inline' opens it in the flow under the chip, inside
+  // the ⋯ menu's panel, which scrolls and would clip a floating one (#712).
   placement: { type: String, default: 'down' },
   // Injected by tests; the app uses the hub API.
   client: { type: Object, default: () => api }
@@ -103,7 +104,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="view" ref="root" class="model-switch" data-model-switch>
+  <div v-if="view" ref="root" class="model-switch" :class="{ inline: placement === 'inline' }" data-model-switch>
     <button v-if="canSwitch" type="button" class="chip" data-model-switch-toggle :aria-expanded="open" aria-haspopup="dialog"
       :title="switchModeNote(mode, session.agent)" @click="toggle">
       <span class="label">Model</span><span class="mono value" data-model-current>{{ current || 'CLI default' }}</span><span aria-hidden="true">▾</span>
@@ -146,6 +147,11 @@ onBeforeUnmount(() => {
 .chip .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(420px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px var(--shadow-lg); }
 .pop.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
+.model-switch.inline { flex-direction: column; align-items: flex-start; max-width: 100%; }
+.pop.inline { position: static; width: 100%; box-sizing: border-box; margin-top: 6px; box-shadow: none; }
+/* The picker's rows sit close together and the panel can scroll, so on a touch screen each reserves
+   the whole touch height rather than reaching past its edge (#654, review of #713). */
+@media (pointer: coarse) { .pop :is(button, input) { min-height: var(--composer-hit, 44px); box-sizing: border-box; } }
 .note { margin: 0 0 8px; font-size: 11px; line-height: 1.5; color: var(--muted-3); }
 .note.restart { color: var(--warn); }
 .options { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; margin: 0 0 8px; padding: 0; list-style: none; }

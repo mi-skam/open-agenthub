@@ -13,7 +13,7 @@ const props = defineProps({
   runAsRoot: Boolean,
   // Only a manager may change the flag; anyone else sees the badge while it is on.
   canToggle: Boolean,
-  // 'up' at the composer, 'down' in the session bar of the terminal views.
+  // 'up' at the composer and the session bar, 'inline' in the ⋯ menu's scrolling panel (#712).
   placement: { type: String, default: 'up' }
 })
 const emit = defineEmits(['toggle'])
@@ -39,7 +39,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
 </script>
 
 <template>
-  <div v-if="canToggle || on" ref="root" class="auto-approve" :class="{ on }" data-auto-approve-state :data-on="on ? 'true' : 'false'">
+  <div v-if="canToggle || on" ref="root" class="auto-approve" :class="{ on, inline: placement === 'inline' }" data-auto-approve-state :data-on="on ? 'true' : 'false'">
     <button v-if="canToggle" type="button" class="badge" data-auto-approve-toggle :aria-pressed="on ? 'true' : 'false'"
       :aria-expanded="on ? undefined : (confirming ? 'true' : 'false')" :disabled="busy" :title="title" @click="click">
       <span class="mark" aria-hidden="true">{{ on ? '⚠' : '○' }}</span><span class="text">{{ on ? 'Auto-approve on' : 'Auto-approve' }}</span><span class="short" aria-hidden="true">Auto</span>
@@ -74,4 +74,8 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onOutside); 
 .actions button { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
 .actions .danger { color: var(--warn); border-color: var(--warn); }
 @media (max-width: 640px) { .confirm { position: fixed; bottom: 12px; left: 16px; right: 16px; width: auto; } }
+.auto-approve.inline { flex-direction: column; align-items: flex-start; }
+.confirm.inline { position: static; width: auto; margin-top: 6px; box-shadow: none; }
+/* Turn on and Cancel sit 6 px apart; on a touch screen each reserves the whole touch target. */
+@media (pointer: coarse) { .actions button { min-height: var(--composer-hit, 44px); min-width: var(--composer-hit, 44px); } }
 </style>

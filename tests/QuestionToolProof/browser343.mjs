@@ -33,9 +33,9 @@ const hubSession = async () => (await fetch('http://127.0.0.1:8080/rig/session')
 if (scenario === 'ask' || scenario === 'cancel' || scenario === 'multi') {
   if (agent === 'codex') {
     // request_user_input is a Plan-mode tool; Shift+Tab in the real TUI switches to it.
-    await page.click('[data-drawer-agent]'); await page.locator('.xterm:visible').click()
+    await page.click('[data-session-bar] [data-session-menu-toggle]'); await page.click('[data-drawer-agent]'); await page.locator('.xterm:visible').click()
     await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(1500)
-    await page.click('[data-drawer-agent]'); await page.waitForTimeout(500)
+    await page.click('[data-session-bar] [data-session-menu-toggle]'); await page.click('[data-drawer-agent]'); await page.waitForTimeout(500)
   }
   out.ptySize = await page.evaluate(() => null)
   await composer.fill('ASK-ME please'); await composer.press('Enter')

@@ -112,8 +112,8 @@ label { display: block; font-size: 12px; color: var(--muted-2); margin: 0 0 6px;
    --composer-hit     minimum hit area (WCAG 2.5.8: 24 px with a pointer, 44 px for a finger)
    --composer-gap     space between controls; the hit area may reach half of it on each side, so
                       two neighbours' hit areas meet but never overlap */
-.message-composer, .session-bar, .term-keys, .jump-latest, .answer-controls { --composer-hit: 24px; }
-.message-composer, .answer-controls { --composer-target: 26px; --composer-gap: 6px; --composer-min: var(--composer-target); }
+.message-composer, .session-bar, .term-keys, .jump-latest, .answer-controls, .conversation-find { --composer-hit: 24px; }
+.message-composer, .answer-controls, .conversation-find { --composer-target: 26px; --composer-gap: 6px; --composer-min: var(--composer-target); }
 .message-composer :is(button, [data-session-account]) {
   min-width: var(--composer-min);
   min-height: var(--composer-target);
@@ -150,8 +150,8 @@ label { display: block; font-size: 12px; color: var(--muted-2); margin: 0 0 6px;
 }
 @media (pointer: coarse) {
   /* Every touch control is at least 36 px wide, which with the 8 px reach makes 44. */
-  .message-composer, .session-bar, .term-keys, .jump-latest, .answer-controls { --composer-hit: 44px; }
-  .message-composer, .answer-controls { --composer-target: 32px; --composer-gap: 8px; --composer-min: calc(var(--composer-hit) - var(--composer-gap)); }
+  .message-composer, .session-bar, .term-keys, .jump-latest, .answer-controls, .conversation-find { --composer-hit: 44px; }
+  .message-composer, .answer-controls, .conversation-find { --composer-target: 32px; --composer-gap: 8px; --composer-min: calc(var(--composer-hit) - var(--composer-gap)); }
   /* A select draws no pseudo-element: a transparent border is its hit area instead, and a negative
      margin of the same size keeps the row laid out by the drawn chip. */
   .message-composer select[data-session-account] {
@@ -187,3 +187,8 @@ label { display: block; font-size: 12px; color: var(--muted-2); margin: 0 0 6px;
   /* Including Send here would squeeze the adjacent answer field down to its padding. */
   .answer-controls > button { flex-basis: 100%; }
 }
+
+/* Find in conversation (#712) marks its matches as highlights, which only the document's sheet can
+   style; the current one in the accent colour, the rest in the warning tint. */
+::highlight(conversation-find) { background-color: var(--warn-fill); }
+::highlight(conversation-find-current) { background-color: var(--accent); color: var(--on-accent); }
