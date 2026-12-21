@@ -281,3 +281,29 @@ bar with warnings, then checks the open popover separately so it cannot hide a m
 - **Ctrl+C ends the turn for Claude.** The terminal composer's Stop sends it. Claude cancels the
   turn without a Stop hook, and the driver counted only Escape, so Stop and "Working…" stayed
   until the next prompt. That bug predates #686; the hidden-when-idle Stop made it visible.
+
+## The suggestion hint inside the control row (#703)
+
+The terminal Workspace shows Claude's own next-prompt prediction as grey text in the empty field,
+with the hint "→ or Tab to accept suggestion". The hint was a line of its own between the field
+and the control row, so the field, the card and the form moved 16 px each time a prediction came
+or went, at 1440 and at 390 px alike.
+
+- **The hint is the row's flexible gap.** The gap between the session's chips and Stop already
+  took only the width left over (`flex: 1 1 0; min-width: 0`), so text placed there can neither
+  widen the row nor push a control; it truncates instead. It is not a target and lets clicks
+  through.
+- **Below a 520 px composer only "→ or Tab" is drawn.** On a phone the gap is about 56 px wide,
+  and the full sentence cut mid-word ("→ or Tab t…") read as a fault. "to accept suggestion"
+  stays for a screen reader, the same way the Auto chip keeps its full name.
+- **The status is always mounted; only its text changes.** A live region that is inserted
+  together with its text is not reliably announced, which is how the old `v-if` line behaved.
+- Rejected: *reserving the line while no prediction shows.* It holds still, but costs every
+  composer 16 px of conversation for a hint that is usually absent, and the owner's rule is
+  maximum room for the conversation.
+- Rejected: *the hint at the end of the grey prediction inside the field.* A long prediction
+  wraps under the one-line field, so the hint would be cut or overlap the controls; the gap has a
+  fixed height.
+
+`tests/SuggestionHintProof` measures the form, card, field, row and every control with the hint
+shown and after Escape dismissed it, with a live Claude CLI producing the prediction.

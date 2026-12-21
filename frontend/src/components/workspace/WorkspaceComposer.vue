@@ -351,7 +351,7 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
              takes leftover width, so the hint truncates instead of moving a control. The status is
              always mounted, because a live region that is inserted together with its text is not
              announced. -->
-        <span class="controls-gap suggestion-hint" role="status" data-suggestion-hint>{{ ghost ? '→ or Tab to accept suggestion' : '' }}</span>
+        <span class="controls-gap suggestion-hint" role="status" data-suggestion-hint><template v-if="ghost">→ or Tab<span class="hint-rest"> to accept suggestion</span></template></span>
         <!-- Stop and Send are marks only, at every width (#665, owner): their words made the row too
              wide for one line. Each keeps its name for a screen reader and as a tooltip. Stop is there
              only while a turn runs (#686). -->
@@ -433,5 +433,7 @@ button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
      chip (#665) — a bare ○ said nothing. */
   .composer-controls :deep(.auto-approve .text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .composer-controls :deep(.auto-approve .short) { display: inline; }
+  /* A phone's gap holds only the keys; cut mid-word ("→ or Tab t…") it read as a fault. */
+  .suggestion-hint .hint-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 </style>
