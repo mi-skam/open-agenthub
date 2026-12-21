@@ -48,7 +48,7 @@ function view() {
   wrappers.push(wrapper)
   return wrapper
 }
-const drawerOpen = wrapper => wrapper.get('[data-drawer-agent]').attributes('aria-expanded') === 'true'
+const drawerOpen = wrapper => wrapper.get('[data-drawer-agent]').attributes('aria-pressed') === 'true'
 
 beforeEach(() => {
   vi.clearAllMocks()

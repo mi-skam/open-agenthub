@@ -322,16 +322,77 @@ describe('workspace interaction boundaries', () => {
     expect(wrapper.get('textarea').element.value).toBe('First draft')
   })
 
-  it('searches message and tool contents while escaping untrusted output', async () => {
-    const wrapper = mount(ConversationTimeline, { props: { items: [
+  it('finds in message and tool contents while escaping untrusted output (#712)', async () => {
+    const wrapper = mount(ConversationTimeline, { attachTo: document.body, props: { items: [
       { role: 'assistant', label: 'Agent', text: '<img src=x onerror=alert(1)> **Safe**' },
-      { role: 'tool', label: 'Tool · Bash', text: 'npm test' }
+      { role: 'tool', label: 'Tool · Bash', text: 'npm test' },
+      { role: 'assistant', label: 'Agent', text: 'npm test passed' }
     ] } })
     wrappers.push(wrapper)
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.html()).toContain('<strong>Safe</strong>')
-    await wrapper.get('input[type=search]').setValue('npm test')
-    expect(wrapper.find('[data-workspace-role]').exists()).toBe(false)
-    expect(wrapper.get('[data-work-log]').text()).toContain('npm test')
+    // No toolbar above the conversation: find is closed until asked for.
+    expect(wrapper.find('input[type=search]').exists()).toBe(false)
+    await wrapper.vm.openFind()
+    await flushPromises()
+    const input = wrapper.get('[data-find-input]')
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('npm test')
+    await flushPromises()
+    // Matches are marked in place; nothing is hidden. The newest one is current.
+    expect(wrapper.findAll('[data-workspace-role]')).toHaveLength(2)
+    expect(wrapper.get('[data-find-count]').text()).toBe('2 of 2')
+    expect(wrapper.find('[data-find-index="2"]').classes()).toContain('find-current')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.get('[data-find-count]').text()).toBe('1 of 2')
+    // The work log holding the match opens so the match can be seen.
+    expect(wrapper.get('[data-find-index="1"]').classes()).toContain('find-current')
+    expect(wrapper.get('[data-work-log]').element.open).toBe(true)
+    await input.trigger('keydown', { key: 'Enter', shiftKey: true })
+    expect(wrapper.get('[data-find-count]').text()).toBe('2 of 2')
+    await wrapper.get('[data-find-prev]').trigger('click')
+    expect(wrapper.get('[data-find-count]').text()).toBe('1 of 2')
+    await input.setValue('nothing like it')
+    expect(wrapper.get('[data-find-count]').text()).toBe('No matches')
+    expect(wrapper.get('[data-find-next]').attributes('disabled')).toBeDefined()
+  })
+
+  it('opens find with Ctrl+F, leaves the key to a terminal, and gives focus back on Escape (#712)', async () => {
+    const opener = document.createElement('button')
+    const term = document.createElement('div')
+    term.className = 'xterm'
+    const termInput = document.createElement('textarea')
+    term.append(termInput)
+    document.body.append(opener, term)
+    const wrapper = mount(ConversationTimeline, { attachTo: document.body, props: { source: 'terminal', items: [{ role: 'terminal', label: 'Terminal', text: 'hello' }] } })
+    wrappers.push(wrapper)
+    // jsdom lays nothing out; the shortcut only acts while the conversation is on screen.
+    wrapper.get('.conversation-scroll').element.getClientRects = () => [{}]
+    const press = target => {
+      const event = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })
+      target.dispatchEvent(event)
+      return event
+    }
+    expect(press(termInput).defaultPrevented).toBe(false)
+    await flushPromises()
+    expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+    opener.focus()
+    expect(press(opener).defaultPrevented).toBe(true)
+    await flushPromises()
+    const input = wrapper.get('[data-find-input]')
+    expect(input.attributes('placeholder')).toBe('Find in terminal history…')
+    expect(document.activeElement).toBe(input.element)
+    // A second press inside find is the browser's own find.
+    expect(press(input.element).defaultPrevented).toBe(false)
+    await input.setValue('hello')
+    await input.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+    expect(document.activeElement).toBe(opener)
+    await wrapper.vm.openFind()
+    await flushPromises()
+    // Opened again, it starts empty.
+    expect(wrapper.get('[data-find-input]').element.value).toBe('')
+    opener.remove(); term.remove()
   })
 })

@@ -162,6 +162,8 @@ const questionMenu = computed(() => withQuestions(cliMenu.value,
   agentActivity.value.state === 'waiting' && agentActivity.value.reason === 'answer' ? agentActivity.value.questions : undefined))
 const agentTerminal = ref(null)
 const composer = ref(null)
+const timeline = ref(null)
+const findShortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘F' : 'Ctrl+F'
 const transcriptError = ref('')
 const transcriptBusy = ref(false)
 const canTask = computed(() => !replacementPending.value && capabilities.value.canWrite && isLive.value &&
@@ -459,7 +461,8 @@ const accountBusy = ref(false)
 const accountNote = ref('')
 // What the Workspace already knows would make the session agent refuse a live model switch (#478).
 // Where the model picker and the auto approve state sit (#579): in the composer's bar when there
-// is a composer, else in the conversation's toolbar (a viewer, a stopped or autonomous session),
+// is a composer, else in the session bar (a viewer, a stopped or autonomous session; #712 removed
+// the conversation's toolbar that held them, and on a phone they are in ⋯),
 // or in the strip above a streaming session's drawer. The terminal views keep auto approve in the
 // session bar: a flag that lets tools run unattended must stay in sight on every tab.
 const composerShown = computed(() => workspaceOpened.value && !isChat.value && !isStopped.value && capabilities.value.canWrite
@@ -845,23 +848,10 @@ function interruptWorkspaceAgent() {
     <DecisionBanner v-if="!sharedToken" :session-id="session.id" />
     <SessionWorkspace ref="workspace" :session="session" :can-write="capabilities.canWrite" :shared-token="sharedToken">
       <div class="terminal-stack">
-        <ConversationTimeline v-if="modern && !isChat" :key="session.id" :session-id="session.id" :shared-token="sharedToken" :items="transcriptItems" :loading="transcriptBusy" :starting="conversationStarting"
+        <ConversationTimeline v-if="modern && !isChat" ref="timeline" :key="session.id" :session-id="session.id" :shared-token="sharedToken" :items="transcriptItems" :loading="transcriptBusy" :starting="conversationStarting"
           :error="transcriptError" :source="conversation?.source" :can-quote="canCompose" :inviting="canTask"
           :start-index="conversation?.source === 'native' ? conversation.offset : 0" :has-earlier="conversation?.offset > 0" @load-earlier="loadEarlier" :pending="pendingItems" @retry="loadTranscript" @quote="composer?.quote($event)" @dismiss-pending="dismissPending" @send-pending="sendPendingNow"
-          :decided="decidedPermissions">
-          <!-- The drawer toggles share the conversation's toolbar (#579); their own strip above the
-               composer cost a line of conversation for two buttons. -->
-          <template #actions>
-            <template v-if="controlsAt === 'toolbar'">
-              <SessionModelSwitch v-if="showModelSwitch" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
-              <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
-              <AutoApproveToggle v-if="showAutoApprove" placement="down" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
-                :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
-            </template>
-            <button type="button" :aria-expanded="terminalOpened && drawerKind === 'agent'" title="Agent terminal" data-drawer-agent @click="toggleDrawer('agent')">⌘ Terminal</button>
-            <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" title="Shell" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
-          </template>
-        </ConversationTimeline>
+          :decided="decidedPermissions" />
         <WorkspaceStream v-if="isChat" v-show="modern" :dictation="modern && !sharedToken ? config.dictationMode : 'off'" :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" @status="statuses.agent = $event" @activity="agentActivity = $event">
           <!-- The session's controls and the Shell drawer's toggle sit in the chat composer's row too
                (#665), as in the terminal session's composer (#579): a row of their own under it cost
@@ -995,6 +985,14 @@ function interruptWorkspaceAgent() {
       <span v-if="sharedToken && (session.accessRole || session.sharedBy)" class="share-attrib wide-only" data-share-attribution>{{ [session.accessRole, session.sharedBy && `shared by ${session.sharedBy}`].filter(Boolean).join(' · ') }}</span>
       <AutoApproveToggle v-if="controlsAt === 'bar' && showAutoApprove" class="wide-only" :on="autoApprove" :busy="autoApproveBusy"
         :run-as-root="!!session.runAsRoot" :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+      <!-- A Workspace without a composer (a Viewer, a stopped or autonomous session): the controls that
+           sat in the conversation's toolbar until #712. Below 520 px they are in ⋯. -->
+      <template v-if="controlsAt === 'toolbar'">
+        <SessionModelSwitch v-if="showModelSwitch" class="wide-only" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+        <SessionAccount v-if="showModelSwitch" class="wide-only" v-bind="accountProps" @choose="chooseAccount" />
+        <AutoApproveToggle v-if="showAutoApprove" class="wide-only" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+          :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+      </template>
       <!-- The terminal has no composer (#649): the person types into the CLI itself. Pasting an image
            there attaches it; this is the same path for a file picked from disk. -->
       <template v-if="terminalAttach">
@@ -1004,6 +1002,12 @@ function interruptWorkspaceAgent() {
           @click="attachInput?.click()" />
       </template>
       <span class="bar-gap"></span>
+      <!-- Find moved here from the toolbar above the conversation (#712); the row it opens floats over
+           the conversation's bottom edge, so the bar never wraps for it. -->
+      <button v-if="modern && !isChat" type="button" class="bar-btn icon-btn find-toggle" data-find-toggle aria-label="Find in conversation"
+        :title="`Find in conversation (${findShortcut})`" :aria-keyshortcuts="findShortcut === '⌘F' ? 'Meta+F' : 'Control+F'" :aria-expanded="timeline?.findOpen ? 'true' : 'false'"
+        @click="timeline?.toggleFind()"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg></button>
       <!-- Files and Browser in one click on a wide view (#648); the menu has them where the bar is narrow. -->
       <button type="button" class="bar-btn icon-btn wide-only pane-toggle" data-bar-files :aria-pressed="workspace?.filesShown ? 'true' : 'false'"
         aria-label="Files" title="Files" @click="workspace?.filesShown ? workspace.closeFiles() : workspace?.openFiles()"><span aria-hidden="true">▤</span><span class="btn-text"> Files</span></button>
@@ -1087,6 +1091,19 @@ function interruptWorkspaceAgent() {
           @click="providerSwitch?.toggle()">{{ replacementPending ? 'Provider replacement…' : 'Switch provider…' }}</button>
         <button type="button" class="menu-item narrow-only" data-menu-closes data-open-files @click="workspace?.openFiles()">Files</button>
         <button v-if="browserRunning" type="button" class="menu-item narrow-only" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
+        <!-- The agent terminal or the shell under the conversation. Their toggles stood in the toolbar
+             above it until #712; the bar's view switch shows either full height, this keeps the split. -->
+        <template v-if="modern && !isChat">
+          <button type="button" class="menu-item" :class="{ on: terminalOpened && drawerKind === 'agent' }" data-menu-closes data-drawer-agent
+            :aria-pressed="terminalOpened && drawerKind === 'agent' ? 'true' : 'false'" @click="toggleDrawer('agent')">⌘ Terminal below conversation</button>
+          <button v-if="isLive && capabilities.canShell" type="button" class="menu-item" :class="{ on: terminalOpened && drawerKind === 'shell' }" data-menu-closes data-drawer-shell
+            :aria-pressed="terminalOpened && drawerKind === 'shell' ? 'true' : 'false'" @click="toggleDrawer('shell')">›_ Shell below conversation</button>
+        </template>
+        <div v-if="controlsAt === 'toolbar' && (showModelSwitch || showAutoApprove)" class="menu-controls" data-menu-session-controls>
+          <SessionModelSwitch v-if="showModelSwitch" placement="inline" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
+          <AutoApproveToggle v-if="showAutoApprove" placement="inline" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
+            :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
+        </div>
         <template v-if="capabilities.canManage">
           <button v-if="showMessages" type="button" class="menu-item" data-menu-closes data-send-message-toggle :class="{ on: sendOpen }"
             :aria-pressed="sendOpen ? 'true' : 'false'" @click="sendOpen = !sendOpen">✉ Messages<span v-if="visibleMessages.length" class="msg-badge" data-message-badge>{{ visibleMessages.length }}</span></button>
@@ -1162,6 +1179,8 @@ function interruptWorkspaceAgent() {
 /* Pointer targets are at least 24 px high (WCAG 2.2 target size, minimum). */
 .tabs button, .bar-btn { min-height: 26px; }
 .menu-item.narrow-only { display: none; }
+/* The model and auto approve of a Workspace without a composer, in ⋯ where the bar has no room (#712). */
+.menu-controls { display: none; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); }
 .warning { color: var(--warn); font-size: 12px; white-space: nowrap; }
 /* :deep, because some entries come from child components (SecretRestartNote, the startup failure). */
 .problems :deep(.menu-info) { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 13px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
@@ -1342,7 +1361,7 @@ function interruptWorkspaceAgent() {
    title, sized from zero, is what gives way. */
 @container session-view (max-width: 520px) {
   .wide-only { display: none; }
-  .menu-item.narrow-only { display: flex; }
+  .menu-item.narrow-only, .menu-controls { display: flex; }
   .session-bar { flex-wrap: wrap; row-gap: 6px; gap: 4px; }
   /* The title keeps a floor of about a fifth of the row (council S1): below it the name read "R…". */
   .bar-title, .nav-toggle { flex: 1 1 0; min-width: 30%; }

@@ -155,20 +155,42 @@ describe('session bar (#551)', () => {
   })
 
   it('gives a viewer the view switch, the read-only model and Files only', async () => {
+    // Twice: the bar's chip and the one in ⋯ for a phone each load it.
     mocks.api.sessionModels.mockResolvedValueOnce({ selected: 'model-a', switchMode: 'live', canSwitch: false, models: [] })
+      .mockResolvedValueOnce({ selected: 'model-a', switchMode: 'live', canSwitch: false, models: [] })
     wrapper = mountTerminal({ session: session({ accessRole: 'Viewer' }) })
     await flushPromises()
     const bar = barOnly(wrapper)
     expect(bar.querySelector('[data-share-toggle]')).toBeNull()
-    // No composer for a viewer: the model is read-only in the conversation's toolbar (#579).
-    expect(bar.querySelector('[data-model-switch]')).toBeNull()
+    // No composer for a viewer: the model is read-only in the session bar, and in ⋯ on a phone (#712).
     expect(wrapper.find('[data-workspace-composer]').exists()).toBe(false)
-    expect(wrapper.get('.conversation-toolbar').find('[data-model-readonly]').exists()).toBe(true)
+    expect(bar.querySelector('[data-model-readonly]')).not.toBeNull()
+    expect(wrapper.get('[data-menu-session-controls]').find('[data-model-readonly]').exists()).toBe(true)
+    expect(wrapper.find('.conversation-toolbar').exists()).toBe(false)
     expect(wrapper.find('[data-model-switch-toggle]').exists()).toBe(false)
     expect(wrapper.find('[data-auto-approve-toggle]').exists()).toBe(false)
     expect(bar.textContent).toContain('Read-only')
     const items = wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())
-    expect(items).toEqual(['Files'])
+    expect(items).toEqual(['Files', '⌘ Terminal below conversation'])
+  })
+
+  it('opens find from the bar and has no toolbar above the conversation (#712)', async () => {
+    wrapper = mountTerminal({ session: session({ accessRole: 'Viewer' }) })
+    await flushPromises()
+    expect(wrapper.find('.conversation-toolbar').exists()).toBe(false)
+    const toggle = wrapper.get('[data-session-bar] [data-find-toggle]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.attributes('aria-keyshortcuts')).toMatch(/^(Control|Meta)\+F$/)
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(wrapper.get('[data-find-input]').element)
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+    // The terminal views have no conversation to search.
+    await wrapper.findAll('.tabs button').find(button => button.text() === 'Terminal').trigger('click')
+    expect(wrapper.find('[data-find-toggle]').exists()).toBe(false)
   })
 
   it('gives a shared-link reader no account, model switch or management', async () => {
@@ -176,7 +198,7 @@ describe('session bar (#551)', () => {
     await flushPromises()
     expect(wrapper.find('[data-model-switch]').exists()).toBe(false)
     expect(wrapper.find('[data-share-toggle]').exists()).toBe(false)
-    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Files'])
+    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Files', '⌘ Terminal below conversation'])
   })
 
   it('shows the connection as a dot whose words are its accessible name', async () => {
