@@ -66,7 +66,7 @@ async function save() {
 
 <template>
   <div class="inline-secret">
-    <button v-if="!open" ref="trigger" type="button" :disabled="disabled" @click="toggle(true)">+ Add secret</button>
+    <button v-if="!open" ref="trigger" type="button" :disabled="disabled" @click="toggle(true)">+ New secret</button>
     <form v-else aria-label="Add secret" @submit.prevent="save" @keydown.esc.stop="!saving && toggle(false)">
       <div class="fields">
         <label>Name<input ref="first" v-model="name" required maxlength="64" :disabled="saving" autocomplete="off" /></label>

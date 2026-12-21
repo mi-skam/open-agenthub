@@ -13,7 +13,7 @@ const project = mode !== 'before' && await (await page.request.post('/api/projec
 await page.goto('http://127.0.0.1:5173')
 await page.locator('.task-btn').click()
 await page.getByLabel('Project', { exact: true }).waitFor()
-const add = page.getByRole('button', { name: '+ Add secret', exact: true })
+const add = page.getByRole('button', { name: '+ New secret', exact: true })
 const before = mode === 'before'
 if (before) assert.equal(await add.count(), 0)
 else {

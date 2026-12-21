@@ -646,3 +646,16 @@ A personal save adds a non-inheriting grant. Only an explicit project choice als
 existing project's selection, which can affect other sessions immediately. A failed second
 write keeps the saved entry available and warns the owner to check project access. Repeating
 the store write would create a second secret with the same name.
+
+## Keep granted secrets visible (#698)
+
+The session picker groups rows by the existing three-way level. Looking only at direct grants
+would hide project selections, while using the last saved effective list would keep revoked
+entries above the library until save. Filtering only the ungranted rows keeps every current
+choice visible during search, including namesakes whose IDs distinguish them.
+
+A single disclosure works for any library size. A threshold would make the controls move when
+a user adds one more secret. Search and expansion live only in the picker and reset on a move
+between groups. The search term can contain a secret name, so it stays out of saved preferences
+and drafts. The level control still makes the choice directly, avoiding a second Add step with
+an implicit inheritance default.
