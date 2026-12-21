@@ -33,13 +33,10 @@ function measure() {
     const textBox = { left: t.left, right: Math.min(t.right, text.right), top: t.top, bottom: t.bottom, width: Math.min(t.right, text.right) - t.left, height: t.height }
     const a = shown ? acts.getBoundingClientRect() : null
     const hits = [textBox.left + 2, textBox.right - 2].map(x => { const el = document.elementFromPoint(x, t.top + t.height / 2); return !!el && !el.closest('.acts') && li.contains(el) })
-    const buttons = shown ? [...acts.querySelectorAll('button')].map(b => {
+    const buttons = shown ? [...acts.querySelectorAll('button')].filter(b => b.getClientRects().length).map(b => {
       const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2
       let ok = true
-      for (let dx = -min / 2 + 1; dx <= min / 2 - 1; dx += 2) for (const dy of [-min / 2 + 1, 0, min / 2 - 1]) {
-        const el = document.elementFromPoint(cx + dx, cy + dy); if (!el || !b.contains(el)) ok = false
-      }
-      for (const dy of [-min / 2 + 1, min / 2 - 1]) for (const dx of [-min / 2 + 1, min / 2 - 1]) {
+      for (let dx = 1 - min / 2; dx < min / 2; dx++) for (let dy = 1 - min / 2; dy < min / 2; dy++) {
         const el = document.elementFromPoint(cx + dx, cy + dy); if (!el || !b.contains(el)) ok = false
       }
       return { label: b.getAttribute('aria-label') || b.title, w: Math.round(r.width), h: Math.round(r.height), target: ok }
@@ -74,14 +71,30 @@ function measure() {
     if (!s.touch) {
       // A mouse over the long-titled row: its actions appear, nothing around them moves.
       const row = page.locator(`[data-session-row="${SELECT}"]`)
-      const before = await page.evaluate(() => [...document.querySelectorAll('[data-session-row]')].map(li => li.getBoundingClientRect().top))
-      const other = page.locator('[data-session-row]').filter({ hasNot: page.locator(`[data-session-row="${SELECT}"]`) }).first()
-      await other.hover(); await page.waitForTimeout(300)
-      entry.hovered = (await page.evaluate(measure)).find(r => r.actionsShown && !r.active) || null
-      const after = await page.evaluate(() => [...document.querySelectorAll('[data-session-row]')].map(li => li.getBoundingClientRect().top))
-      entry.layoutShiftOnHover = before.some((y, i) => Math.abs(y - after[i]) > 0.5)
+      const geometry = () => [...document.querySelectorAll('[data-session-row], [data-session-pick], [data-session-row] .meta')].map(el => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return [x, y, width, height]
+      })
+      const before = JSON.stringify(await page.evaluate(geometry))
+      await row.hover(); await page.waitForTimeout(300)
+      entry.hovered = (await page.evaluate(measure)).find(r => r.active)
+      entry.layoutShiftOnHover = before !== JSON.stringify(await page.evaluate(geometry))
       await page.screenshot({ path: `${OUT}/${shot}-hover.png` })
-      await row.hover(); await page.waitForTimeout(200)
+      await page.mouse.move(900, 600)
+      await row.locator('[data-session-pick]').focus()
+      await page.keyboard.press('Tab')
+      await page.waitForTimeout(300)
+      entry.focused = (await page.evaluate(measure)).find(r => r.active)
+      entry.layoutShiftOnFocus = before !== JSON.stringify(await page.evaluate(geometry))
+      await page.screenshot({ path: `${OUT}/${shot}-focus.png` })
+      const more = row.locator('[aria-label="More session actions"]')
+      if (await more.count()) {
+        await more.focus()
+        await page.keyboard.press('Enter')
+        entry.menu = (await page.evaluate(measure)).find(r => r.active).buttons
+        await page.screenshot({ path: `${OUT}/${shot}-menu.png` })
+        await page.keyboard.press('Escape')
+      }
     }
     results.push(entry)
     const sel = rows.find(r => r.active)

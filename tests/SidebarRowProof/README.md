@@ -55,3 +55,8 @@ the drawer open. It tabs from the session search through the sidebar and checks:
 ```bash
 CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 OUT=<dir> SIDE=after node keyboard.cjs
 ```
+
+For #678 select a long title **without a description** so the status is directly below it.
+The desktop run measures the same selected row at rest, under the mouse and with keyboard
+focus. It compares all row, title button and metadata rectangles and samples every interior
+pixel of each target. With the new disclosure it also captures the open menu and its hit tests.
