@@ -37,7 +37,7 @@ function paste(event) {
 }
 
 async function save() {
-  if (saving.value || duplicate.value || !name.value.trim() || !value.value) return
+  if (props.disabled || saving.value || duplicate.value || !name.value.trim() || !value.value) return
   saving.value = true
   error.value = ''
   const project = projectScope.value && props.project
@@ -59,7 +59,7 @@ async function save() {
     emit('created', secret, updated)
     toggle(false)
   } catch (e) {
-    error.value = e.status === 400 ? e.message : 'Could not confirm the save. Check Settings → Secrets before retrying.'
+    error.value = e.status === 400 ? e.message : 'Could not confirm the save. Check Secrets in Settings before retrying.'
   } finally { saving.value = false }
 }
 </script>
@@ -67,7 +67,7 @@ async function save() {
 <template>
   <div class="inline-secret">
     <button v-if="!open" ref="trigger" type="button" :disabled="disabled" @click="toggle(true)">+ Add secret</button>
-    <form v-else @submit.prevent="save" @keydown.esc.stop="!saving && toggle(false)">
+    <form v-else aria-label="Add secret" @submit.prevent="save" @keydown.esc.stop="!saving && toggle(false)">
       <div class="fields">
         <label>Name<input ref="first" v-model="name" required maxlength="64" :disabled="saving" autocomplete="off" /></label>
         <label>Delivered as<select v-model="delivery" :disabled="saving">
@@ -83,7 +83,7 @@ async function save() {
       </div>
       <p v-if="duplicate" role="alert">This session already receives that name with the same delivery.</p>
       <p v-else-if="!value" class="hint">Enter a value to save the secret.</p>
-      <p class="hint">Saved immediately in Settings → Secrets, even if you cancel.
+      <p class="hint">Saved immediately in Settings &gt; Secrets, even if you cancel.
         <strong v-if="projectScope">Sessions following this project and their children will receive it.</strong>
         <template v-else>Only this session will receive it by default.</template>
       </p>

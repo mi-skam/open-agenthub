@@ -10,6 +10,7 @@ import {
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
 import RepoPicker from './RepoPicker.vue'
 import GitPatPicker from './GitPatPicker.vue'
+import { sessionCapabilities } from '../lib/access.js'
 import InlineSecret from './InlineSecret.vue'
 import { useInlineSecret } from '../lib/inline-secret.js'
 import SecretGrantsPicker from './SecretGrantsPicker.vue'
@@ -239,7 +240,7 @@ async function save() {
         <SystemPromptField v-model="f.systemPrompt" :readonly="scheduled"
           readonly-hint="Fixed by the CronJob spec — delete and recreate the session to change it." />
         <div class="field last"><label>Project</label><select v-model="f.projectId" :disabled="secretOpen"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
-        <InlineSecret v-if="secretsLoaded && !scheduled && !session.sharedBy" v-model:open="secretOpen"
+        <InlineSecret v-if="secretsLoaded && !scheduled && sessionCapabilities(session).canManage && !session.sharedBy" v-model:open="secretOpen"
           :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
         <SecretGrantsPicker v-if="!scheduled" v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
           :in-project="!!selectedProject" :options="storedSecrets" :effective="session.effectiveSecrets || []" />
