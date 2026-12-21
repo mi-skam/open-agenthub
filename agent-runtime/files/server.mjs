@@ -53,6 +53,19 @@ const MIME = new Map([
 const IMAGE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const TEXT = new Set(['text/plain', 'text/markdown']);
 
+/**
+ * A display name without an extension takes the source's. The backend types a file by its name
+ * alone, so "Login screen" for a PNG was stored as an opaque download with no preview — present_file
+ * then "worked" and showed the user nothing. A name with an extension is left as the agent wrote it.
+ */
+function withSourceExtension(name, source) {
+  const extension = path.extname(source);
+  if (path.extname(name) || !extension) return name;
+  const extended = `${name}${extension}`;
+  if (extended.length > 255) throw new Error('invalid_file_name');
+  return extended;
+}
+
 function metadata(value) {
   const structuredContent = value;
   return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
@@ -81,7 +94,7 @@ export function createFilesToolHandlers(options = {}) {
   async function uploadPath(input) {
     await fs.promises.mkdir(managedRoot, { recursive: true, mode: 0o700 });
     const source = await allowedSource(input.path, { workspace, managedRoot });
-    const name = safeDisplayName(input.displayName ?? path.basename(source));
+    const name = withSourceExtension(safeDisplayName(input.displayName ?? path.basename(source)), source);
     const mimeType = MIME.get(path.extname(name).toLowerCase()) ?? 'application/octet-stream';
     const staging = path.join(managedRoot, '.outgoing');
     await fs.promises.mkdir(staging, { recursive: true, mode: 0o700 });
@@ -316,8 +329,7 @@ export function createFilesServer(options = {}) {
     server.registerTool(name, { description: descriptions[name], inputSchema: schemas[name] }, async input => {
       try { return await handlers[name](input ?? {}); }
       catch (error) {
-        const code = safeError(error);
-        return { content: [{ type: 'text', text: JSON.stringify({ error: code }) }], isError: true };
+        return { content: [{ type: 'text', text: JSON.stringify(describeError(error)) }], isError: true };
       }
     });
   }
@@ -334,6 +346,51 @@ function safeError(error) {
     // refuses a file for being large — it reports the path instead.
     'unsupported_file_type', 'file_not_found', 'file_too_large'];
   return stable.find(code => message.includes(code)) ?? (/files_backend_http_\d{3}/.exec(message)?.[0]) ?? 'files_operation_failed';
+}
+
+// What the agent can do about each failure. Keyed by the backend's own code where it sent one,
+// since the same status means different things: a 400 is a refused name at reserve and a refused
+// content at complete. Wording only — nothing here comes from the request or the response.
+const HINTS = {
+  unsupported_file_type: 'The backend refused the file name. Use a plain name with an extension '
+    + 'and without control characters.',
+  content_type_mismatch: 'The file\'s content does not match its extension. Keep the extension of '
+    + 'the real format (e.g. .png for a PNG) in displayName, or leave displayName out.',
+  file_too_large: 'The file is larger than this instance allows for its type '
+    + '(list_display_capabilities shows the limits).',
+  session_file_count_exceeded: 'This session has reached its file limit. Ask the user to delete files '
+    + 'in the Files pane, or present one of the existing files by fileId (list_files).',
+  session_file_bytes_exceeded: 'This session has reached its storage limit. Ask the user to delete '
+    + 'files in the Files pane, or present one of the existing files by fileId (list_files).',
+  file_not_found: 'No such file in this session. Take a fileId from list_files or upload_file.',
+  file_not_ready: 'The file has not finished uploading. Upload it again with present_file and a path.',
+  file_is_preview: 'That id is a generated preview, not a file. Present the original file\'s id.',
+  temporary_storage_unavailable: 'Files are kept on the session pod here and it is not reachable yet. '
+    + 'Try again in a moment.',
+  storage_verification_failed: 'The upload did not arrive intact. Try again.',
+  file_source_not_allowed: 'path must be an existing file under the workspace or the managed files '
+    + 'directory, and not a credential file.',
+  invalid_file_name: 'displayName must be a file name of at most 255 characters.'
+};
+const STATUS_HINTS = {
+  401: 'The backend did not accept this session\'s token; the session may have been restarted.',
+  403: 'This session may not change its files.',
+  413: HINTS.file_too_large
+};
+
+/**
+ * The tool's error result. `error` keeps the vocabulary agents and the tests already know; the
+ * backend's code, the failed step and a hint say what to do next instead of a bare status.
+ */
+export function describeError(error) {
+  const result = { error: safeError(error) };
+  if (error instanceof Error && typeof error.code === 'string') result.code = error.code;
+  if (error instanceof Error && typeof error.step === 'string') result.step = error.step;
+  const status = error instanceof Error && Number.isInteger(error.status) ? error.status : undefined;
+  const hint = HINTS[result.code] ?? HINTS[result.error] ?? STATUS_HINTS[status]
+    ?? (status >= 500 ? 'The backend failed; try again.' : undefined);
+  if (hint) result.hint = hint;
+  return result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

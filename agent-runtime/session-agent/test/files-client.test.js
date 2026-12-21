@@ -79,3 +79,26 @@ test('files client reports a refused project file by status', async () => {
   await assert.rejects(() => client.projectContentStream('sib1', 'a'.repeat(32)), /files_backend_http_404/);
   await assert.rejects(() => client.projectFiles('sib1'), /files_backend_http_404/);
 });
+
+test('files client carries the backend code, status and step of a refused call', async () => {
+  const { FilesBackendClient } = await import('../../files/client.mjs');
+  const client = new FilesBackendClient(env, async url => {
+    if (url.endsWith('/files/reserve'))
+      return response(JSON.stringify({ code: 'unsupported_file_type', message: 'unsupported_file_type' }), 400);
+    if (url.endsWith('/complete'))
+      return response(JSON.stringify({ code: 'Not a code: secret-token', message: 'x' }), 400);
+    if (url.endsWith('/presentation')) return new Response('<html>proxy error</html>', { status: 502 });
+    return response(JSON.stringify({ code: 'session_file_count_exceeded' }), 409);
+  });
+
+  await assert.rejects(() => client.reserve({ name: 'a.png', mimeType: 'image/png', size: 1 }), error =>
+    error.message === 'files_backend_http_400' && error.code === 'unsupported_file_type' &&
+    error.status === 400 && error.step === 'reserve');
+  // Only a snake_case word passes; anything else could carry text the agent must not see.
+  await assert.rejects(() => client.complete('a'.repeat(32)), error =>
+    error.message === 'files_backend_http_400' && error.code === undefined && error.step === 'complete');
+  await assert.rejects(() => client.present('a'.repeat(32)), error =>
+    error.message === 'files_backend_http_502' && error.code === undefined && error.step === 'present');
+  await assert.rejects(() => client.upload({ kind: 'proxy', url: '/x' }, 'abc', 'image/png'), error =>
+    error.code === 'session_file_count_exceeded' && error.step === 'upload');
+});
