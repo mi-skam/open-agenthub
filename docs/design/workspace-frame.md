@@ -281,3 +281,34 @@ bar with warnings, then checks the open popover separately so it cannot hide a m
 - **Ctrl+C ends the turn for Claude.** The Claude driver selects it for Stop (#704). Claude cancels the
   turn without a Stop hook, and the driver counted only Escape, so Stop and "Working…" stayed
   until the next prompt. That bug predates #686; the hidden-when-idle Stop made it visible.
+
+## The suggestion and its accept button inside the field (#703)
+
+The terminal Workspace shows Claude's own next-prompt prediction as grey text in the empty field,
+with the hint "→ or Tab to accept suggestion". The hint was a line of its own between the field
+and the control row, so the field, the card and the form moved 16 px each time a prediction came
+or went, at 1440 and at 390 px alike.
+
+- **The accept button sits at the right end of the empty field.** A suggestion shows only while
+  the field is empty, so that width is free at every screen size and with any set of controls.
+  The suggestion and the button are an overlay on the field. Neither changes its height: the
+  button is drawn at 24 px with a pointer (the field's own height) and 32 px on a touch screen
+  (inside the 44 px touch field), and its hit area reaches 24 and 44 px.
+- **It is a button, "Tab: accept".** A tap is the only way to accept on a touch screen without a
+  keyboard. Like Tab and Right Arrow, it puts the suggestion into the draft and sends nothing. It
+  is out of the tab order, because from the field Tab itself accepts.
+- **The suggestion is one line with an ellipsis.** Wrapped, a long one ran over the control row.
+  Accepting puts the whole text in, and the field grows as it does for typed text.
+- **A screen reader gets the suggestion as the field's description** ("Suggested message: …"),
+  and one always-mounted status says "Right Arrow or Tab accepts it". A live region inserted
+  together with its text is often not read, which is what happened to the old `v-if` line.
+- Rejected: *reserving the line while no prediction shows.* It holds still, but costs every
+  composer 16 px of conversation for a hint that is usually absent.
+- Rejected: *the hint in the control row's flexible gap* (the first version of #706). Nothing
+  moved, but on a phone with the microphone the gap was about 4 px wide, so the hint was cut to
+  nothing (review of #706). Reserving a minimum width there takes it from the model chip in every
+  session, including runtimes that never offer a prediction.
+
+`tests/SuggestionHintProof` measures the form, card, field, row and every control with the
+suggestion shown and after Escape dismissed it, hit-tests the button and taps it. The live
+Claude CLI produces the prediction, with dictation on and a long model name.
