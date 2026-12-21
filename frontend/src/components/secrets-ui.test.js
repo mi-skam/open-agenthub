@@ -309,3 +309,56 @@ describe('sharing a session', () => {
     expect(wrapper.get('[data-share-secrets-note]').text()).toContain('~/.secrets')
   })
 })
+
+describe('inline secret creation', () => {
+  const project = { id: 'p1', name: 'Ops', secretIds: ['s1'] }
+  const session = { id: 'x', title: 'X', mode: 'Interactive', agent: 'Claude', authMode: 'Subscription',
+    policy: { allowedTools: [], allowedMcpTools: [], allowedCommands: [] }, repos: [], projectId: 'p1' }
+
+  async function fill(wrapper) {
+    await wrapper.get('.inline-secret button').trigger('click')
+    expect(wrapper.get('[data-submit]').element.disabled).toBe(true)
+    await wrapper.get('.inline-secret input').setValue('NEW_TOKEN')
+    expect(wrapper.get('.inline-secret .primary').element.disabled).toBe(true)
+    await wrapper.get('.inline-secret input[type=password]').setValue('typed-only-here')
+  }
+
+  it('keeps a narrowed selection through a poll and sends only the new id', async () => {
+    const wrapper = mount(EditSessionDialog, { props: { session, projects: [project] }, ...mountOptions })
+    await flushPromises()
+    await wrapper.get('[data-secret-grant="s1"] [data-grant-level="none"]').trigger('click')
+    await fill(wrapper)
+    await wrapper.setProps({ projects: [{ ...project }] })
+    await wrapper.get('.inline-secret form').trigger('submit')
+    await flushPromises()
+    expect(mocks.api.updateProject).not.toHaveBeenCalled()
+    expect(wrapper.find('input[type=password]').exists()).toBe(false)
+    await wrapper.get('[data-submit]').trigger('click')
+    await flushPromises()
+    const payload = mocks.api.updateSession.mock.calls[0][1]
+    expect(payload.secretIds).toEqual([])
+    expect(payload.secretGrants).toEqual([{ secretId: 's3', inheritToChildren: false }])
+    expect(JSON.stringify(payload)).not.toContain('typed-only-here')
+  })
+
+  it('keeps one saved entry and warns if the project update fails', async () => {
+    mocks.api.updateProject.mockRejectedValueOnce(new Error('Conflict'))
+    const wrapper = mount(NewSessionDialog, { props: { projects: [project] }, ...mountOptions })
+    await flushPromises()
+    await wrapper.get('[aria-label="Project"]').setValue('p1')
+    await fill(wrapper)
+    await wrapper.findAll('.inline-secret select')[1].setValue('true')
+    await wrapper.get('.inline-secret form').trigger('submit')
+    await flushPromises()
+    expect(mocks.api.updateProject).toHaveBeenCalledWith('p1', { secretIds: ['s1', 's3'] })
+    expect(wrapper.get('.inline-secret [role=alert]').text()).toContain('Check Projects')
+    expect(wrapper.get('[data-secret-grant="s3"] [aria-checked=true]').text()).toBe('This session')
+    expect(mocks.api.upsertSecret).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['Viewer', 'Collaborator'])('does not offer inline creation to a %s', async accessRole => {
+    const wrapper = mount(EditSessionDialog, { props: { session: { ...session, accessRole }, projects: [project] }, ...mountOptions })
+    await flushPromises()
+    expect(wrapper.find('.inline-secret').exists()).toBe(false)
+  })
+})
