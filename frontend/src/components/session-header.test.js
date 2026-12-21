@@ -171,7 +171,7 @@ describe('session bar (#551)', () => {
     expect(wrapper.find('[data-auto-approve-toggle]').exists()).toBe(false)
     expect(bar.textContent).toContain('Read-only')
     const items = wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())
-    expect(items).toEqual(['Files', '⌘ Terminal below conversation'])
+    expect(items).toEqual(['Find in conversation', 'Files', '⌘ Terminal below conversation'])
   })
 
   it('opens find from the bar and has no toolbar above the conversation (#712)', async () => {
@@ -188,6 +188,14 @@ describe('session bar (#551)', () => {
     await toggle.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-conversation-find]').exists()).toBe(false)
+    // On a phone the same row opens from ⋯, and Escape then returns focus to ⋯.
+    await wrapper.get('[data-session-menu-toggle]').trigger('click')
+    await wrapper.get('[data-find-menu]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-find-input]').element)
+    await wrapper.get('[data-find-input]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-session-menu-toggle]').element)
     // The terminal views have no conversation to search.
     await wrapper.findAll('.tabs button').find(button => button.text() === 'Terminal').trigger('click')
     expect(wrapper.find('[data-find-toggle]').exists()).toBe(false)
@@ -198,7 +206,7 @@ describe('session bar (#551)', () => {
     await flushPromises()
     expect(wrapper.find('[data-model-switch]').exists()).toBe(false)
     expect(wrapper.find('[data-share-toggle]').exists()).toBe(false)
-    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Files', '⌘ Terminal below conversation'])
+    expect(wrapper.get('[data-session-menu-panel]').findAll('button').map(b => b.text())).toEqual(['Find in conversation', 'Files', '⌘ Terminal below conversation'])
   })
 
   it('shows the connection as a dot whose words are its accessible name', async () => {

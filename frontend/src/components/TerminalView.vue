@@ -1003,8 +1003,9 @@ function interruptWorkspaceAgent() {
       </template>
       <span class="bar-gap"></span>
       <!-- Find moved here from the toolbar above the conversation (#712); the row it opens floats over
-           the conversation's bottom edge, so the bar never wraps for it. -->
-      <button v-if="modern && !isChat" type="button" class="bar-btn icon-btn find-toggle" data-find-toggle aria-label="Find in conversation"
+           the conversation's bottom edge. Below 520 px it is in ⋯: as a 44 px button here it wrapped
+           the bar for the owner, a Viewer and a share link alike. -->
+      <button v-if="modern && !isChat" type="button" class="bar-btn icon-btn find-toggle wide-only" data-find-toggle aria-label="Find in conversation"
         :title="`Find in conversation (${findShortcut})`" :aria-keyshortcuts="findShortcut === '⌘F' ? 'Meta+F' : 'Control+F'" :aria-expanded="timeline?.findOpen ? 'true' : 'false'"
         @click="timeline?.toggleFind()"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
           stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg></button>
@@ -1069,6 +1070,10 @@ function interruptWorkspaceAgent() {
             <span v-for="secret in effectiveSecrets" :key="secret.id" class="menu-meta" :data-session-secret="secret.id"><code>{{ secret.name }}</code> · {{ secret.delivery }} · {{ secret.provenance }} · {{ secret.inheritToChildren ? 'inherits to children' : 'this session only' }}</span>
           </details>
         </div>
+        <!-- First on a phone, where the bar has no room for find's own button (#712). -->
+        <button v-if="modern && !isChat" type="button" class="menu-item narrow-only" data-find-menu
+          @click="sessionMenu.close({ refocus: true }); timeline?.openFind()"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>Find in conversation</button>
         <!-- Where the bar is too narrow to hold them, the session's own actions are in here rather
              than pushing the bar onto a second line; CSS displays one of each pair. -->
         <template v-if="capabilities.canManage">

@@ -320,10 +320,16 @@ history", ⌘ Terminal, ›_ Shell and "Find in conversation…". The view switc
 already leads to the terminal and the shell, so the strip cost a line of conversation for a label
 and a search field. It is gone; each thing it held has a new place:
 
-- **Find** is a magnifier in the session bar, shown while the Workspace view is on, and Ctrl+F
-  (⌘F on a Mac) while the conversation is on screen. It opens a row floating over the
-  conversation's bottom edge — field, "n of m", older and newer, close — so nothing moves when it
-  opens or closes, and on a phone the bar does not gain a control that wraps it. Enter steps to the
+- **Find** is a magnifier in the session bar, shown while the Workspace view is on, the first
+  entry of ⋯ below 520 px, and Ctrl+F (⌘F on a Mac) while the conversation is on screen. It opens
+  a row floating over the conversation's bottom edge — field, "n of m", older and newer, close —
+  so nothing moves when it opens or closes.
+- **Decision: below 520 px find is in ⋯, not a button in the bar.** Measured at 390 px in
+  Chromium, a 44 px magnifier wrapped the bar to two rows for the owner (☰ with the title, three
+  view tabs, ⋯), a Viewer and a share link (both with "Read-only"); the second row cost 36 px of
+  conversation, more than the toolbar gave back. Keeping it in one row would have taken the title
+  below its 30 % floor (council S1). Pause, Share, Files and Browser already move into ⋯ at the
+  same width; find is the first entry there, and Escape returns focus to ⋯. Enter steps to the
   older match, Shift+Enter to the newer one (also ↑ and ↓), Escape closes and gives focus back. The
   controls use the composer's tokens: 26 px drawn and 24 px hit with a mouse, 32 drawn and 44 hit
   by touch.
@@ -351,7 +357,7 @@ Rejected:
 - *Find in the composer row.* A Viewer, a stopped session and an autonomous one have no composer,
   and the composer row is already full on a phone (#665).
 - *A find field in the bar itself.* At 390 px the bar holds ☰ with the title, the view switch and
-  ⋯; a field there would wrap it or shrink the title to a letter (council S1).
+  ⋯; even the magnifier alone wrapped it (above).
 - *The find row above the conversation, under the banners.* It would push the conversation down
   while open, the jump the owner asked to avoid, and open far from the button that opened it.
 - *Keeping the filter as well.* Two modes for one field; the counted step-through covers what the

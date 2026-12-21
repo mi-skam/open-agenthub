@@ -103,15 +103,16 @@ async function tap(cdp, page, selector) {
 const countText = page => page.locator('[data-find-count]').textContent().catch(() => null)
 const focusId = page => page.evaluate(() => {
   const el = document.activeElement
-  return el?.hasAttribute('data-find-input') ? 'find-input' : el?.hasAttribute('data-find-toggle') ? 'find-toggle' : el?.tagName
+  return el?.hasAttribute('data-find-input') ? 'find-input' : el?.hasAttribute('data-find-toggle') ? 'find-toggle'
+    : el?.matches('[data-session-bar] [data-session-menu-toggle]') ? 'menu-toggle' : el?.tagName
 })
 
 async function findChecks(page, cdp, label, width) {
   const phone = width < 500
   const name = `${side}-${label}`
   const before = await layout(page)
-  // Open: by touch on a phone, by mouse otherwise.
-  if (phone) await tap(cdp, page, '[data-find-toggle]')
+  // Open: on a phone by touch from ⋯ (the bar has no room for its own button), by mouse otherwise.
+  if (phone) { await tap(cdp, page, '[data-session-bar] [data-session-menu-toggle]'); await tap(cdp, page, '[data-find-menu]') }
   else await page.locator('[data-find-toggle]').click()
   await page.waitForTimeout(300)
   const opened = await layout(page)
@@ -150,7 +151,7 @@ async function findChecks(page, cdp, label, width) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(250)
   check(!(await page.locator('[data-conversation-find]').count()), `${name}: Escape closes find`)
-  check(await focusId(page) === 'find-toggle', `${name}: focus back on the bar button`, await focusId(page))
+  check(await focusId(page) === (phone ? 'menu-toggle' : 'find-toggle'), `${name}: focus back on the button that opened find`, await focusId(page))
   const closed = await layout(page)
   check(closed.conversation?.top === before.conversation?.top && closed.conversation?.height === before.conversation?.height, `${name}: conversation back where it was`)
   // Keyboard: Ctrl+F from the conversation (⌘F on a Mac; the emulated platform is Linux).
@@ -204,12 +205,12 @@ async function findChecks(page, cdp, label, width) {
           check(!l.toolbar, `${name}: no toolbar above the conversation`)
           check(l.barRows === 1, `${name}: bar in one row`, String(l.barRows))
           if (view === 'terminal-ws') {
-            check(l.findToggle, `${name}: find button in the bar`)
+            check(width < 500 ? !l.findToggle : l.findToggle, `${name}: find button in the bar from 520 px, in ⋯ below`)
             if (scheme === 'light' || who === 'alice') await findChecks(page, cdp, `${width}-${scheme}-${who}-${view}`, width)
           }
           // The menu holds the drawer toggles now; one screenshot of it per role and width.
           if (scheme === 'dark' && view === 'terminal-ws') {
-            await page.locator('[data-session-menu-toggle]').filter({ visible: true }).first().click()
+            await page.locator('[data-session-bar] [data-session-menu-toggle]').click()
             await page.waitForTimeout(300)
             await page.screenshot({ path: path.join(out, name + '-menu.png') })
             check(await page.locator('[data-drawer-agent]').filter({ visible: true }).count() === 1, `${name}: terminal drawer toggle in ⋯`)
@@ -217,7 +218,7 @@ async function findChecks(page, cdp, label, width) {
           }
         }
       }
-    } catch (e) { failures.push(`${width}-${scheme}-${who}: ${String(e).slice(0, 300)}`) }
+    } catch (e) { await page.screenshot({ path: path.join(out, `${side}-${width}-${scheme}-${who}-error.png`) }).catch(() => {}); failures.push(`${width}-${scheme}-${who}: ${String(e).slice(0, 1200)}`) }
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   fs.writeFileSync(path.join(out, `${side}-results.json`), JSON.stringify({ results, failures }, null, 1))
