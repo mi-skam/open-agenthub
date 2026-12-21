@@ -42,6 +42,7 @@ public static class SchemaScript
         "McpClientStore",
         "McpServerStore",
         "McpSigningKeyStore",
+        "OnboardingStore",
         "OwnerHandoverStore",
         "PermissionStore",
         "PortGrantStore",

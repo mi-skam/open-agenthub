@@ -23,7 +23,8 @@ import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
 
 const emit = defineEmits(['project-updated', 'close', 'created'])
-const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] } })
+// initialPrompt/initialMode: a task handed over by the getting-started guide (#692).
+const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' } })
 
 const MODES = [
   { key: 'Interactive', hint: 'watch & reply' },
@@ -50,9 +51,9 @@ const ephemeralSaveToLibrary = ref(false)
 const form = ref({
   title: '',
   description: '',
-  mode: 'Interactive',
+  mode: props.initialMode === 'Scheduled' ? 'Scheduled' : 'Interactive',
   uiMode: preferredUi(),
-  prompt: '',
+  prompt: props.initialPrompt,
   systemPrompt: '',
   schedule: '0 6 * * 1-5',
   projectId: '',

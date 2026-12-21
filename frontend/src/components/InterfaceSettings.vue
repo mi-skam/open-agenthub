@@ -1,9 +1,11 @@
 <script setup>
 import { config } from '../auth.js'
-import { ref } from 'vue'
+import { inject, ref } from 'vue'
 import { preferredUi, savePreferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
 import { saveThemePreference, themePreference, THEME_OPTIONS } from '../lib/theme.js'
 
+// Provided by the app shell; absent where this pane is rendered on its own (tests).
+const openGuide = inject('openGuide', null)
 const selected = ref(preferredUi())
 const saved = ref(false)
 const error = ref('')
@@ -51,6 +53,11 @@ function chooseTheme() {
     <p v-if="config.dictationMode === 'hub'">Recordings go through the hub to your administrator’s transcription service, which may be external.</p>
     <p v-else-if="config.dictationMode === 'browser'">Browser speech recognition is enabled. Your browser’s speech service processes audio and may send it to the browser vendor.</p>
     <p v-else>The microphone is hidden because your administrator has not enabled dictation on this hub.</p>
+    <template v-if="openGuide">
+      <h4>Getting started</h4>
+      <p>The guide shows what agents can do for you, how to sign in to your AI account and how agents work together as a team.</p>
+      <button type="button" data-open-guide @click="openGuide()">Show the getting-started guide</button>
+    </template>
   </div>
 </template>
 <style scoped>
