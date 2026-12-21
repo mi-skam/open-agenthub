@@ -33,7 +33,7 @@ UI=https://$IP:5173 PROOF_ISSUER=https://$IP:5173/__identity node identity.mjs &
 (cd ../../frontend && npx vite --config ../tests/OnboardingProof/vite.config.mjs &)
 sleep 10   # the backend validates the OIDC metadata at start, through Vite
 UI=https://$IP:5173 node backend.mjs $S/be/AgentHub.Api.dll &
-CALLBACK_TOKEN_CMD="psql -h 127.0.0.1 -p 54329 -U postgres onboarding692 -At -c \"select id||'|'||callback_token||'|'||title from sessions where owner='carol'\"" \
+KUBE_URL=https://127.0.0.1:16443 KUBE_TOKEN=admintoken NODE_EXTRA_CA_CERTS=<k8s rig>/ca.crt \
 NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 UI=https://$IP:5173 \
 OUT=$HOME/rig/shots/final USER_NAME=carol DEMOS=1 node shots.cjs
 ```

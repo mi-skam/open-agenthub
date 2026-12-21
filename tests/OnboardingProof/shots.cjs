@@ -6,12 +6,12 @@
 // Run: NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 \
 //      OUT=<dir> USER_NAME=bob [DEMOS=1] [THEMES=light,dark] [WIDTHS=1440,768,390] node shots.cjs
 // DEMOS=1 also starts both demo sessions once (light, 1440) and shows the assistant's question in
-// Needs you; it needs CALLBACK_TOKEN_CMD, a shell command printing "<sessionId> <callbackToken>"
-// lines for the user's sessions, so the question is posted the way the in-pod MCP server does.
+// Needs you. The question is posted the way the in-pod MCP server does, with the callback token
+// read from the demo pod's spec on the rig's kube-apiserver: KUBE_URL, KUBE_TOKEN (and
+// NODE_EXTRA_CA_CERTS for the rig's CA).
 const { chromium } = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
-const { execSync } = require('node:child_process')
 
 const UI = process.env.UI, OUT = process.env.OUT, USER_NAME = process.env.USER_NAME || 'bob'
 const THEMES = (process.env.THEMES || 'light,dark').split(',')
@@ -76,6 +76,7 @@ async function measure(page, width) {
   console.log('auto-open on first visit:', JSON.stringify(results.at(-1)))
 
   const runDemos = process.env.DEMOS === '1'
+  const demoIds = {}
   for (const theme of THEMES) for (const width of WIDTHS) {
     await view(theme, width)
     await page.goto(UI + '/getting-started')
@@ -98,6 +99,7 @@ async function measure(page, width) {
             await page.waitForSelector('[data-guide-return]', { timeout: 30000 })
             await sleep(2500)
             await shot(`${key}-${i + 1}-demo-session`, theme, width)
+            demoIds[key] = decodeURIComponent(new URL(page.url()).pathname.split('/')[2] || '')
             await page.click('[data-guide-return-open]')
             await page.waitForSelector('[data-onboarding-guide]')
             await shot(`${key}-${i + 1}-demo-running`, theme, width)
@@ -117,11 +119,12 @@ async function measure(page, width) {
     }
     if (runDemos && theme === 'light' && width === 1440) {
       // The assistant demo's question, posted as the in-pod MCP server does, shows in Needs you.
-      const lines = execSync(process.env.CALLBACK_TOKEN_CMD, { encoding: 'utf8' }).trim().split('\n')
-      for (const line of lines) {
-        const [id, token, title] = line.split('|')
-        if (title !== 'Demo · Assistant') continue
-        const res = await fetch(`${process.env.BACKEND || 'http://127.0.0.1:8080'}/internal/sessions/${id}/decisions`, {
+      const id = demoIds.assistant
+      const pod = await (await fetch(`${process.env.KUBE_URL}/api/v1/namespaces/agenthub-sessions/pods/session-${encodeURIComponent(id)}`,
+        { headers: { Authorization: `Bearer ${process.env.KUBE_TOKEN}` } })).json()
+      const token = pod.spec.containers.flatMap(c => c.env || []).find(e => e.name === 'AGENTHUB_CALLBACK_TOKEN')?.value
+      {
+        const res = await fetch(`${process.env.BACKEND || 'http://127.0.0.1:8080'}/internal/sessions/${encodeURIComponent(id)}/decisions`, {
           method: 'POST', headers: { 'X-Agent-Token': token, 'Content-Type': 'application/json' },
           body: JSON.stringify({ question: 'Which of these do you want first?', options: ['A short research summary', 'A draft e-mail', 'A weekly to-do list'], allowText: true })
         })
