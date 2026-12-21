@@ -1,13 +1,14 @@
 <script setup>
-// The round Send button of both composers (#665, owner): a paper plane and no word, at every
-// width. The parent names it (aria-label and title: "Send", "Queue", "Sending…"); queue adds a
-// small dot for a message that will wait until the agent is ready.
+// The round Send button of both composers (#665, owner): no word, at every width, and a plain
+// up-arrow in place of the paper plane (#686, owner). The parent names it (aria-label and title:
+// "Send", "Queue", "Sending…"); queue adds a small dot for a message that will wait until the
+// agent is ready.
 defineProps({ queue: Boolean })
 </script>
 <template>
   <button class="primary composer-send">
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-      stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3ZM10 13l5-5" /></svg>
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+      stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
     <span v-if="queue" class="queue-mark" aria-hidden="true"></span>
   </button>
 </template>

@@ -1,6 +1,7 @@
 <script setup>
 import ComposerIconButton from './ComposerIconButton.vue'
 import ComposerSendButton from './ComposerSendButton.vue'
+import ComposerStopButton from './ComposerStopButton.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { workspaceDrafts as drafts, workspaceQueues as queues } from '../../lib/session-drafts.js'
 import { completeCommand, leadingCommand, rankCommands, slashQuery } from '../../lib/slash-commands.js'
@@ -10,6 +11,7 @@ import VoiceInput from './VoiceInput.vue'
 import ChatAttachments from '../ChatAttachments.vue'
 // enabled: the agent takes input now. queueable: it will soon — the pod is starting or resuming,
 // or the agent socket is not connected yet — so a message is held and sent once enabled (#115).
+// working: a turn runs (or waits for an approval or answer inside it), so Stop has something to stop.
 // loadCommands: resolves to the agent's slash commands ({ commands: [...] }); absent, or failing
 // (an older runtime, a shared link), the composer offers no completion and still sends.
 // attach: resolves uploaded file ids to the paths the session agent materialized them at, which
@@ -21,7 +23,7 @@ const phone = ref(!!phoneQuery?.matches)
 const onPhoneChange = event => { phone.value = event.matches }
 phoneQuery?.addEventListener?.('change', onPhoneChange)
 onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', onPhoneChange))
-const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, queueable: Boolean, disabledHint: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
+const props = defineProps({ dictation: String, sessionId: String, enabled: Boolean, working: Boolean, queueable: Boolean, disabledHint: String, suggestion: String, send: Function, interrupt: Function, loadCommands: Function, attach: Function })
 // sent: a message reached the agent's terminal; the view follows it until the agent takes it (#153).
 const emit = defineEmits(['sent'])
 const text = ref(drafts.get(props.sessionId) || '')
@@ -347,11 +349,9 @@ onBeforeUnmount(() => { drafts.set(props.sessionId, text.value); saveQueue(); ge
              session bar's dot carries the state, and the hint under the composer says what to do. -->
         <span class="controls-gap"></span>
         <!-- Stop and Send are marks only, at every width (#665, owner): their words made the row too
-             wide for one line. Each keeps its name for a screen reader and as a tooltip. Stop keeps a
-             border while it can act (council S12): a bare grey square read as an empty checkbox. -->
-        <button type="button" class="stop" :disabled="!enabled || pending" aria-label="Stop the agent" title="Stop the agent" data-composer-stop @click="stop">
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" /></svg>
-        </button>
+             wide for one line. Each keeps its name for a screen reader and as a tooltip. Stop is there
+             only while a turn runs (#686). -->
+        <ComposerStopButton :working="working && enabled" :disabled="!(working && enabled)" data-composer-stop @click="stop" />
         <!-- One round button for Send and Queue; a queued send carries a small clock, as the queue's
              rows above say "will be sent when the agent is ready". -->
         <ComposerSendButton type="submit" class="send" :queue="!enabled" :aria-label="sendLabel" :title="sendLabel"
@@ -391,8 +391,6 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
   margin-top: max(4px, calc((var(--composer-hit) - var(--composer-target)) / 2)); color: var(--muted); font-size: 11px; min-width: 0; }
 .composer-controls > .controls-gap { flex: 1 1 0; min-width: 0; }
 button { padding: 0 10px; font-size: 12px; border-radius: 8px; }
-.stop { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.stop:disabled { border-color: transparent; background: none; color: var(--muted-3); }
 .composer-queue { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer-queue li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border-2); border-radius: 12px; background: var(--panel-2); font-size: 12px; }
 .file-input { display: none; }

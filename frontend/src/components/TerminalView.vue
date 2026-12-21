@@ -129,6 +129,10 @@ const workspaceActivity = computed(() => {
   return statuses.agent === 'connected' ? agentActivity.value : { state: 'unknown' }
 })
 watch(() => props.session.id, () => { promptSuggestion.value = ''; agentActivity.value = { state: 'unknown', source: 'hooks' } })
+// Whether the composer's Stop has a turn to stop (#686). The runtime's own state, not
+// workspaceActivity: that also says "waiting" for a CLI menu at an idle prompt, where Esc stops
+// nothing. A turn waiting for an approval or an answer still runs, and Stop ends it.
+const turnRunning = computed(() => canCompose.value && ['working', 'waiting'].includes(agentActivity.value.state))
 // The banner over the session (#343): "asking" only while a question is open. The hub's
 // questionPending, set whenever a turn ends, still means "your turn" where the activity line and
 // notice are not shown — the terminal tab and streaming sessions — and says so, not "asking".
@@ -909,7 +913,7 @@ function interruptWorkspaceAgent() {
         </div>
         <WorkspaceComposer v-if="composerShown" v-show="modern"
           :dictation="modern && !sharedToken ? config.dictationMode : 'off'"
-          ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose"
+          ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose" :working="turnRunning"
           :suggestion="canCompose && !questionMenu && agentActivity.state !== 'working' ? promptSuggestion : ''" :send="sendWorkspaceMessage" :interrupt="interruptWorkspaceAgent" @sent="onComposerSent" :load-commands="sharedToken ? undefined : loadAgentCommands"
           :attach="sharedToken ? undefined : attachWorkspaceFiles">
           <template #controls>

@@ -109,6 +109,8 @@ describe('integrated workspace', () => {
     await wrapper.get('[data-workspace-composer]').trigger('submit')
     await flushPromises()
     expect(mocks.send).toHaveBeenCalledWith('Now improve it', undefined)
+    wrapper.findComponent({ ref: 'agentTerminal' }).vm.$emit('activity', { state: 'working', source: 'hooks' })
+    await flushPromises()
     await wrapper.get('[aria-label="Stop the agent"]').trigger('click')
     expect(mocks.stop).toHaveBeenCalledOnce()
     await wrapper.get('[data-drawer-agent]').trigger('click')
@@ -213,6 +215,37 @@ describe('integrated workspace', () => {
     expect(wrapper.find('[data-asking]').exists()).toBe(false)
     await wrapper.setProps({ session: { ...session, phase: 'Paused' } })
     expect(wrapper.find('[data-workspace-activity]').exists()).toBe(false)
+  })
+
+  it('shows Stop only while a turn runs, including one waiting for an approval (#686)', async () => {
+    const wrapper = view({ initialUi: 'workspace' })
+    await flushPromises()
+    const terminal = wrapper.findComponent({ ref: 'agentTerminal' })
+    const stop = () => wrapper.get('[data-workspace-composer] [data-composer-stop]')
+    const visible = () => stop().attributes('data-working') === 'true' && !stop().classes().includes('idle') &&
+      stop().attributes('disabled') === undefined && stop().attributes('aria-hidden') === undefined
+    expect(visible()).toBe(false)
+    expect(stop().attributes('tabindex')).toBe('-1')
+    terminal.vm.$emit('activity', { state: 'working', source: 'hooks' })
+    await flushPromises()
+    expect(visible()).toBe(true)
+    terminal.vm.$emit('activity', { state: 'waiting', source: 'hooks', reason: 'approval' })
+    await flushPromises()
+    expect(visible()).toBe(true)
+    terminal.vm.$emit('activity', { state: 'idle', source: 'hooks' })
+    await flushPromises()
+    expect(visible()).toBe(false)
+    // A CLI menu at an idle prompt reads as "waiting" in the activity line, but no turn runs.
+    terminal.vm.$emit('menu', { kind: 'menu', options: [{ label: 'one' }] })
+    await flushPromises()
+    expect(visible()).toBe(false)
+    terminal.vm.$emit('activity', { state: 'working', source: 'hooks' })
+    await flushPromises()
+    expect(visible()).toBe(true)
+    // A dropped agent socket has nothing to interrupt.
+    mocks.status('disconnected')
+    await flushPromises()
+    expect(visible()).toBe(false)
   })
 
   it('offers retry on history failure and does not manufacture an empty successful transcript', async () => {
