@@ -38,6 +38,7 @@ SCHEMA_NAMES = frozenset((
     'McpClientStore',
     'McpServerStore',
     'McpSigningKeyStore',
+    'OnboardingStore',
     'OwnerHandoverStore',
     'PermissionStore',
     'PortGrantStore',
