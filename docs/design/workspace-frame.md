@@ -323,13 +323,28 @@ and a search field. It is gone; each thing it held has a new place:
 - **Find** is a magnifier in the session bar, shown while the Workspace view is on, the first
   entry of ⋯ below 520 px, and Ctrl+F (⌘F on a Mac) while the conversation is on screen. It opens
   a row floating over the conversation's bottom edge — field, "n of m", older and newer, close —
-  so nothing moves when it opens or closes.
+  so nothing moves when it opens or closes. Enter and ↑/↓ step only from the field; a focused
+  button keeps Enter as its own activation (handled by the row as well, Enter on ✕ stepped back
+  instead of closing — review of #713). Escape closes from anywhere in the row.
+- **Every occurrence is a hit** ("3 of 7" counts places, not messages), read from the rendered DOM
+  so the count matches what is visible; the Copy and Quote buttons and the time stamps are not
+  searched. The current hit is centred in every scroller it sits in, innermost first: a tool log
+  scrolls inside its own 384 px box, and scrolling only the conversation left line 97 of a
+  100-line output out of sight. The conversation's usable bottom is reduced by the find row.
 - **Decision: below 520 px find is in ⋯, not a button in the bar.** Measured at 390 px in
   Chromium, a 44 px magnifier wrapped the bar to two rows for the owner (☰ with the title, three
   view tabs, ⋯), a Viewer and a share link (both with "Read-only"); the second row cost 36 px of
   conversation, more than the toolbar gave back. Keeping it in one row would have taken the title
   below its 30 % floor (council S1). Pause, Share, Files and Browser already move into ⋯ at the
-  same width; find is the first entry there, and Escape returns focus to ⋯. Enter steps to the
+  same width; find is the first entry there, and Escape returns focus to ⋯.
+- **Above 520 px the bar compacts by measurement, not by a breakpoint.** It does not wrap there,
+  and with a long model name, the view switch, Read-only, the account and Files, ⋯ ended past the
+  right edge at 600 px (review of #713). When the row overflows, find and the composer-less chips
+  go into ⋯ as on a phone; the width that was needed is kept, and they come back only once the
+  bar has that much room, so they do not flicker at the edge. A breakpoint would have been wrong
+  in both directions: the same width fits an owner's bar with a short model name and not a
+  Viewer's with a long one. One element renders each control (`v-if`), so the model is loaded
+  once instead of by a hidden twin. Enter steps to the
   older match, Shift+Enter to the newer one (also ↑ and ↓), Escape closes and gives focus back. The
   controls use the composer's tokens: 26 px drawn and 24 px hit with a mouse, 32 drawn and 44 hit
   by touch.
@@ -350,7 +365,13 @@ and a search field. It is gone; each thing it held has a new place:
 - **Model, account and auto approve of a Workspace without a composer** (a Viewer, a stopped or an
   autonomous session) sit in the bar, as they do in the terminal views. Below 520 px they are in ⋯,
   where the model picker opens in the panel's flow (`placement="inline"`) because the panel scrolls
-  and would clip a floating one; the account is already there.
+  and would clip a floating one. The account is named there as well when there is no switch (a
+  stopped or autonomous session): only the type, "Subscription", was left on a phone otherwise.
+  On a touch screen the chips, the picker's rows and the auto approve confirmation reserve 44 px.
+- **The terminal history label** also stands in ⋯'s details ("Conversation from terminal
+  history"), only for that source.
+- **Toggling a drawer from ⋯ gives focus back to ⋯**, or with a keyboard to the terminal that
+  just opened; the item that had focus hides with the panel, and focus fell to the page.
 
 Rejected:
 

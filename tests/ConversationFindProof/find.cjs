@@ -12,6 +12,9 @@ const origin = `https://${host}:${process.env.PORT || 5173}`
 const session = process.env.SESSION
 const chat = process.env.CHAT
 const share = process.env.SHARE
+// A stopped session of alice's (no composer: model, account and auto approve sit in the bar or ⋯),
+// ideally with a long model name, for the compact-bar checks at 521 and 600 px.
+const stopped = process.env.STOPPED
 const side = process.env.SIDE || 'after'
 const out = process.env.OUT || path.join(process.cwd(), 'out')
 const widths = (process.env.WIDTHS || '1440,390').split(',').map(Number)
@@ -100,6 +103,20 @@ async function tap(cdp, page, selector) {
   await page.waitForTimeout(300)
 }
 
+// In the page: is the range inside every scroller around it and above the find row?
+const CLEAR_OF = `window.clearOf = range => {
+  const w = range.getBoundingClientRect(), row = document.querySelector('[data-conversation-find]').getBoundingClientRect()
+  if (w.bottom > row.top) return false
+  for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
+    const st = getComputedStyle(el)
+    if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight) {
+      const b = el.getBoundingClientRect()
+      if (w.top < b.top - 0.5 || w.bottom > b.bottom + 0.5) return false
+    }
+    if (el.classList.contains('conversation-scroll')) break
+  }
+  return true
+}`
 const countText = page => page.locator('[data-find-count]').textContent().catch(() => null)
 const focusId = page => page.evaluate(() => {
   const el = document.activeElement
@@ -110,6 +127,7 @@ const focusId = page => page.evaluate(() => {
 async function findChecks(page, cdp, label, width) {
   const phone = width < 500
   const name = `${side}-${label}`
+  await page.evaluate(CLEAR_OF)
   const before = await layout(page)
   // Open: on a phone by touch from ⋯ (the bar has no room for its own button), by mouse otherwise.
   if (phone) { await tap(cdp, page, '[data-session-bar] [data-session-menu-toggle]'); await tap(cdp, page, '[data-find-menu]') }
@@ -147,10 +165,7 @@ async function findChecks(page, cdp, label, width) {
     // The matched word itself must not sit under the find row (or above the conversation).
     wordClear: (() => {
       const range = CSS.highlights && [...(CSS.highlights.get('conversation-find-current') || [])][0]
-      if (!range) return null
-      const w = range.getBoundingClientRect(), row = document.querySelector('[data-conversation-find]').getBoundingClientRect()
-      const s = document.querySelector('.conversation-scroll').getBoundingClientRect()
-      return w.bottom <= row.top && w.top >= s.top
+      return range ? clearOf(range) : null
     })()
   }))
   check(marked.current && marked.currentVisible && marked.wordClear !== false, `${name}: current match outlined, in view and clear of the find row`, JSON.stringify(marked))
@@ -170,8 +185,32 @@ async function findChecks(page, cdp, label, width) {
   await page.keyboard.type('negative')
   await page.waitForTimeout(200)
   const kb = await countText(page)
+  // Tab to each button and press Enter: the button acts, the row does not step on top of it.
+  await page.keyboard.press('Control+a'); await page.keyboard.type('check'); await page.waitForTimeout(200)
+  const start = await countText(page)
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+  const afterPrev = await countText(page)
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+  const afterNext = await countText(page)
+  check(start && afterPrev !== start && afterNext === start, `${name}: Tab→Enter on ↑ steps once, on ↓ steps back once`, `${start} → ${afterPrev} → ${afterNext}`)
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForTimeout(200)
+  check(!(await page.locator('[data-conversation-find]').count()), `${name}: Tab→Enter on ✕ closes find`)
+  // A late line of a 100-line tool log: the word must end up in view inside the log's own box.
+  await page.keyboard.press('Control+f'); await page.waitForTimeout(150)
+  await page.keyboard.type('zebra'); await page.waitForTimeout(300)
+  const zebra = []
+  for (let i = 0; i < 4; i++) {
+    const state = await page.evaluate(() => {
+      const range = CSS.highlights && [...(CSS.highlights.get('conversation-find-current') || [])][0]
+      return { count: document.querySelector('[data-find-count]')?.textContent, inLog: !!range?.startContainer.parentElement.closest('[data-work-log]'), clear: range ? window.clearOf(range) : null }
+    })
+    zebra.push(state)
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250)
+  }
+  check(zebra.some(z => z.inLog) && zebra.every(z => z.clear), `${name}: every "zebra" hit, the tool log's line 97 included, is in view and clear of the row`, JSON.stringify(zebra))
+  await page.screenshot({ path: path.join(out, `${name}-late-hit.png`) })
   await page.keyboard.press('Escape')
-  results.push({ name: name + '-find', before, opened, row, counts: [first, second, kb], marked, hits })
+  results.push({ name: name + '-find', before, opened, row, counts: [first, second, kb, start, afterPrev, afterNext], marked, hits, zebra })
 }
 
 ;(async () => {
@@ -188,7 +227,9 @@ async function findChecks(page, cdp, label, width) {
     await page.goto(`${origin}/s/${session}`, { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(4000)
     for (const prompt of ['Refactor the invoice totals into one function', 'Add a check for negative amounts', 'Rename the billing helpers to match the module',
-      'Run the check again and summarise what changed', 'Look at the rounding of tax lines', 'Write a test for the currency conversion']) {
+      'Run the check again and summarise what changed', 'Look at the rounding of tax lines', 'Write a test for the currency conversion',
+      // The mock model answers this one with a 100-line tool output (line 97 holds "zebra") and a tall reply.
+      'Print the long listing']) {
       await page.locator('[data-workspace-composer] textarea').fill(prompt)
       await page.keyboard.press('Enter')
       await page.waitForTimeout(14000)
@@ -227,6 +268,48 @@ async function findChecks(page, cdp, label, width) {
         }
       }
     } catch (e) { await page.screenshot({ path: path.join(out, `${side}-${width}-${scheme}-${who}-error.png`) }).catch(() => {}); failures.push(`${width}-${scheme}-${who}: ${String(e).slice(0, 1200)}`) }
+  }
+  // Compact bar (#712, review of #713): at 521 and 600 px with a mouse, the bar is one row and
+  // nothing passes its right edge; at 390 the stopped session's ⋯ holds the model and the account.
+  if (side === 'after' && stopped) {
+    for (const [who, url] of [['alice', `/s/${stopped}`], ['bob', `/s/${session}`], ['share', share]]) for (const width of [521, 600, 390]) {
+      try {
+        await as(page, cdp, who, width, 'light')
+        await page.evaluate(() => {})
+        if (width !== 390) {
+          await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+          await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'pointer', value: 'fine' }] })
+        }
+        await page.goto(origin + url, { waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('[data-session-bar]', { timeout: 15000 })
+        await page.waitForTimeout(2500)
+        const name = `${side}-${width}-${who}-${who === 'alice' ? 'stopped' : 'live'}-bar`
+        const edge = await page.evaluate(() => {
+          const bar = document.querySelector('[data-session-bar]'); const b = bar.getBoundingClientRect()
+          const out = [...bar.children].filter(e => e.getBoundingClientRect().width && e.getBoundingClientRect().right > b.right + 0.5).map(e => e.className || e.tagName)
+          return { out, compact: bar.hasAttribute('data-bar-compact'), find: !!bar.querySelector('[data-find-toggle]'), hs: document.documentElement.scrollWidth > innerWidth }
+        })
+        const l = await layout(page)
+        await page.screenshot({ path: path.join(out, name + '.png') })
+        check(!edge.out.length && l.barRows === 1 && !edge.hs, `${name}: bar one row inside its right edge`, JSON.stringify({ ...edge, rows: l.barRows }))
+        await page.locator('[data-session-bar] [data-session-menu-toggle]').click()
+        await page.waitForTimeout(300)
+        const menu = await page.evaluate(() => {
+          const panel = document.querySelector('[data-session-bar] [data-session-menu-panel]')
+          const controls = panel.querySelector('[data-menu-session-controls]')
+          const small = [...(controls?.querySelectorAll('.chip, .badge, button, select, [data-session-account]') || [])].filter(e => e.getBoundingClientRect().height)
+            .map(e => [e.textContent.trim().slice(0, 30), Math.round(e.getBoundingClientRect().height)])
+          return { find: !!panel.querySelector('[data-find-menu]'), account: controls?.querySelector('[data-menu-account]')?.textContent.trim() || null,
+            model: controls?.querySelector('[data-model-current]')?.textContent.trim() || null, sizes: small, coarse: matchMedia('(pointer: coarse)').matches }
+        })
+        await page.screenshot({ path: path.join(out, name + '-menu.png') })
+        if (edge.compact) check(menu.find && (who === 'share' || menu.model), `${name}: compact bar puts find${who === 'share' ? '' : ' and the model'} into ⋯`, JSON.stringify(menu))
+        if (menu.coarse) for (const [label, h] of menu.sizes) check(h >= 44, `${name}: ⋯ control "${label}" is 44 px high on touch`, String(h))
+        results.push({ name, edge, menu, layout: l })
+        await page.keyboard.press('Escape')
+      } catch (e) { failures.push(`${width}-${who}-bar: ${String(e).slice(0, 600)}`) }
+    }
   }
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   fs.writeFileSync(path.join(out, `${side}-results.json`), JSON.stringify({ results, failures }, null, 1))
