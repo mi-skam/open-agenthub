@@ -46,5 +46,13 @@ white, which CLIs print assuming a black background and which vanish on white. O
 4.5:1 against its cell background, which no fixed palette can cover. A CLI that paints its own
 background colours (a dark diff block, for example) still paints them; that is the CLI's theme.
 
-Mermaid renders SVG with literal colours once, so a diagram follows the theme active when it
-was drawn; diagrams on screen keep theirs until the conversation re-renders them.
+Mermaid 13 resolves its SVG colours through host CSS variables. Map those to the same
+tokens as the surrounding Markdown so a theme change reaches existing diagrams without
+reparsing them. The old themeCSS option was removed. Sequence participants still have
+literal palette attributes, so a scoped rule supplies their neutral fill and outline.
+Diagram-specific colours outside this mapping can retain their initial theme until redraw.
+
+A Gantt chart scales a 1200-unit canvas to the conversation. Enlarging text after layout
+would leave the bars and section gutter too small. Configure those sizes together before
+layout and let narrow panes scroll within the chart. Safe centring keeps the first column
+reachable when the chart is wider than its container.

@@ -62,7 +62,10 @@ describe('renderMermaidBlocks', () => {
     expect(mocks.render).toHaveBeenCalledTimes(2)
 
     expect(mocks.initialize).toHaveBeenCalledTimes(1)
-    expect(mocks.initialize.mock.calls[0][0]).toMatchObject({ startOnLoad: false, securityLevel: 'strict' })
+    expect(mocks.initialize.mock.calls[0][0]).toMatchObject({
+      startOnLoad: false, securityLevel: 'strict',
+      gantt: { fontSize: 20, sectionFontSize: 18, barHeight: 30, leftPadding: 110 }
+    })
   })
 
   it('is a no-op without placeholders or without a root', async () => {
