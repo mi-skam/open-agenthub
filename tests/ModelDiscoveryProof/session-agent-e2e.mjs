@@ -26,7 +26,7 @@ const children = [];
 
 function check(name, ok, detail = '') {
   // Details quote pod and mock answers: one line each, so an answer cannot forge a PASS line.
-  detail = String(detail).replace(/[\r\n\u2028\u2029]+/g, ' ');
+  detail = String(detail).replace(/[\r\n]+/g, ' ').replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ');
   results.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
 }
