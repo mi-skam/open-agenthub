@@ -93,3 +93,21 @@ test('syncUp is a no-op without local skills or configuration', async () => {
     { sent: 0 });
   assert.equal(called, false);
 });
+
+test('skill collection skips symlinks and reads the file whose size it checked', t => {
+  const dir = tempHome();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeSkill(dir, 'local', 'original');
+  const file = path.join(dir, 'local', 'SKILL.md');
+  fs.symlinkSync(file, path.join(dir, 'local', 'alias.txt'));
+  const swapAfterCheck = (stat) => (...args) => {
+    const result = stat(...args);
+    fs.renameSync(file, file + '.old');
+    fs.writeFileSync(file, 'replacement');
+    return result;
+  };
+  assert.deepEqual(collectLocalSkills(dir)[0].files, []);
+  fs.unlinkSync(path.join(dir, 'local', 'alias.txt'));
+  const reader = { ...fs, statSync: swapAfterCheck(fs.statSync), fstatSync: swapAfterCheck(fs.fstatSync) };
+  assert.equal(collectLocalSkills(dir, { fs: reader })[0].content, 'original');
+});

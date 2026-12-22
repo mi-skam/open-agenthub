@@ -27,12 +27,27 @@ function readManagedNames(skillsDir, fsImpl) {
 }
 
 function readTextFile(file, fsImpl) {
-  let stat;
-  try { stat = fsImpl.statSync(file); } catch { return null; }
-  if (!stat.isFile() || stat.size > MAX_CONTENT) return null;
-  const content = fsImpl.readFileSync(file);
-  if (content.includes(0)) return null; // binary
-  return content.toString('utf8');
+  // A swap after the size check must not redirect the read or block sync on a pipe.
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fsImpl.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    const stat = fsImpl.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_CONTENT) return null;
+    const buffer = Buffer.alloc(stat.size + 1);
+    let used = 0;
+    while (used < buffer.length) {
+      const count = fsImpl.readSync(fd, buffer, used, buffer.length - used);
+      if (!count) break;
+      used += count;
+    }
+    if (used > stat.size || buffer.subarray(0, used).includes(0)) return null;
+    return buffer.toString('utf8', 0, used);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fsImpl.closeSync(fd);
+  }
 }
 
 function collectFiles(dir, fsImpl) {

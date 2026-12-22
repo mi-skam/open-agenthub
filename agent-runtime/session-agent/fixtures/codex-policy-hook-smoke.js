@@ -5,7 +5,7 @@ const { createServer } = require('node:http');
 const fs = require('node:fs');
 
 const workspace = '/workspace';
-const codexHome = '/tmp/codex-policy-home';
+const codexHome = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'policy-home-'));
 const blockedMarker = `${workspace}/codex-policy-command-ran`;
 const projectHookMarker = `${workspace}/project-hook-ran`;
 const command = `printf executed > ${blockedMarker}`;
@@ -34,8 +34,6 @@ function responseCompleted(id) {
 async function main() {
   fs.rmSync(blockedMarker, { force: true });
   fs.rmSync(projectHookMarker, { force: true });
-  fs.rmSync(codexHome, { recursive: true, force: true });
-  fs.mkdirSync(codexHome, { recursive: true });
   fs.mkdirSync(`${workspace}/.codex`, { recursive: true });
   const gitInit = spawnSync('git', ['init', '-q', workspace], { encoding: 'utf8' });
   if (gitInit.status !== 0)
@@ -172,7 +170,7 @@ async function main() {
   process.stdout.write('Pinned Codex PreToolUse deny contract passed\n');
 }
 
-main().catch(error => {
+main().finally(() => fs.rmSync(codexHome, { recursive: true, force: true })).catch(error => {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;
 });
