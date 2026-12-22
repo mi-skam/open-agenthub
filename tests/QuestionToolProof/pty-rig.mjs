@@ -3,7 +3,7 @@
 // queries, as the browser's xterm does. A mock model records what reaches it.
 // usage: node pty-rig.mjs <agent> '<steps json>' [outdir]
 // steps: {"paste":"/model"} composer path (bracketed paste, 150 ms, CR) | {"type":"/mo"} key by key
-//        {"keys":"\u001b"} | {"wait":ms} | {"dump":"name"} | {"ready":"regex"}
+//        {"keys":"\u001b"} | {"wait":ms} | {"dump":"name"} | {"ready":"text|other text"}
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -152,8 +152,16 @@ const dump = name => {
   console.log('==== ' + name + (exited ? ' (exited ' + JSON.stringify(exited) + ')' : '') + '\n' + screen().split('\n').filter(l => l.trim()).join('\n'))
 }
 for (const step of steps) {
-  if (step.ready) { const end = Date.now() + (step.ms || 90000); while (!new RegExp(step.ready).test(screen()) && Date.now() < end && !exited) await wait(250); await wait(1500) }
-  else if (step.paste !== undefined) { p.write('\x1b[200~' + step.paste + '\x1b[201~'); await wait(150); p.write('\r') }
+  if (step.ready) {
+    const end = Date.now() + (step.ms || 90000)
+    const alternatives = step.ready.split('|')
+    while (Date.now() < end && !exited) {
+      const text = screen()
+      if (alternatives.some(part => text.includes(part))) break
+      await wait(250)
+    }
+    await wait(1500)
+  } else if (step.paste !== undefined) { p.write('\x1b[200~' + step.paste + '\x1b[201~'); await wait(150); p.write('\r') }
   else if (step.pasteOnly !== undefined) { p.write('\x1b[200~' + step.pasteOnly + '\x1b[201~') }
   else if (step.type !== undefined) { for (const ch of step.type) { p.write(ch); await wait(40) } }
   else if (step.keys !== undefined) p.write(step.keys)
