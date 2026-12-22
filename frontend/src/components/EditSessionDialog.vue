@@ -1,4 +1,5 @@
 <script setup>
+import ScheduleFields from './ScheduleFields.vue'
 import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
@@ -85,6 +86,7 @@ const automated = computed(() => props.session.mode !== 'Interactive')
 function reset(session) {
   f.value = {
     title: session.title,
+    timeZone: session.timeZone || 'Etc/UTC',
     schedule: session.schedule || '',
     description: session.description || '',
     systemPrompt: session.systemPrompt || '',
@@ -176,7 +178,7 @@ async function save() {
       // Auto approve and the auto-delete deadline are not part of the pod spec, so they are
       // safe to change for a scheduled session. Its schedule patches the CronJob itself;
       // the description ("" clears it) is plain metadata and applies immediately too.
-      ? { schedule: f.value.schedule, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry }
+      ? { schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry }
       : {
           ...expiry,
           title: f.value.title,
@@ -241,11 +243,8 @@ async function save() {
       <p class="note" v-if="scheduled">Delete and recreate the session to change its agent, billing, policy, or runtime settings.</p>
 
       <div v-if="scheduled" class="card sect">
-        <div class="field">
-          <label>Schedule <span class="dim">— cron, UTC</span></label>
-          <input v-model="f.schedule" data-schedule maxlength="128" placeholder="0 6 * * 1-5" />
-        </div>
-        <p class="note" data-next-run>Next run (UTC): {{ session.nextRunAt ? new Date(session.nextRunAt).toISOString().replace('T', ' ').replace('.000Z', '') : 'No upcoming run' }}. Saved schedule; updates after saving. Runs may wait while a previous Job is active.</p>
+        <ScheduleFields v-model:schedule="f.schedule" v-model:time-zone="f.timeZone" :saved="session" />
+        <p class="note">A previous job may delay the run.</p>
       </div>
       <div class="card sect">
         <div class="field">
@@ -421,6 +420,9 @@ async function save() {
 .footer { flex-wrap: wrap; border-top: 1px solid var(--border); }
 .footer .err, .restart-choice { flex-basis: 100%; margin: 0; }
 .restart-choice span { font-size: 12px; line-height: 1.5; }
+@media (pointer: coarse), (max-width: 760px) {
+  .embed-inner :deep(:is(button, select, input:not([type="checkbox"]):not([type="radio"]))) { min-height: 44px; }
+}
 @media (max-width: 760px) {
   .grid3 { grid-template-columns: 1fr; }
   .row button { min-height: 44px; }

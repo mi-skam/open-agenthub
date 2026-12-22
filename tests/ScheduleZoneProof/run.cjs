@@ -1,4 +1,5 @@
 const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -118,7 +119,20 @@ async function measure(page, width) {
     await page.evaluate(id => document.querySelector('#app').__vue_app__._instance.setupState.openEdit(id), id)
     await page.waitForSelector('[data-schedule]')
     await shot('edit', theme, width)
+    if (await page.locator('[data-time-zone]').count()) {
+      assert.equal(await page.inputValue('[data-time-zone]'), TZ_NAME)
+      assert.equal(await page.inputValue('[data-schedule]'), '0 8 * * 1-5')
+      await page.focus('[data-schedule]')
+      await page.keyboard.press('Tab')
+      assert(await page.locator('[data-time-zone]:focus-visible').count())
+      await page.keyboard.type('America/New_York')
+      await page.keyboard.press('Tab')
+      await page.locator('[data-next-run]').filter({ hasText: 'your time' }).waitFor()
+      console.log(await page.innerText('[data-next-run]'))
+      const rect = await page.locator('[data-submit]').boundingBox()
+      assert(rect.y >= 0 && rect.y + rect.height <= HEIGHT[width])
+    }
   }
-  console.log(errors)
+  assert.deepEqual(errors, [])
   await browser.close()
 })().catch(e => { console.error(e); process.exit(1) })

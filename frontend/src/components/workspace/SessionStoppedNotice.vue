@@ -1,4 +1,5 @@
 <script setup>
+import { formatNextRun } from '../../lib/schedule.js'
 import { computed } from 'vue'
 import { sessionCapabilities } from '../../lib/access.js'
 import { interruptionText, isSessionStopped } from '../../lib/status.js'
@@ -22,7 +23,7 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
       <strong>{{ title }}</strong>
       <span v-if="interruption" data-session-interruption>{{ interruption }}</span>
       <button v-if="session.failureReason && !session.interruption" type="button" class="link" data-stopped-failure-details @click="$emit('failure-details')">View startup failure details</button>
-      <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run (UTC): {{ new Date(session.nextRunAt).toISOString().replace('T', ' ').replace('.000Z', '') }}. A previous Job may delay it.</span>
+      <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run · {{ formatNextRun(session.nextRunAt, session.timeZone) }}. A previous Job may delay it.</span>
       <span v-if="session.interruption?.state === 'restarting'">Your conversation stays readable above and continues once the agent is back.</span>
       <span v-else>The agent is not running. Your conversation stays readable above.</span>
     </div>

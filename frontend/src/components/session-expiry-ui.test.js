@@ -1,3 +1,4 @@
+import { browserZone } from '../lib/schedule.js'
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -81,17 +82,17 @@ describe('auto-delete in the session dialogs', () => {
   })
 
   it('takes a scheduled task with its schedule from the getting-started guide (#700)', async () => {
-    const hint = 'Runs on weekdays at 8:00 your time (9:00 after the clocks change). In UTC: Mon–Fri at 07:00 UTC; the UTC time stays fixed.'
-    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5', initialScheduleHint: hint, initialTitle: 'Keep an eye on a price' }, ...mountOptions })
+    const hint = 'Runs on weekdays at 8:00 your time.'
+    const wrapper = mount(NewSessionDialog, { props: { projects: [], initialPrompt: 'Check prices', initialMode: 'Scheduled', initialSchedule: '0 8 * * 1-5', initialScheduleHint: hint, initialTitle: 'Keep an eye on a price' }, ...mountOptions })
     await flushPromises()
     expect(wrapper.get('[data-new-schedule-local]').text()).toBe(hint)
     await wrapper.get('[data-submit]').trigger('click')
-    expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 7 * * 1-5', prompt: 'Check prices', title: 'Keep an eye on a price' })
+    expect(mocks.api.createSession.mock.calls[0][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 8 * * 1-5', timeZone: browserZone(), prompt: 'Check prices', title: 'Keep an eye on a price' })
   })
 
   it('starts on the first [placeholder], refuses a schedule with any left and asks once for an interactive task (#700)', async () => {
     const prompt = 'Check the price of [product] at [2–3 shops].'
-    const scheduled = mount(NewSessionDialog, { attachTo: document.body, props: { projects: [], initialPrompt: prompt, initialMode: 'Scheduled', initialSchedule: '0 7 * * 1-5' }, ...mountOptions })
+    const scheduled = mount(NewSessionDialog, { attachTo: document.body, props: { projects: [], initialPrompt: prompt, initialMode: 'Scheduled', initialSchedule: '0 8 * * 1-5' }, ...mountOptions })
     await flushPromises()
     const box = scheduled.get('[data-new-task]').element
     expect(document.activeElement).toBe(box)

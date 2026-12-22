@@ -174,6 +174,7 @@ export const api = {
   cancelSessionFileUpload: (id, fileId) => req('DELETE', `/sessions/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}/upload`),
   getFilePresentation: (id) => req('GET', `/sessions/${encodeURIComponent(id)}/files/presentation`),
   setFilePresentation: (id, fileId) => req('PUT', `/sessions/${encodeURIComponent(id)}/files/presentation`, { fileId }),
+  previewSchedule: (schedule, timeZone) => req('GET', '/sessions/schedule/preview?' + new URLSearchParams({ schedule, timeZone })),
   createSession: (data) => req('POST', '/sessions', data),
   updateSession: (id, data) => req('PATCH', `/sessions/${id}`, data),
   duplicateSession: (id, data) => req('POST', `/sessions/${encodeURIComponent(id)}/duplicate`, data),

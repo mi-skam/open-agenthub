@@ -1102,7 +1102,7 @@ function interruptWorkspaceAgent() {
             <span v-if="session.agent"> · {{ session.agent }}<template v-if="session.authMode"> / {{ authLabel(session.authMode) }}</template></span>
           </span>
           <span v-if="repoLabel" class="menu-meta mono">{{ repoLabel }}</span>
-          <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }}</span>
+          <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }} {{ session.timeZone || 'Etc/UTC' }}</span>
           <span v-if="session.expiresAt" class="menu-meta expires" :class="{ soon: isExpiringSoon(session.expiresAt) }" data-expires-at
             :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
           <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>

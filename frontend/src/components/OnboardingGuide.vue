@@ -1,11 +1,12 @@
 <script setup>
+import { browserZone } from '../lib/schedule.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, config } from '../api.js'
 import { filterAgentOptions } from '../lib/agent.js'
 import { readableError } from '../lib/errors.js'
 import {
   BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_CADENCE, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, STEPS, TEMPLATES, TOKEN_GUIDE_URL,
-  RUN_COST_TEXT, demoAccountOptions, localZoneLabel, demoPayload, demoStatus, markDone, pathProgress, scheduleSummary, signInStatus
+  RUN_COST_TEXT, demoAccountOptions, demoPayload, demoStatus, markDone, pathProgress, scheduleSummary, signInStatus
 } from '../lib/onboarding.js'
 import GlossaryTerm from './GlossaryTerm.vue'
 import GuideScheduleNote from './GuideScheduleNote.vue'
@@ -156,14 +157,14 @@ function startScheduled() {
   emit('new', { prompt: SCHEDULED_PROMPTS[path.value], mode: 'Scheduled', title: SCHEDULED_TITLES[path.value],
     schedule: s.cron, scheduleHint: scheduleHint(s), path: path.value, step: step.value })
 }
-function scheduleHint(s) { return `${s.line} In UTC: ${s.utc}; the UTC time stays fixed.` }
+function scheduleHint(s) { return `${s.line} ${zone}` }
 const approveDefault = computed(() => loaded.value ? defaultAutoApprove.value : null)
 
 // Ready-made tasks (#700). The toggle only preselects Scheduled mode and the time in New session;
 // the person still sees and can change both before anything starts.
 const weekday = ref({})
 const weekdays = scheduleSummary()
-const zone = localZoneLabel()
+const zone = browserZone()
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
   emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? weekdays.cron : '',
@@ -217,7 +218,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
                 <pre tabindex="0" :aria-label="`Task: ${t.title}`" data-guide-template-prompt>{{ t.prompt }}</pre>
               </details>
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
-                <span>{{ weekdays.label }} <small>· {{ weekdays.utc }}</small></span></label>
+                <span>{{ weekdays.label }} <small>· {{ zone }}</small></span></label>
               <div v-if="weekday[t.key]" data-guide-template-schedule-note>
                 <GuideScheduleNote :summary="weekdays" :zone="zone" :auto-approve="approveDefault" />
                 <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs.</p>
