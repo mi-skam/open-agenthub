@@ -114,10 +114,10 @@ jobs:
 
       # Same settings and category as the scan of the published image in the merge job, so code
       # scanning compares the two and lists on the PR which alerts it introduces or fixes.
-      # Before this, an image fix showed up only after it had merged. Fork PRs get a read-only
-      # token that cannot upload, so they skip it.
+      # Before this, an image fix showed up only after it had merged. Report only: a new
+      # upstream CVE must not fail unrelated pull requests.
       - name: Scan the pull request image
-        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           input: ${{ runner.temp }}/image.tar
@@ -127,6 +127,16 @@ jobs:
           ignore-unfixed: true
           exit-code: 0
 
+      - name: Summarise the pull request scan
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
+        run: |
+          jq -r --arg image "${{ matrix.component.name }}" '
+            [.runs[].results[] | .ruleId] as $ids
+            | "### Image scan: \($image)\n\n\($ids | unique | length) distinct fixable critical/high CVEs (Trivy, amd64).\n"
+              + ([.runs[].results[] | "- \(.ruleId): \(.message.text | split("\n")[0:2] | join(" "))"] | unique | .[0:50] | join("\n"))
+          ' "trivy-${{ matrix.component.name }}.sarif" >> "$GITHUB_STEP_SUMMARY"
+
+      # A fork's token is read-only and cannot upload; those pull requests keep the summary.
       - name: Upload the pull request scan
         if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64' && github.event.pull_request.head.repo.full_name == github.repository
         uses: github/codeql-action/upload-sarif@v4

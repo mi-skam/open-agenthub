@@ -9,9 +9,16 @@ rebuild once a day:
   runs `apt-get upgrade` / `apk upgrade`;
 - `build-images.yml` and `install-smoke.yml` pass the current UTC date as that argument.
 
+A release tag builds with the date of its build like any other push. That is intended: the tag
+pins our code and the CLI versions, not the distribution's patch level, and a tag rebuilt later
+should get the security updates published since. The image digest of a release stays what was
+pushed when the tag was built.
+
 Pull requests also build an amd64 image into a local archive, scan it with the same Trivy
 settings as the published image and upload the result under the same category, so code scanning
-shows on the pull request which image alerts it adds or closes.
+shows on the pull request which image alerts it adds or closes. The job summary lists the
+findings as well, which is all a pull request from a fork gets: its token cannot upload. The scan
+never fails the build.
 
 ## Why
 
