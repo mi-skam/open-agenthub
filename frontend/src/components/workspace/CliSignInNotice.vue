@@ -78,7 +78,7 @@ async function copy() {
       <button v-else type="button" class="primary" data-cli-signin-retry @click="$emit('retry')">Try again</button>
     </p>
     <p class="secondary">
-      <button type="button" class="link" data-cli-open-terminal @click="$emit('open-terminal')">Open terminal</button>
+      <button type="button" class="link" data-cli-open-terminal @click="$emit('open-terminal', $event.currentTarget)">Open terminal</button>
       <button v-if="canAnswer && menu.mode === 'code'" type="button" class="link" data-cli-signin-cancel @click="$emit('cancel')">{{ menu.cancel === 'interrupt' ? 'Cancel (Ctrl+C)' : 'Cancel (Esc)' }}</button>
     </p>
   </section>

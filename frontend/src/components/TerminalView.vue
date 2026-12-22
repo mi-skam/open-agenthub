@@ -100,6 +100,9 @@ const workspaceOpened = ref(activeTab.value === 'workspace')
 // The Workspace is the one place the saved conversation is shown; a separate Transcript tab
 // duplicated it and was removed (#113). Streaming sessions render their own frames instead.
 const conversationVisible = computed(() => modern.value && !isChat.value)
+const chatDrawer = ref(null)
+const drawerClose = ref(null)
+const drawerOpener = ref(null)
 const terminalOpened = ref(false)
 const drawerKind = ref('agent')
 // Keep menu detection independent of drawer visibility so answering never requires opening it.
@@ -563,6 +566,7 @@ watch(() => props.session?.id, () => {
   loadSent(props.session?.id)
   conversation.value = null
   transcriptError.value = ''
+  drawerOpener.value = null
   terminalOpened.value = false
   cliMenu.value = null
   shellOpened.value = false
@@ -697,18 +701,34 @@ function cancelCliMenu() {
   const keys = cliMenu.value?.cancel === 'interrupt' ? '\x03' : CANCEL_KEYS
   void agentTerminal.value?.sendKeys([keys]).catch(() => {})
 }
-function toggleDrawer(kind) {
+function closeDrawer() {
+  terminalOpened.value = false
+  if (drawerOpener.value?.isConnected) drawerOpener.value.focus({ preventScroll: true })
+  else sessionMenu.value?.focus()
+  drawerOpener.value = null
+}
+function openDrawer(kind, opener) {
+  drawerOpener.value = opener
   if (kind === 'shell') shellOpened.value = true
-  terminalOpened.value = !(terminalOpened.value && drawerKind.value === kind)
+  terminalOpened.value = true
   drawerKind.value = kind
 }
-// From ⋯ (#712): the item that had focus is hidden with the panel, and focus fell to the page. It
-// goes back to ⋯, or with a keyboard into the terminal just opened, which is what it was opened
-// for; on a touch screen focusing the terminal would raise the on-screen keyboard unasked.
-async function drawerFromMenu(kind) {
-  toggleDrawer(kind)
+function toggleDrawer(kind, opener) {
+  if (terminalOpened.value && drawerKind.value === kind) closeDrawer()
+  else openDrawer(kind, opener)
+}
+// A terminal consumes Tab and Shift+Tab. Give keyboard users a stop on the header before
+// entering it. A touch must not summon the on-screen keyboard.
+async function drawerFromMenu(kind, event) {
   sessionMenu.value?.close({ refocus: true })
-  if (!terminalOpened.value || window.matchMedia?.('(pointer: coarse)').matches) return
+  toggleDrawer(kind)
+  if (!terminalOpened.value) return
+  if (event.detail === 0) {
+    await nextTick()
+    drawerClose.value?.$el.focus({ preventScroll: true })
+    return
+  }
+  if (window.matchMedia?.('(pointer: coarse)').matches) return
   await nextTick()
   await nextTick()
   const pane = kind === 'agent' ? agentTerminal.value : shellTerminal.value
@@ -900,6 +920,9 @@ function interruptWorkspaceAgent() {
                a line of conversation. -->
           <template #activity>
             <WorkspaceActivity v-if="modern" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
+            <!-- Chat owns its composer. Place the same mounted console above it so only the
+                 scrollback shrinks, even when switching back from the full-height shell. -->
+            <div ref="chatDrawer" class="chat-drawer-slot"></div>
           </template>
           <template v-if="chatComposer" #controls>
             <SessionModelSwitch v-if="showModelSwitch" placement="up" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
@@ -907,14 +930,14 @@ function interruptWorkspaceAgent() {
             <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
               :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
             <button v-if="isLive && capabilities.canShell" type="button" class="shell-toggle" :aria-expanded="terminalOpened && drawerKind === 'shell'"
-              data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
+              data-drawer-shell @click="toggleDrawer('shell', $event.currentTarget)">›_ Shell</button>
           </template>
         </WorkspaceStream>
         <WorkspaceActivity v-if="modern && !isChat" v-bind="workspaceActivity" :can-respond="capabilities.canWrite" :can-interrupt="canCompose" @interrupt="interruptStalledTurn" />
         <CliSignInNotice v-if="modern && !isChat && cliMenu?.kind === 'signin'" :menu="cliMenu" :agent="session.agent" :can-answer="capabilities.canWrite && isLive" :send="sendSignInCode"
-          @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
+          @retry="retrySignIn" @continue="retrySignIn" @cancel="cancelCliMenu" @open-terminal="openDrawer('agent', $event)" />
         <CliMenuNotice v-else-if="modern && !isChat && questionMenu" :menu="questionMenu" :can-answer="capabilities.canWrite && isLive" :readonly="!capabilities.canWrite"
-          @choose="answerCliMenu" @answer="answerCliMenuText" @step="stepCliMenu" @confirm="confirmCliMenu" @cancel="cancelCliMenu" @open-terminal="terminalOpened = true; drawerKind = 'agent'" />
+          @choose="answerCliMenu" @answer="answerCliMenuText" @step="stepCliMenu" @confirm="confirmCliMenu" @cancel="cancelCliMenu" @open-terminal="openDrawer('agent', $event)" />
         <!-- Pending approvals sit next to the composer (#579), one compact row each, in the warning
              colour: where the answer is typed, and impossible to miss without a banner over the
              conversation. Decided ones leave a line in the conversation instead. -->
@@ -954,17 +977,26 @@ function interruptWorkspaceAgent() {
           <SessionAccount v-if="showModelSwitch" v-bind="accountProps" @choose="chooseAccount" />
           <AutoApproveToggle v-if="showAutoApprove" :on="autoApprove" :busy="autoApproveBusy" :run-as-root="!!session.runAsRoot"
             :can-toggle="canToggleAutoApprove" @toggle="toggleAutoApprove" />
-          <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" data-drawer-shell @click="toggleDrawer('shell')">›_ Shell</button>
+          <button v-if="isLive && capabilities.canShell" type="button" :aria-expanded="terminalOpened && drawerKind === 'shell'" data-drawer-shell @click="toggleDrawer('shell', $event.currentTarget)">›_ Shell</button>
         </div>
-        <div v-if="!isChat || (isLive && capabilities.canShell && shellOpened)" class="terminal-host"
-          :class="{ 'terminal-drawer': modern, 'menu-open': modern && questionMenu && drawerKind === 'agent' }" v-show="activeTab === 'agent' || activeTab === 'shell' || (modern && terminalOpened)">
-          <TerminalPane v-if="!isChat" ref="agentTerminal" v-show="activeTab === 'agent' || (modern && drawerKind === 'agent')"
-            :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent"
-            :active="activeTab === 'agent' || (modern && terminalOpened && drawerKind === 'agent')" @status="statuses.agent = $event"
-            @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="onPersistence" @handover="handoverProblem = $event.failed ? $event : null" />
-          <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" ref="shellTerminal" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
-            :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
-        </div>
+        <Teleport v-if="!isChat || (isLive && capabilities.canShell && shellOpened)" :to="chatDrawer" :disabled="!isChat || !modern">
+          <div class="terminal-host"
+            :class="{ 'terminal-drawer': modern, 'menu-open': modern && questionMenu && drawerKind === 'agent' }" v-show="activeTab === 'agent' || activeTab === 'shell' || (modern && terminalOpened)">
+            <div v-if="modern && terminalOpened" class="drawer-header" @keydown.esc.stop.prevent="closeDrawer">
+              {{ drawerKind === 'agent' ? 'Terminal' : 'Shell' }}
+              <ComposerIconButton ref="drawerClose" data-drawer-close :aria-label="drawerKind === 'agent' ? 'Close terminal' : 'Close shell'"
+                title="Close — Escape" @click="closeDrawer">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </ComposerIconButton>
+            </div>
+            <TerminalPane v-if="!isChat" ref="agentTerminal" v-show="activeTab === 'agent' || (modern && drawerKind === 'agent')"
+              :session="session" :shared-token="sharedToken" :readonly="!capabilities.canWrite" kind="agent"
+              :active="activeTab === 'agent' || (modern && terminalOpened && drawerKind === 'agent')" @status="statuses.agent = $event"
+              @menu="onCliMenu" @suggestion="promptSuggestion = $event" @activity="agentActivity = $event" @persistence="onPersistence" @handover="handoverProblem = $event.failed ? $event : null" />
+            <TerminalPane v-if="isLive && capabilities.canShell && shellOpened" ref="shellTerminal" v-show="activeTab === 'shell' || (modern && drawerKind === 'shell')"
+              :session="session" kind="shell" :active="activeTab === 'shell' || (modern && terminalOpened && drawerKind === 'shell')" @status="statuses.shell = $event" />
+          </div>
+        </Teleport>
         <WorkspaceComposer v-if="composerShown" v-show="modern"
           :dictation="modern && !sharedToken ? config.dictationMode : 'off'"
           ref="composer" :session-id="session.id" :enabled="canCompose" :queueable="canTask && !canCompose" :working="turnRunning"
@@ -1144,11 +1176,11 @@ function interruptWorkspaceAgent() {
         <button v-if="browserRunning" type="button" class="menu-item narrow-only" data-menu-closes data-open-browser @click="workspace?.openBrowser()">Browser</button>
         <!-- The agent terminal or the shell under the conversation. Their toggles stood in the toolbar
              above it until #712; the bar's view switch shows either full height, this keeps the split. -->
-        <template v-if="modern && !isChat">
-          <button type="button" class="menu-item" :class="{ on: terminalOpened && drawerKind === 'agent' }" data-drawer-agent
-            :aria-pressed="terminalOpened && drawerKind === 'agent' ? 'true' : 'false'" @click="drawerFromMenu('agent')">⌘ Terminal below conversation</button>
+        <template v-if="modern">
+          <button v-if="!isChat" type="button" class="menu-item" :class="{ on: terminalOpened && drawerKind === 'agent' }" data-drawer-agent
+            :aria-pressed="terminalOpened && drawerKind === 'agent' ? 'true' : 'false'" @click="drawerFromMenu('agent', $event)">⌘ Terminal below conversation</button>
           <button v-if="isLive && capabilities.canShell" type="button" class="menu-item" :class="{ on: terminalOpened && drawerKind === 'shell' }" data-drawer-shell
-            :aria-pressed="terminalOpened && drawerKind === 'shell' ? 'true' : 'false'" @click="drawerFromMenu('shell')">›_ Shell below conversation</button>
+            :aria-pressed="terminalOpened && drawerKind === 'shell' ? 'true' : 'false'" @click="drawerFromMenu('shell', $event)">›_ Shell below conversation</button>
         </template>
         <div v-if="controlsAt === 'toolbar' && barCompact && (showModelSwitch || showAutoApprove)" class="menu-controls" data-menu-session-controls>
           <SessionModelSwitch v-if="showModelSwitch" placement="inline" :session="session" :busy="modelSwitchBusy" @switched="emit('runtime-updated')" />
@@ -1351,7 +1383,11 @@ function interruptWorkspaceAgent() {
 .session-input-state { flex: none; min-width: 0; }
 .terminal-stack { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .terminal-host { flex: 1; display: flex; min-width: 0; min-height: 0; }
-.terminal-host.terminal-drawer { flex: 0 0 32%; min-height: 140px; border-block: 1px solid var(--border); }
+.chat-drawer-slot { display: contents; }
+.drawer-header { --composer-target: var(--composer-hit); display: flex; flex: none; align-items: center; justify-content: space-between;
+  padding-inline: 12px 4px; background: var(--panel); color: var(--muted); font-size: 12px; }
+.drawer-header button:focus-visible { outline-offset: -2px; }
+.terminal-host.terminal-drawer { flex-direction: column; flex: 0 0 32%; min-height: 140px; border-block: 1px solid var(--border); }
 /* A CLI fits its dialog into the rows it has, scrolling its list down to the highlighted entry;
    the drawer grows while one is open so the whole menu is drawn, for the buttons and the person. */
 .terminal-host.terminal-drawer.menu-open { flex-basis: 50%; min-height: 300px; }
