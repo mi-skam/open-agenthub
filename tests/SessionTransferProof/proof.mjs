@@ -141,7 +141,24 @@ claudeHome(laptopB, [projectB])
 const shim = RIG + '/shim'
 fs.mkdirSync(shim, { recursive: true })
 fs.writeFileSync(shim + '/claude', `#!/bin/sh\nexec ${execSync('command -v claude', { encoding: 'utf8' }).trim()} -p "What was the code word, and the port?" "$@"\n`, { mode: 0o755 })
-const shell = command => execFileSync('bash', ['-c', command], { env: { ...claudeEnv(laptopB), PATH: `${shim}:${process.env.PATH}` }, encoding: 'utf8', timeout: 180000 })
+// The pasted command is the contract under test. Only run an exact match for this rig's
+// local endpoint and paths, so an unexpected response cannot supply shell syntax.
+const transferUrl = INGRESS + '/api/session-transfer'
+function runLink(link, handBack) {
+  if (link.url !== transferUrl || typeof link.secret !== 'string' || !/^oat_[a-f0-9]{64}$/.test(link.secret)
+      || typeof resumeId !== 'string' || !/^[a-f0-9-]{36}$/.test(resumeId)) throw new Error('Unexpected transfer fields')
+  const directory = "'" + projectB.replaceAll("'", "'\\''") + "'"
+  const folder = `.claude/projects/${projectB.replace(/[^A-Za-z0-9]/g, '-')}/${resumeId}`
+  const header = `-H 'X-AgentHub-Transfer: ${link.secret}'`
+  const expected = handBack
+    ? `(cd "$HOME" && tar -czf - '${folder}.jsonl' $(test -d '${folder}' && echo '${folder}') | curl -fsS -X PUT -H 'Content-Type: application/gzip' ${header} --data-binary @- '${transferUrl}')`
+    : `mkdir -p ${directory} && curl -fsSL ${header} '${transferUrl}' | tar -xzkf - -C "$HOME" && cd ${directory} && claude --resume ${resumeId}`
+  if (link.command !== expected) throw new Error('Unexpected transfer command')
+  return execFileSync('bash', ['-c', expected], {
+    env: { ...claudeEnv(laptopB), PATH: `${shim}:${process.env.PATH}` }, encoding: 'utf8', timeout: 180000
+  })
+}
+
 
 r = await api('POST', `/api/sessions/${id}/transfer/take-local`, { directory: projectB, confirm: true })
 check(r.status === 200 && r.json.link?.url === `${INGRESS}/api/session-transfer` && r.json.link.secret?.startsWith('oat_')
@@ -150,19 +167,19 @@ check(r.status === 200 && r.json.link?.url === `${INGRESS}/api/session-transfer`
 const takeSecret = r.json.link.secret
 console.log('       command: ' + r.json.link.command.replace(/oat_\w+/g, 'oat_…'))
 before = requests()
-const out = shell(r.json.link.command)
+const out = runLink(r.json.link, false)
 const bRequest = lastRequest()
 check(requests() === before + 1 && bRequest.includes('PINEAPPLE-7') && bRequest.includes('8443'),
   'the pasted command downloaded, unpacked and resumed: the real CLI sent the whole conversation', out.trim())
 let again = 0
-try { shell(`curl -fsS -o /dev/null -w '%{http_code}' -H 'X-AgentHub-Transfer: ${takeSecret}' ${r.json.link.url}`) } catch (e) { again = e.stdout?.toString() || e.status }
+try { execFileSync('curl', ['-fsS', '-o', '/dev/null', '-w', '%{http_code}', '-H', `X-AgentHub-Transfer: ${takeSecret}`, transferUrl]) } catch (e) { again = e.stdout?.toString() || e.status }
 check(String(again).includes('404'), 'the link does not work a second time', String(again))
 
 const back = await api('POST', `/api/sessions/${id}/transfer/hand-back-link`, { directory: projectB, resume: true })
 console.log('       command: ' + back.json.link.command.replace(/oat_\w+/g, 'oat_…'))
 await podTurn('Summarise what happened on the second laptop.')
 before = requests()
-const uploaded = JSON.parse(shell(back.json.link.command))
+const uploaded = JSON.parse(runLink(back.json.link, true))
 check(uploaded.resumed === true, 'the pasted hand-back command uploaded and resumed the session', JSON.stringify(uploaded))
 await waitForTurns(before + 1, 'the pod resumed after the link hand-back')
 // The links went through the ingress stand-in; its access log has every request line. Neither secret

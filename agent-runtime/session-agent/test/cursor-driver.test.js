@@ -228,7 +228,7 @@ test('Cursor image installs agent CLI and preserves custom-image injection paths
   assert.match(dockerfile, /COPY cursor\s+\/opt\/session-agent\/cursor/);
   assert.match(dockerfile, /COPY cursor\/entrypoint\.sh\s+\/usr\/local\/bin\/entrypoint\.sh/);
   assert.match(dockerfile, /\/opt\/session-agent\/cursor\/login\.sh/);
-  assert.match(dockerfile, /cursor\.com\/install/);
+  assert.match(dockerfile, /\bcurl\s+https:\/\/cursor\.com\/install\s/);
   // The installer only ever serves latest, so the image records the version it got
   // instead of asserting an expected one — a pin assertion here broke the build on
   // every Cursor release. The entrypoint re-exports the recorded value.

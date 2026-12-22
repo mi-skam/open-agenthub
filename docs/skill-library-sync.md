@@ -145,3 +145,12 @@ via `script`, two turns with a skill added in between, then a check of both requ
 skill's description. OpenCode's TUI needs its terminal queries answered (cursor position, device
 attributes, colour queries) or it never draws. OpenClaw runs `tui --local` with a mock provider
 under `models.providers`. The rig is in the skill library as `agent-skill-live-reload-rig`.
+
+### Reading local skills during import
+
+Upward sync opens each skill text file without following a final symlink and checks
+the open descriptor before reading from it. Checking the path first would let a
+concurrent save substitute another file between the size check and the read.
+The reader probes one byte beyond the checked size and skips a growing file so
+an append cannot turn a small import into an unbounded read. The next sync can
+pick up the finished version.
