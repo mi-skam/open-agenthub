@@ -32,15 +32,13 @@ public class SessionConversionTests
     {
         // The conversion is a resume with a changed record. A phase one predicate accepts and the
         // other refuses would offer a card whose button answers 409.
-        foreach (var phase in new[]
-                 {
-                     SessionStatus.Pending, SessionStatus.Running, SessionStatus.Paused,
-                     SessionStatus.Succeeded, SessionStatus.Failed, SessionStatus.Scheduled
-                 })
+        var phases = new[]
         {
-            if (SessionStatus.CanConvertToInteractive(SessionMode.Autonomous, phase))
-                Assert.True(SessionStatus.CanResume(SessionMode.Autonomous, phase), phase);
-        }
+            SessionStatus.Pending, SessionStatus.Running, SessionStatus.Paused,
+            SessionStatus.Succeeded, SessionStatus.Failed, SessionStatus.Scheduled
+        };
+        foreach (var phase in phases.Where(p => SessionStatus.CanConvertToInteractive(SessionMode.Autonomous, p)))
+            Assert.True(SessionStatus.CanResume(SessionMode.Autonomous, phase), phase);
     }
 
     [Fact]
@@ -91,13 +89,14 @@ public class SessionConversionTests
             new ConvertSessionRequest { UiMode = "chat" });
         Assert.Equal(SessionUiMode.Chat, claude.UiMode);
 
-        foreach (var agent in new[] { AgentKind.Codex, AgentKind.Cursor, AgentKind.OpenClaw })
+        var unsupported = new[] { AgentKind.Codex, AgentKind.Cursor, AgentKind.OpenClaw };
+        Assert.All(unsupported, agent =>
         {
             var error = Assert.Throws<ArgumentException>(() =>
                 SessionConversion.Validate(Autonomous(agent), SessionStatus.Succeeded,
                     new ConvertSessionRequest { UiMode = "chat" }));
             Assert.Contains("interactive Claude", error.Message);
-        }
+        });
     }
 
     [Theory]

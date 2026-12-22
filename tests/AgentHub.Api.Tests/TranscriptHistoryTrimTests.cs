@@ -113,7 +113,7 @@ public class TranscriptHistoryTrimTests
             => Task.FromResult(_objects.TryGetValue(key, out var bytes) ? new ArtifactObjectInfo(bytes.Length, null) : null);
         public Task<Stream?> OpenReadRangeAsync(string key, long from, long length, CancellationToken ct = default)
             => Task.FromResult<Stream?>(_objects.TryGetValue(key, out var bytes)
-                ? new MemoryStream(bytes, (int)from, (int)Math.Min(length, bytes.Length - from), writable: false) : null);
+                ? FixtureResponse.OpenRange(bytes, from, length) : null);
         public async Task<bool> TryPutStreamAsync(string key, Stream content, string? contentType, long? contentLength = null, CancellationToken ct = default)
         {
             using var copy = new MemoryStream();

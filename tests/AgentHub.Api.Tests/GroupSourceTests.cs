@@ -114,7 +114,7 @@ public sealed class GroupSourceTests : IDisposable
         var cases = new (Func<HttpRequestMessage, Task<HttpResponseMessage>> answer, string reason)[]
         {
             (_ => Task.FromResult(Json("""{"sub":"mallory","groups":["admins"]}""")), "subject"),
-            (_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)), "500"),
+            (_ => Task.FromResult(FixtureResponse.Http(HttpStatusCode.InternalServerError)), "500"),
             (_ => Task.FromResult(Json("not json")), "invalid JSON"),
             (_ => throw new HttpRequestException("refused", null, HttpStatusCode.BadGateway), "unreachable"),
             (async request => { await Task.Delay(TimeSpan.FromSeconds(30), CancellationToken.None); return Json("{}"); }, "within 1 s"),

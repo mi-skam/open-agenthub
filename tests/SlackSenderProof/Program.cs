@@ -286,11 +286,11 @@ return failures.Count == 0 ? 0 : 1;
 
 sealed class LoopbackFactory(Uri origin) : IHttpClientFactory, IDisposable
 {
-    private readonly Rewrite _handler = new(origin);
+    private readonly Rewrite _handler = new(origin) { InnerHandler = new SocketsHttpHandler() };
     public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false);
     public void Dispose() => _handler.Dispose();
 
-    private sealed class Rewrite(Uri origin) : DelegatingHandler(new SocketsHttpHandler())
+    private sealed class Rewrite(Uri origin) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {

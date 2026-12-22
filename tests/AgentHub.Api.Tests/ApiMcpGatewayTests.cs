@@ -15,7 +15,7 @@ namespace AgentHub.Api.Tests;
 public class ApiMcpGatewayTests
 {
     private static string FixturePath =>
-        Path.GetFullPath(Path.Combine(
+        Path.GetFullPath(Path.Join(
             AppContext.BaseDirectory,
             "..", "..", "..", "..", "fixtures", "openapi", "petstore-mini.json"));
 
@@ -250,16 +250,10 @@ public class ApiMcpGatewayTests
             if (string.Equals(request.RequestUri.Host, "127.0.0.1", StringComparison.Ordinal)
                 || string.Equals(request.RequestUri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"openapi":"3.0.0","paths":{}}""", Encoding.UTF8, "application/json")
-                });
+                return Task.FromResult(FixtureResponse.Json("""{"openapi":"3.0.0","paths":{}}"""));
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect)
-            {
-                Headers = { Location = new Uri("http://127.0.0.1/openapi.json") }
-            });
+            return Task.FromResult(FixtureResponse.Redirect(new Uri("http://127.0.0.1/openapi.json")));
         }
     }
 
@@ -270,13 +264,10 @@ public class ApiMcpGatewayTests
         {
             if (request.Method == HttpMethod.Get)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(specJson, Encoding.UTF8, "application/json")
-                });
+                return Task.FromResult(FixtureResponse.Json(specJson));
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return Task.FromResult(FixtureResponse.Http(HttpStatusCode.NotFound));
         }
     }
 
@@ -285,7 +276,7 @@ public class ApiMcpGatewayTests
     {
         public HttpRequestMessage? LastRequest { get; private set; }
         private readonly string _spec = File.ReadAllText(
-            Path.GetFullPath(Path.Combine(
+            Path.GetFullPath(Path.Join(
                 AppContext.BaseDirectory,
                 "..", "..", "..", "..", "fixtures", "openapi", "petstore-mini.json")));
 
@@ -294,17 +285,11 @@ public class ApiMcpGatewayTests
             if (request.Method == HttpMethod.Get
                 && request.RequestUri!.AbsolutePath.Contains("openapi", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(_spec, Encoding.UTF8, "application/json")
-                });
+                return Task.FromResult(FixtureResponse.Json(_spec));
             }
 
             LastRequest = request;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"id":"abc","name":"Fido"}""", Encoding.UTF8, "application/json")
-            });
+            return Task.FromResult(FixtureResponse.Json("""{"id":"abc","name":"Fido"}"""));
         }
     }
 

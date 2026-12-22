@@ -16,15 +16,16 @@ public class PersistentWorkspaceTests
     [InlineData(false)]
     public async Task BootstrapPreservesDirtyCheckoutAndNeverReentersClone(bool complete)
     {
-        var root = Path.Combine(Path.GetTempPath(), "persistent-workspace-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(root, "repo"));
+        var root = Directory.CreateTempSubdirectory("persistent-workspace-").FullName;
         try
         {
-            var git = new ProcessStartInfo("git") { WorkingDirectory = Path.Combine(root, "repo"), RedirectStandardOutput = true, RedirectStandardError = true };
+            var repo = Directory.CreateDirectory(Path.Join(root, "repo")).FullName;
+            var dirtyFile = Path.Join(repo, "dirty.txt");
+            var git = new ProcessStartInfo("git") { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true };
             git.ArgumentList.Add("init");
             using (var process = Process.Start(git)!) { await process.WaitForExitAsync(); Assert.Equal(0, process.ExitCode); }
-            await File.WriteAllTextAsync(Path.Combine(root, "repo", "dirty.txt"), "preserve dirty and untracked contents\n");
-            if (complete) await File.WriteAllTextAsync(Path.Combine(root, ".agenthub-workspace"), "fingerprint\n");
+            await File.WriteAllTextAsync(dirtyFile, "preserve dirty and untracked contents\n");
+            if (complete) await File.WriteAllTextAsync(Path.Join(root, ".agenthub-workspace"), "fingerprint\n");
             var script = SessionWorkspaceVolumes.BootstrapGuard.Replace("/workspace", root)
                 + "\nprintf 'clone reentered' > '" + root + "/clone-entered'\nexit 99\n";
             var start = new ProcessStartInfo("/bin/sh") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -33,9 +34,9 @@ public class PersistentWorkspaceTests
             using var shell = Process.Start(start)!;
             await shell.WaitForExitAsync();
             Assert.Equal(complete ? 0 : 1, shell.ExitCode);
-            Assert.False(File.Exists(Path.Combine(root, "clone-entered")));
-            Assert.Equal("preserve dirty and untracked contents\n", await File.ReadAllTextAsync(Path.Combine(root, "repo", "dirty.txt")));
-            Assert.True(Directory.Exists(Path.Combine(root, "repo", ".git")));
+            Assert.False(File.Exists(Path.Join(root, "clone-entered")));
+            Assert.Equal("preserve dirty and untracked contents\n", await File.ReadAllTextAsync(dirtyFile));
+            Assert.True(Directory.Exists(Path.Join(repo, ".git")));
         }
         finally { Directory.Delete(root, true); }
     }

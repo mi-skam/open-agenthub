@@ -34,10 +34,7 @@ public sealed class AgentFileClientTests
     [Fact]
     public async Task OpenRead_throws_when_the_agent_returns_more_than_the_registered_size()
     {
-        var client = Client(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new ByteArrayContent(new byte[9]),
-        }));
+        var client = Client(_ => Task.FromResult(FixtureResponse.Http(HttpStatusCode.OK, new ByteArrayContent(new byte[9]))));
         await using var stream = await client.OpenReadAsync(Session(), File(), default);
 
         await Assert.ThrowsAsync<InvalidDataException>(async () =>
@@ -54,7 +51,7 @@ public sealed class AgentFileClientTests
         var client = Client(request =>
         {
             method = request.Method;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return Task.FromResult(FixtureResponse.Http(HttpStatusCode.NotFound));
         });
 
         Assert.False(await client.ExistsAsync(Session(), File(), default));
@@ -65,7 +62,7 @@ public sealed class AgentFileClientTests
     public async Task Delete_treats_an_already_missing_temporary_file_as_success()
     {
         var client = Client(_ => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.NotFound)));
+            FixtureResponse.Http(HttpStatusCode.NotFound)));
 
         await client.DeleteAsync(Session(), File(), default);
     }

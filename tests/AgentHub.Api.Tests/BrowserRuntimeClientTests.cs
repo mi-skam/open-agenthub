@@ -34,7 +34,8 @@ public sealed class BrowserRuntimeClientTests
     public async Task Resize_SendsExactViewportToTheSelectedPodControlPort()
     {
         var handler = new RecordingHandler();
-        var client = new BrowserRuntimeClient(new HttpClient(handler));
+        using var http = new HttpClient(handler);
+        var client = new BrowserRuntimeClient(http);
 
         await client.ResizeAsync("10.0.0.9", new BrowserViewport(800, 600));
 
@@ -48,8 +49,8 @@ public sealed class BrowserRuntimeClientTests
     [Fact]
     public async Task Resize_PropagatesRuntimeFailure()
     {
-        var client = new BrowserRuntimeClient(new HttpClient(
-            new RecordingHandler(HttpStatusCode.InternalServerError)));
+        using var http = new HttpClient(new RecordingHandler(HttpStatusCode.InternalServerError));
+        var client = new BrowserRuntimeClient(http);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             client.ResizeAsync("10.0.0.9", new BrowserViewport(800, 600)));

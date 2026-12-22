@@ -41,7 +41,7 @@ public class SlackDeletedThreadPostgresTests
             return Results.Json(new { ok = true, ts = "reply" });
         });
         await app.StartAsync();
-        using var http = new HttpClient(new LoopbackHandler(new Uri(app.Urls.Single())));
+        using var http = new HttpClient(new LoopbackHandler(new Uri(app.Urls.Single())) { InnerHandler = new SocketsHttpHandler() });
         var options = new SlackOptions { Enabled = true, BotToken = "proof-token" };
         var client = new SlackClient(RuntimeProofProxy.Make<IHttpClientFactory>((_, _) => http), options,
             NullLogger<SlackClient>.Instance);
@@ -135,7 +135,7 @@ public class SlackDeletedThreadPostgresTests
         await (Task)handler.Invoke(receiver, [document.RootElement, CancellationToken.None])!;
     }
 
-    private sealed class LoopbackHandler(Uri endpoint) : DelegatingHandler(new SocketsHttpHandler())
+    private sealed class LoopbackHandler(Uri endpoint) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {

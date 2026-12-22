@@ -310,7 +310,7 @@ public class EphemeralApiMcpTests
     [Fact]
     public async Task Gateway_EphemeralGraphQl_ToolsListFromSchemaUrl()
     {
-        var sdl = File.ReadAllText(Path.GetFullPath(Path.Combine(
+        var sdl = File.ReadAllText(Path.GetFullPath(Path.Join(
             AppContext.BaseDirectory, "..", "..", "..", "..", "fixtures", "graphql", "books.graphql")));
         var services = new ServiceCollection();
         services.AddDataProtection();
@@ -389,10 +389,7 @@ public class EphemeralApiMcpTests
             if (req.Method == HttpMethod.Get)
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             seenAuth = req.Headers.Authorization?.ToString();
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(introspection, Encoding.UTF8, "application/json")
-            };
+            return FixtureResponse.Json(introspection);
         });
 
         var services = new ServiceCollection();
@@ -444,13 +441,10 @@ public class EphemeralApiMcpTests
         {
             if (request.Method == HttpMethod.Get)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(sdl, Encoding.UTF8, "text/plain")
-                });
+                return Task.FromResult(FixtureResponse.Http(HttpStatusCode.OK, new StringContent(sdl, Encoding.UTF8, "text/plain")));
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return Task.FromResult(FixtureResponse.Http(HttpStatusCode.NotFound));
         }
     }
 
