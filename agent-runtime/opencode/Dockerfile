@@ -23,7 +23,12 @@ ENV OPENCODE_VERSION=${OPENCODE_VERSION}
 # without it. The binary is chosen here instead — the baseline build on amd64, which runs
 # everywhere — and the platform packages are dropped afterwards: each is a second ~180 MB copy,
 # and the custom-image init container copies the whole global node_modules into every pod.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# OS_PACKAGES_REFRESH (a UTC date, passed by CI) is what makes this layer rebuild daily. Its RUN
+# line never changes, so the CI layer cache otherwise served the packages of the first build
+# indefinitely and images shipped CVEs the distribution had long fixed. See
+# docs/image-os-packages.md.
+ARG OS_PACKAGES_REFRESH
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       git openssh-client ca-certificates bash curl tar python3 python3-pip python3-venv \
  && npm install -g opencode-ai@${OPENCODE_VERSION} \
  && pkg=/usr/local/lib/node_modules/opencode-ai \

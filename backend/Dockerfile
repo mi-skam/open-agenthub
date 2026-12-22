@@ -14,6 +14,12 @@ RUN dotnet publish backend/AgentHub.Api.csproj -c Release -o /app --no-restore -
 
 # ---- runtime (non-root) ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# The base image is rebuilt upstream only every few weeks, so its own packages lag behind the
+# distribution's security fixes. OS_PACKAGES_REFRESH (a UTC date, passed by CI) makes the
+# upgrade below rerun daily instead of being served from the CI layer cache forever. See
+# docs/image-os-packages.md.
+ARG OS_PACKAGES_REFRESH
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
 # distroless-like: non-root user 1000
