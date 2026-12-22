@@ -106,9 +106,10 @@ jobs:
             APP_VERSION=${{ steps.version.outputs.value }}
             OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           labels: ${{ steps.meta.outputs.labels }}
-          # A pull request pushes nothing; its amd64 build is written to a local OCI archive so
-          # the scan below has an image to look at.
-          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0}/{1}/{2},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, github.repository, matrix.component.name) || (matrix.arch.name == 'amd64' && format('type=oci,dest={0}/image.tar', runner.temp)) || 'type=cacheonly' }}
+          # A pull request pushes nothing; its amd64 build is written to a local archive so the
+          # scan below has an image to look at. A Docker archive, not an OCI one: Trivy's --input
+          # reads OCI only as an unpacked directory and rejects the OCI exporter's tar.
+          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0}/{1}/{2},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, github.repository, matrix.component.name) || (matrix.arch.name == 'amd64' && format('type=docker,dest={0}/image.tar', runner.temp)) || 'type=cacheonly' }}
           cache-from: type=gha,scope=${{ matrix.component.name }}-${{ matrix.arch.name }}
           cache-to: type=gha,scope=${{ matrix.component.name }}-${{ matrix.arch.name }},mode=max
 
@@ -118,6 +119,7 @@ jobs:
       # upstream CVE must not fail unrelated pull requests.
       - name: Scan the pull request image
         if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
+        continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           input: ${{ runner.temp }}/image.tar
@@ -129,16 +131,23 @@ jobs:
 
       - name: Summarise the pull request scan
         if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
+        continue-on-error: true
         run: |
+          sarif="trivy-${{ matrix.component.name }}.sarif"
+          if [ ! -s "$sarif" ]; then
+            echo "### Image scan: ${{ matrix.component.name }}: no result (scan failed, see its step)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           jq -r --arg image "${{ matrix.component.name }}" '
             [.runs[].results[] | .ruleId] as $ids
             | "### Image scan: \($image)\n\n\($ids | unique | length) distinct fixable critical/high CVEs (Trivy, amd64).\n"
               + ([.runs[].results[] | "- \(.ruleId): \(.message.text | split("\n")[0:2] | join(" "))"] | unique | .[0:50] | join("\n"))
-          ' "trivy-${{ matrix.component.name }}.sarif" >> "$GITHUB_STEP_SUMMARY"
+          ' "$sarif" >> "$GITHUB_STEP_SUMMARY"
 
       # A fork's token is read-only and cannot upload; those pull requests keep the summary.
       - name: Upload the pull request scan
-        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles(format('trivy-{0}.sarif', matrix.component.name)) != ''
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-${{ matrix.component.name }}.sarif
