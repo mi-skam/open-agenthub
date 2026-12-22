@@ -102,7 +102,7 @@ const workspaceOpened = ref(activeTab.value === 'workspace')
 const conversationVisible = computed(() => modern.value && !isChat.value)
 const chatDrawer = ref(null)
 const drawerClose = ref(null)
-let drawerOpener = null
+const drawerOpener = ref(null)
 const terminalOpened = ref(false)
 const drawerKind = ref('agent')
 // Keep menu detection independent of drawer visibility so answering never requires opening it.
@@ -566,7 +566,7 @@ watch(() => props.session?.id, () => {
   loadSent(props.session?.id)
   conversation.value = null
   transcriptError.value = ''
-  drawerOpener = null
+  drawerOpener.value = null
   terminalOpened.value = false
   cliMenu.value = null
   shellOpened.value = false
@@ -703,12 +703,12 @@ function cancelCliMenu() {
 }
 function closeDrawer() {
   terminalOpened.value = false
-  if (drawerOpener?.isConnected) drawerOpener.focus({ preventScroll: true })
+  if (drawerOpener.value?.isConnected) drawerOpener.value.focus({ preventScroll: true })
   else sessionMenu.value?.focus()
-  drawerOpener = null
+  drawerOpener.value = null
 }
 function openDrawer(kind, opener) {
-  drawerOpener = opener
+  drawerOpener.value = opener
   if (kind === 'shell') shellOpened.value = true
   terminalOpened.value = true
   drawerKind.value = kind
