@@ -180,3 +180,26 @@ Existing running Claude pods need a restart to receive the new exporter environm
 
 `tests/TelemetryAuthProof` records the real CLI/HTTP/Postgres proof procedure; the backend suite
 also exercises credential validation and atomic batch rejection against real Postgres stores.
+
+## Claude API estimates (#722)
+
+For new telemetry, `ClaudePricing` uses the standard USD rates in the
+[public API price table](https://platform.claude.com/docs/en/about-claude/pricing)
+checked on 2026-12-22. The usage store adds each estimate when it ingests a delta.
+Changing the table leaves previously recorded amounts intact.
+
+A single cache-read multiplier would overprice newer models. For example, a million
+Opus 5.6 cache hits cost $0.20 at a $4 input rate. Sonnet 5 and 5.6 share input and
+output rates but charge $0.20 and $0.10 respectively per million hits. We use the
+five-minute write rate and base context price because the counters combine requests
+and omit cache lifetimes. Applying Haiku 5.5's higher rate to an aggregate above
+100,000 input tokens would also charge it for many short prompts.
+
+Keep the historical rates for retired models absent from the current table. Unknown
+versions retain their family defaults. A missing model, an unrecognised family or
+a report without model buckets uses Sonnet 4 rates ($3 input, $15 output, $3.75
+write and $0.30 read per million tokens).
+
+Replacing reported API cost with this estimate would lose request-specific pricing.
+The Usage page and monthly gate therefore continue to count only the CLI-reported
+cost of API-billed usage. The separate estimate is available through the usage API.

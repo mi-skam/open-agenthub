@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
+const YAML = require('yaml');
+const gitIdentity = require('../../common/git-identity');
 
 const bashPath = process.platform === 'win32'
   ? 'C:\\Program Files\\Git\\bin\\bash.exe'
@@ -136,4 +138,51 @@ test('ignores malformed lines and unknown credential users', () => {
 test('exits cleanly when no credential store exists', () => {
   const { result } = runScript(null);
   assert.equal(result.status, 0, result.stderr);
+});
+
+// Parsing with unique keys catches duplicate hosts even when a CLI silently uses the first.
+function configFor(home, cli, file) {
+  return YAML.parse(fs.readFileSync(path.join(home, '.config', cli, file), 'utf8'), { uniqueKeys: true });
+}
+
+test('glab keeps the first credential and marks only unprefixed tokens as OAuth', t => {
+  const { home, result } = runScript([
+    'https://oauth2:access-token@git.example.com',
+    'https://oauth2:glpat-fallback@git.example.com',
+    'https://oauth2:glpat-personal@pat.example.com',
+    'https://oauth2:gldt-deploy@deploy.example.com',
+    'https://oauth2:glcbt-job@job.example.com',
+    ''
+  ].join('\n'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stderr);
+  const { hosts } = configFor(home, 'glab-cli', 'config.yml');
+  assert.deepEqual(Object.keys(hosts).sort(), ['deploy.example.com', 'git.example.com', 'job.example.com', 'pat.example.com']);
+  assert.equal(hosts['git.example.com'].token, 'access-token');
+  assert.equal(hosts['git.example.com'].is_oauth2, 'true');
+  for (const host of ['pat.example.com', 'deploy.example.com', 'job.example.com']) {
+    assert.ok(!Object.hasOwn(hosts[host], 'is_oauth2'), host);
+  }
+});
+
+test('both CLIs follow the first store line per host through a live refresh', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-refresh-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  for (const token of ['original', 'refreshed']) {
+    const credentials = [
+      `https://oauth2:${token}@git.example.com`,
+      'https://oauth2:glpat-fallback@git.example.com',
+      `https://x-access-token:gho_${token}@code.example.com`,
+      'https://x-access-token:ghp_fallback@code.example.com'
+    ].join('\n');
+    gitIdentity.install({ home, credentials }, { setupCliAuth: scriptPath });
+    const { hosts } = configFor(home, 'glab-cli', 'config.yml');
+    assert.deepEqual(Object.keys(hosts), ['git.example.com']);
+    assert.equal(hosts['git.example.com'].token, token);
+    assert.equal(hosts['git.example.com'].is_oauth2, 'true');
+    const gh = configFor(home, 'gh', 'hosts.yml');
+    assert.deepEqual(Object.keys(gh), ['code.example.com']);
+    assert.equal(gh['code.example.com'].oauth_token, `gho_${token}`);
+    assert.equal(gh['code.example.com'].users['x-access-token'].oauth_token, `gho_${token}`);
+  }
 });
