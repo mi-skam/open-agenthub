@@ -110,6 +110,33 @@ report its version. Cursor is current by construction; nothing needs bumping.
 auth-profile store directly, and its layout is documented per version in the Dockerfile.
 The nightly job reports a new OpenClaw release but does not rewrite the pin.
 
+### OpenClaw dependency pins (#727)
+
+A held-back CLI also holds back its libraries. At 2026.7.1-2 the OpenClaw tree carried
+2 critical and 46 high Trivy findings (tar, undici, ws, the MCP SDK, express's body-parser and
+proxy-addr, cross-spawn, fast-uri, brace-expansion, ip-address). `openclaw/dependency-pins.json`
+raises each of them inside the installed package, within its major version, and
+`openclaw/pin-dependencies.js` applies the pins and then checks every installed copy, so a pin
+that npm silently did not apply fails the build. That leaves 18 high, all tar below 8.
+
+Alternatives that were measured and rejected:
+
+- **Bumping OpenClaw.** 2026.11.34 scans at 49 high and 2026.12.18 at 50: both depend on
+  `npm@12.2.1` with its own tar 7.5.22 and undici 6, and 2026.12.18 adds Go binaries for six
+  platforms whose standard library is flagged. The bump would replace the findings, not remove
+  them, and would still need the auth-store verification above.
+- **`overrides` in a wrapper project.** OpenClaw ships an `npm-shrinkwrap.json`, and npm does
+  not apply a consumer's overrides to a shrinkwrapped subtree. Inside the package directory
+  that shrinkwrap is the root lockfile, which is why the pins are written there.
+- **tar 8.** It is a rewrite: `openclaw backup create` fails with `entry.resume is not a
+  function`. tar is pinned at 7.5.21 rather than the newest 7.5.24 because 7.5.22 added the
+  zstd detection that four further advisories are about; 7.5.21 scans at 18 high, 7.5.24 at 21.
+
+The pins name the OpenClaw version they were checked against. A bump fails the image build
+until `dependency-pins.json` is rechecked: scan the new tree (`npm install -g --prefix <dir>
+openclaw@<version>`, then `trivy rootfs` on the package), drop pins the release already meets,
+and rerun `tests/OpenClawBuiltinMcpProof` and `openclaw backup create --verify`.
+
 **OpenCode is held back for the same kind of reason.** Its approval gate is a plugin hooked into
 `tool.execute.before`, and the credential watcher reads `auth.json` in the 1.18.x layout. A newer
 CLI that still installs and prints its version proves neither. Before raising
