@@ -40,7 +40,7 @@ public sealed class SkillSearchService
         }
         catch (Exception e)
         {
-            _log.LogWarning(e, "Could not index skill {Id} for vector search.", record.Id);
+            _log.LogWarning(e, "Could not index skill {Id} for vector search.", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(record.Id));
         }
     }
 
@@ -52,7 +52,7 @@ public sealed class SkillSearchService
         }
         catch (Exception e)
         {
-            _log.LogWarning(e, "Could not remove skill {Id} from the vector index.", skillId);
+            _log.LogWarning(e, "Could not remove skill {Id} from the vector index.", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(skillId));
         }
     }
 

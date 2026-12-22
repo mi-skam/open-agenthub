@@ -278,7 +278,7 @@ public sealed class SkillStore : ISkillStore
         }
         catch (Exception e)
         {
-            _log.LogWarning(e, "Could not delete S3 content of skill {Id}", id);
+            _log.LogWarning(e, "Could not delete S3 content of skill {Id}", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id));
         }
     }
 
