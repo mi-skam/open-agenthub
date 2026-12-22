@@ -94,10 +94,6 @@ export const TEMPLATES = [
   }
 ]
 
-// Schedules are cron in UTC (the CronJob's timeZone is Etc/UTC), but "8:00" means the person's
-// own morning. Converting with today's offset is right until the clocks change; the note under
-// the toggle says so rather than pretending the time is fixed. A morning east of UTC can fall on
-// the previous UTC day, which shifts the weekdays too (8:00 Monday in Sydney is Sunday in UTC).
 export const WEEKDAY_HOUR = 8
 export const RUN_COST_TEXT = 'Each run uses your AI account and counts against your plan’s limits or incurs API usage charges.'
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -114,54 +110,15 @@ function cronDays(days) {
   const consecutive = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1)
   return consecutive ? `${sorted[0]}-${sorted.at(-1)}` : sorted.join(',')
 }
-// A local "hour on these days" as UTC cron. The UTC days move with the time when the morning
-// falls on the other side of midnight in UTC.
-export function localScheduleCron({ hour = WEEKDAY_HOUR, days = WEEKDAYS } = {}, offsetMinutes = -new Date().getTimezoneOffset()) {
-  let minutes = hour * 60 - offsetMinutes
-  const shift = Math.floor(minutes / 1440)
-  minutes -= shift * 1440
-  const utcDays = days.map(d => ((d + shift) % 7 + 7) % 7)
-  return { cron: `${minutes % 60} ${Math.floor(minutes / 60)} * * ${cronDays(utcDays)}`, utcDays }
-}
-export function weekdayCron(hour = WEEKDAY_HOUR, offsetMinutes = -new Date().getTimezoneOffset()) {
-  return localScheduleCron({ hour, days: WEEKDAYS }, offsetMinutes).cron
-}
-// Everything the guide and New session say about one local schedule, in the order a person reads
-// it: their own time first (now and after the next clock change), the UTC schedule underneath.
-export function scheduleSummary(local = {}, offsetMinutes = -new Date().getTimezoneOffset(), year = new Date().getFullYear()) {
-  const hour = local.hour ?? WEEKDAY_HOUR
-  const days = local.days ?? WEEKDAYS
-  const { cron, utcDays } = localScheduleCron({ hour, days }, offsetMinutes)
+// Keep weekdays in the selected zone even when UTC would fall on the previous day.
+export function scheduleSummary({ hour = WEEKDAY_HOUR, days = WEEKDAYS } = {}) {
   const localDays = days.length === 5 && days.every((d, i) => d === i + 1) ? 'on weekdays' : `every ${daysLabel(days)}`
   const localTime = `${hour}:00`
-  const later = afterClockChange(cron, year, offsetMinutes)
-  const utc = `${daysLabel(utcDays)} at ${utcTimeOf(cron)} UTC`
   return {
-    cron, utc, localDays, localTime, later,
+    cron: `0 ${hour} * * ${cronDays(days)}`, localDays, localTime,
     label: `Run ${localDays} at ${localTime} your time`,
-    line: `Runs ${localDays} at ${localTime} your time${later ? ` (${later} after the clocks change)` : ''}.`
+    line: `Runs ${localDays} at ${localTime} your time.`
   }
-}
-// "Europe/Berlin, UTC+1": the zone the 8:00 is read in, so nobody has to guess whose morning it is.
-export function localZoneLabel(offsetMinutes = -new Date().getTimezoneOffset(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  const sign = offsetMinutes < 0 ? '−' : '+'
-  const abs = Math.abs(offsetMinutes)
-  const offset = `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? `:${String(abs % 60).padStart(2, '0')}` : ''}`
-  return zone ? `${zone}, ${offset}` : offset
-}
-// The local time the same UTC schedule runs at after the next clock change, or null where the
-// zone has none. Read from the offsets in January and July, so it holds in both hemispheres.
-export function afterClockChange(cron, year = new Date().getFullYear(), nowOffset = -new Date().getTimezoneOffset()) {
-  const offsets = [0, 6].map(month => -new Date(year, month, 1).getTimezoneOffset())
-  const other = offsets.find(o => o !== nowOffset)
-  if (other === undefined) return null
-  const [m, h] = cron.split(' ').map(Number)
-  const local = (((h * 60 + m + other) % 1440) + 1440) % 1440
-  return `${Math.floor(local / 60)}:${String(local % 60).padStart(2, '0')}`
-}
-export function utcTimeOf(cron) {
-  const [m, h] = cron.split(' ').map(Number)
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
 // Short definitions for the guide's four product words (#700). Shown the first time a word

@@ -1,3 +1,4 @@
+import { browserZone, formatNextRun } from '../lib/schedule.js'
 // @vitest-environment happy-dom
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -14,7 +15,7 @@ import OnboardingGuide from './OnboardingGuide.vue'
 import GuideReturnBar from './GuideReturnBar.vue'
 import {
   STEPS, demoAccountOptions, demoPayload, demoStatus, emptyState, loadGuideState, pathProgress, saveGuideState, shouldAutoOpen,
-  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, weekdayCron, utcTimeOf, localZoneLabel, afterClockChange, scheduleSummary, localScheduleCron, placeholdersIn, SCHEDULED_CADENCE
+  PROMPTS, SCHEDULED_PROMPTS, DEMO_AUTO_DELETE_SECONDS, TEMPLATES, GLOSSARY, EXAMPLE_RESULT, RUN_COST_TEXT, scheduleSummary, placeholdersIn, SCHEDULED_CADENCE
 } from '../lib/onboarding.js'
 
 beforeEach(() => {
@@ -119,7 +120,7 @@ describe('the guide', () => {
     await toStep(assistant, 'assistant', 'Make it regular')
     expect(SCHEDULED_PROMPTS.assistant).toMatch(/^Every weekday/)
     await click(assistant, '[data-guide-scheduled-task]')
-    expect(assistant.emitted('new')[0][0]).toMatchObject({ schedule: weekdayCron() })
+    expect(assistant.emitted('new')[0][0]).toMatchObject({ schedule: '0 8 * * 1-5' })
     expect(assistant.get('[data-guide-answer-search]').text()).toContain('All sessions')
   })
 
@@ -300,7 +301,7 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.get('[data-guide-template="sales"] [data-guide-template-prompt]').text()).toBe(TEMPLATES[1].prompt)
   })
 
-  it('hands a template to New session once, or every weekday at 8:00 local time converted to UTC', async () => {
+  it('hands a template to New session once, or every weekday at 8:00 local time in the browser zone', async () => {
     const wrapper = open()
     await click(wrapper, '[data-guide-template-start="research"]')
     expect(wrapper.emitted('new')[0][0]).toEqual({ prompt: TEMPLATES[2].prompt, title: TEMPLATES[2].title, mode: 'Interactive', schedule: '', path: null, step: 'goal', done: 'template:research' })
@@ -308,16 +309,16 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.find('[data-guide-template-schedule-note]').exists()).toBe(false)
     // What a run costs is on the screen before anything is switched on.
     expect(wrapper.get('.templates').text()).toContain(RUN_COST_TEXT)
-    // The person's own time first, the UTC schedule beside it.
+    // The person's own time first, the browser zone beside it.
     const label = wrapper.get('[data-guide-template="personal"] label').text()
     expect(label).toContain('Run on weekdays at 8:00 your time')
-    expect(label).toContain(scheduleSummary().utc)
+    expect(label).toContain(browserZone())
     await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
     expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
     await click(wrapper, '[data-guide-template-start="personal"]')
-    expect(wrapper.get('[data-guide-schedule-local]').text()).toBe(scheduleSummary().line)
-    expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: weekdayCron(), done: 'template:personal' })
-    expect(wrapper.emitted('new')[1][0].scheduleHint).toContain(scheduleSummary().utc)
+    expect(wrapper.find('[data-guide-schedule-local]').exists()).toBe(false)
+    expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 8 * * 1-5', done: 'template:personal' })
+    expect(wrapper.emitted('new')[1][0].scheduleHint).toBe(scheduleSummary().line)
   })
 
   it('warns that a scheduled run needs a saved sign-in, only when none is stored', async () => {
@@ -338,20 +339,9 @@ describe('ready-made tasks by job (#700)', () => {
     expect(wrapper.find('[data-guide-template="sales"] [data-guide-template-started]').exists()).toBe(false)
   })
 
-  it('converts 8:00 on weekdays to UTC, moving the days when the morning falls on the previous UTC day', () => {
-    expect(weekdayCron(8, 0)).toBe('0 8 * * 1-5')
-    expect(weekdayCron(8, 60)).toBe('0 7 * * 1-5') // Berlin, winter
-    expect(weekdayCron(8, -300)).toBe('0 13 * * 1-5') // New York, winter
-    expect(weekdayCron(8, 330)).toBe('30 2 * * 1-5') // India
-    expect(weekdayCron(8, 600)).toBe('0 22 * * 0-4') // Sydney: Monday 8:00 is Sunday 22:00 UTC
-    expect(weekdayCron(8, 840)).toBe('0 18 * * 0-4')
-    expect(utcTimeOf('30 2 * * 1-5')).toBe('02:30')
-    // The label names the UTC days the schedule really runs on.
-    expect(scheduleSummary({}, 600).utc).toBe('Sun–Thu at 22:00 UTC')
-    expect(scheduleSummary({}, 60).utc).toBe('Mon–Fri at 07:00 UTC')
-    // A weekly Monday 8:00 in Sydney is Sunday in UTC; in Berlin it stays Monday.
-    expect(localScheduleCron({ hour: 8, days: [1] }, 600).cron).toBe('0 22 * * 0')
-    expect(scheduleSummary({ hour: 8, days: [1] }, 60)).toMatchObject({ cron: '0 7 * * 1', utc: 'Mon at 07:00 UTC', localDays: 'every Mon' })
+  it('keeps Monday morning in the local zone', () => {
+    expect(scheduleSummary().cron).toBe('0 8 * * 1-5')
+    expect(scheduleSummary({ days: [1] }).cron).toBe('0 8 * * 1')
     expect(placeholdersIn('Check [product] at [2–3 shops], then [product].')).toEqual(['[product]', '[2–3 shops]'])
   })
 
@@ -387,17 +377,12 @@ describe('suggested path and example result (#700)', () => {
     expect(browser.find('[data-guide-example-result]').exists()).toBe(false)
   })
 
-  it('says what the fixed UTC time is in local time after the clocks change', () => {
-    // Computed from the test process's zone; Europe/Berlin via TZ in CI-like runs, UTC otherwise.
-    const jan = -new Date(2027, 0, 1).getTimezoneOffset(), jul = -new Date(2027, 6, 1).getTimezoneOffset()
-    if (jan === jul) expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(null)
-    else expect(afterClockChange('0 7 * * 1-5', 2027, jan)).toBe(`${7 + jul / 60}:00`)
-  })
-
-  it('names the time zone the 8:00 is read in', () => {
-    expect(localZoneLabel(60, 'Europe/Berlin')).toBe('Europe/Berlin, UTC+1')
-    expect(localZoneLabel(330, 'Asia/Kolkata')).toBe('Asia/Kolkata, UTC+5:30')
-    expect(localZoneLabel(-300, '')).toBe('UTC−5')
+  it('labels both times when viewing a schedule from another zone', () => {
+    const next = '2026-03-30T06:00:00Z'
+    const text = formatNextRun(next, 'Europe/Berlin', 'America/New_York')
+    expect(text).toContain('08:00 (Europe/Berlin)')
+    expect(text).toContain('02:00 your time')
+    expect(formatNextRun(next, 'Europe/Berlin', 'Europe/Berlin')).not.toContain('your time')
   })
 })
 

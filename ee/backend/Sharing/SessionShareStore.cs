@@ -1181,10 +1181,10 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         sessions.updated_at, sessions.image, sessions.run_as_root, sessions.cpu,
         sessions.memory, sessions.mcp_config, sessions.repos, sessions.question_open,
         sessions.question_title, sessions.parent_session_id, sessions.agent, sessions.ui_mode,
-        sessions.execution_generation, sessions.provider_switch_pending, sessions.auth_mode
+        sessions.execution_generation, sessions.provider_switch_pending, sessions.auth_mode, sessions.time_zone
         """;
     // The first column a query adds after SessionColumns.
-    private const int AfterSession = 26;
+    private const int AfterSession = 27;
 
     private static SessionRecord MapSession(NpgsqlDataReader reader) => new()
     {
@@ -1193,6 +1193,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         Title = reader.GetString(2),
         Mode = Enum.Parse<SessionMode>(reader.GetString(3)),
         RepoUrl = reader.IsDBNull(4) ? null : reader.GetString(4),
+        TimeZone = reader.GetString(26),
         Schedule = reader.IsDBNull(5) ? null : reader.GetString(5),
         // Access checks must tolerate the same missing legacy resume ID as native history reads.
         AgentSessionId = reader.IsDBNull(6) ? "" : reader.GetString(6),

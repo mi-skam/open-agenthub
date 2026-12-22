@@ -1,19 +1,17 @@
 <script setup>
-// What a schedule from the getting-started guide means (#700): the person's own time first, the
-// UTC schedule it is stored as underneath, then the three things to know before switching it on.
 // The exceptions to auto-approval sit under Details: they matter, but they are not what decides
 // whether to try it.
 defineProps({
-  summary: { type: Object, required: true },
-  zone: { type: String, required: true },
+  summary: Object,
+  zone: String,
   // null while the instance's session defaults are still loading: no "off" promised on a guess.
   autoApprove: { type: Boolean, default: null }
 })
 </script>
 <template>
   <div class="schedule-note" data-guide-schedule-note>
-    <p class="local" data-guide-schedule-local>{{ summary.line }}</p>
-    <p class="utc">In UTC: {{ summary.utc }} ({{ zone }} now). Schedules run in UTC, so your time is converted once, when you create the task, and the UTC time stays fixed. You can change it in the form.</p>
+    <p v-if="summary" class="local" data-guide-schedule-local>{{ summary.line }}</p>
+    <p>You can change the time zone<span v-if="zone"> ({{ zone }})</span> in New session.</p>
     <p>Scheduled runs work unattended. <em>Auto approve</em> is
       <strong data-guide-schedule-auto-approve>{{ autoApprove === null ? '…' : autoApprove ? 'on' : 'off' }}</strong> by default here.
       These instructions tell the agent what to do and avoid; they are not a technical restriction. Start with one manual run and review the result before scheduling it.</p>

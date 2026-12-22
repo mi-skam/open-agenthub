@@ -63,7 +63,7 @@ const counts = computed(() => ({
 
 function repoLine(s) {
   const repo = repoShortName(sessionRepoUrl(s))
-  return [repo, s.schedule].filter(Boolean).join(' · ')
+  return [repo, s.schedule && `${s.schedule} ${s.timeZone || 'Etc/UTC'}`].filter(Boolean).join(' · ')
 }
 </script>
 <template>

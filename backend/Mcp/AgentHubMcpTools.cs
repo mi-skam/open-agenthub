@@ -33,12 +33,12 @@ public sealed class AgentHubMcpTools(
     private string Owner => McpCallerIdentity.Owner(http);
 
     [McpServerTool(Name = "session_update")]
-    [Description("Update an owned session title, description or UTC cron schedule. Schedule changes affect future runs only; active Jobs keep running. nextRunAt is an estimate subject to concurrency and cluster availability.")]
+    [Description("Update an owned session title, description or cron schedule or IANA time zone. Schedule changes affect future runs only; active Jobs keep running. nextRunAt is an estimate subject to concurrency and cluster availability.")]
     public async Task<SessionInfo> UpdateSession(string sessionId, string? title = null, string? description = null,
-        string? schedule = null, CancellationToken ct = default)
+        string? schedule = null, string? timeZone = null, CancellationToken ct = default)
     {
         try { return await sessions.UpdateSessionAsync(Owner, sessionId, new UpdateSessionRequest
-            { Title = title, Description = description, Schedule = schedule }, ct); }
+            { Title = title, Description = description, Schedule = schedule, TimeZone = timeZone }, ct); }
         catch (KeyNotFoundException) { throw new McpException("session_not_found"); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         { throw new McpException(error.Message); }
@@ -73,6 +73,7 @@ public sealed class AgentHubMcpTools(
         [Description("Project that groups the session.")] string? projectId = null,
         [Description("Parent session id for orchestration.")] string? parentSessionId = null,
         [Description("Cron expression; only for Scheduled sessions.")] string? schedule = null,
+        [Description("IANA zone for Scheduled sessions, default Etc/UTC.")] string? timeZone = null,
         [Description("CPU request, e.g. \"500m\". Lower it on a small cluster where the default "
                      + "would leave the pod unschedulable.")] string? cpu = null,
         [Description("Memory request in Mi or Gi, e.g. \"1Gi\"; at least the instance minimum "
@@ -129,7 +130,7 @@ public sealed class AgentHubMcpTools(
             RepoBranch = repoBranch,
             ProjectId = projectId,
             ParentSessionId = parentSessionId,
-            Schedule = schedule,
+            Schedule = schedule, TimeZone = timeZone,
             AutoApprove = ParseFlag(autoApprove),
             RunAsRoot = ParseFlag(runAsRoot) ?? false,
             AutoDeleteAfterSeconds = ParseAutoDeleteAfter(autoDeleteAfter),

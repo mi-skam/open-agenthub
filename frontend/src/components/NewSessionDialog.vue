@@ -1,4 +1,6 @@
 <script setup>
+import { browserZone } from '../lib/schedule.js'
+import ScheduleFields from './ScheduleFields.vue'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { api } from '../api.js'
 import {
@@ -56,6 +58,7 @@ const form = ref({
   uiMode: preferredUi(),
   prompt: props.initialPrompt,
   systemPrompt: '',
+  timeZone: browserZone(),
   schedule: props.initialSchedule || '0 6 * * 1-5',
   projectId: '',
   mcpConfigJson: '',
@@ -212,6 +215,7 @@ async function submit() {
       secretIds: secretIdsPayload(selectedSecrets.value, secrets.value, !!selectedProject.value),
       prompt: form.value.prompt || null,
       systemPrompt: form.value.systemPrompt.trim() || null,
+      timeZone: needsSchedule.value ? form.value.timeZone : null,
       schedule: needsSchedule.value ? form.value.schedule : null,
       projectId: form.value.projectId || null,
       mcpConfigJson: form.value.mcpConfigJson || null,
@@ -274,11 +278,9 @@ async function submit() {
           </div>
           <small class="hint">{{ uiHint }}</small>
         </div>
-        <div class="field" v-if="needsSchedule">
-          <label>Schedule <span class="dim">— cron, UTC</span></label>
-          <input v-model="form.schedule" class="mono short" placeholder="0 6 * * 1-5" />
-          <small v-if="initialScheduleHint && form.schedule === initialSchedule" class="hint" data-new-schedule-local>{{ initialScheduleHint }}</small>
-        </div>
+        <ScheduleFields v-if="needsSchedule" v-model:schedule="form.schedule" v-model:time-zone="form.timeZone">
+          <small v-if="initialScheduleHint && form.schedule === initialSchedule && form.timeZone === browserZone()" class="hint" data-new-schedule-local>{{ initialScheduleHint }}</small>
+        </ScheduleFields>
         <p v-if="unattendedBlocked" class="warn unattended" data-new-unattended-login>{{ readiness.text }}<template v-if="readyAlternative"> Your saved {{ sourceName(readyAlternative) }} would work: choose it under the agent’s billing.</template></p>
         <div class="field" v-if="needsPrompt || isInteractiveWorkspace">
           <label>Task <span class="dim">— {{ isInteractiveWorkspace ? 'optional first message' : 'what should the agent do?' }}</span></label>

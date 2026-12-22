@@ -95,7 +95,7 @@ function repoLabel(s) { return repoShortName(sessionRepoUrl(s)) }
       <div v-for="s in listed" :key="s.id" class="row" @click="$emit('select', s.id)">
         <span class="pill" :style="{ color: statusStyle(s).color, background: statusStyle(s).bg }">{{ sessionStatus(s) }}</span>
         <span class="row-title">{{ s.title }} <code v-if="repoLabel(s)" class="row-repo">— {{ repoLabel(s) }}</code></span>
-        <span v-if="s.schedule" class="row-meta">{{ s.schedule }}</span>
+        <span v-if="s.schedule" class="row-meta">{{ s.schedule }} {{ s.timeZone || 'Etc/UTC' }}</span>
         <span v-if="s.outdatedImage" class="status">outdated image</span>
       <button v-if="s.canResume" class="ghost resume" @click.stop="$emit('resume', s.id)">Resume</button>
       </div>

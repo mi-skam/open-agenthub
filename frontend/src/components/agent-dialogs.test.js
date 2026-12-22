@@ -381,10 +381,12 @@ describe('agent-aware session dialogs', () => {
       props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', nextRunAt: '2026-10-23T06:00:00Z' }, projects: [] }, ...mountOptions
     })
     expect(wrapper.get('[data-schedule]').element.value).toBe('0 6 * * *')
-    expect(wrapper.get('[data-next-run]').text()).toContain('2026-10-23 06:00:00')
+    expect(wrapper.get('[data-next-run]').text()).toContain('06:00 (Etc/UTC)')
+    expect(wrapper.get('[data-time-zone]').element.value).toBe('Etc/UTC')
+    await wrapper.get('[data-time-zone]').setValue('Europe/Berlin')
     await wrapper.get('[data-schedule]').setValue('0 9 * * 1-5')
     await wrapper.get('[data-submit]').trigger('click')
-    expect(mocks.api.updateSession).toHaveBeenCalledWith(baseSession.id, expect.objectContaining({ schedule: '0 9 * * 1-5' }))
+    expect(mocks.api.updateSession).toHaveBeenCalledWith(baseSession.id, expect.objectContaining({ schedule: '0 9 * * 1-5', timeZone: 'Europe/Berlin' }))
     expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('agent')
   })
 

@@ -56,4 +56,28 @@ public sealed class SessionScheduleTests
     [Fact]
     public void RemoteUpdateForwardsSchedule()
         => Assert.Equal("0 9 * * *", new RemoteUpdateSessionRequest { Schedule = "0 9 * * *" }.ToUpdate().Schedule);
+
+    [Theory]
+    [InlineData("Europe/Berlin", "30 2 * * *", "2026-03-28T02:00Z", "2026-03-30T00:30Z")]
+    [InlineData("Europe/Berlin", "30 2 * * *", "2026-10-24T23:00Z", "2026-10-25T00:30Z")]
+    [InlineData("Europe/Berlin", "30 2 * * *", "2026-10-25T00:45Z", "2026-10-25T01:30Z")]
+    [InlineData("America/New_York", "30 2 * * *", "2026-03-07T08:00Z", "2026-03-09T06:30Z")]
+    [InlineData("America/New_York", "30 1 * * *", "2026-11-01T04:30Z", "2026-11-01T05:30Z")]
+    [InlineData("America/New_York", "30 1 * * *", "2026-11-01T05:30Z", "2026-11-01T06:30Z")]
+    [InlineData("Europe/Berlin", "0 8 * * 1-5", "2026-03-27T07:00Z", "2026-03-30T06:00Z")]
+    [InlineData("Etc/UTC", "0 8 * * 1-5", "2026-03-27T08:00Z", "2026-03-30T08:00Z")]
+    public void NextInstant(string zone, string cron, string after, string expected)
+    {
+        Assert.Equal(zone, SessionSchedule.ValidateZone(SessionMode.Scheduled, zone));
+        Assert.Equal(DateTimeOffset.Parse(expected), SessionSchedule.NextRun(cron, DateTimeOffset.Parse(after), zone));
+    }
+
+    [Fact]
+    public void ZoneDefaultsAndValidation()
+    {
+        Assert.Equal("Etc/UTC", SessionSchedule.ValidateZone(SessionMode.Scheduled, null));
+        foreach (var zone in new[] { "", "Local", "Earth/Nowhere", "Europe/../UTC", "europe/berlin" })
+            Assert.Throws<ArgumentException>(() => SessionSchedule.ValidateZone(SessionMode.Scheduled, zone));
+        Assert.Throws<ArgumentException>(() => SessionSchedule.ValidateZone(SessionMode.Interactive, "Etc/UTC"));
+    }
 }
