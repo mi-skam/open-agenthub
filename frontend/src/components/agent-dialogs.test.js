@@ -24,7 +24,7 @@ const mountOptions = { global: { stubs: { RepoPicker: RepoPickerStub } } }
 const baseSession = {
   id: 's1', title: 'Existing', mode: 'Autonomous', agent: 'Claude', authMode: 'Subscription',
   policy: { allowedTools: ['Read'], allowedMcpTools: [], allowedCommands: [] },
-  repos: [], cpu: '500m', memory: '1Gi'
+  repos: [], cpu: '500m', memory: '1Gi', prompt: 'Do the task'
 }
 
 describe('agent-aware session dialogs', () => {
@@ -484,10 +484,58 @@ describe('agent-aware session dialogs', () => {
     const field = wrapper.get('[data-system-prompt]')
     expect(field.element.value).toBe('be terse')
     expect(field.attributes('readonly')).toBeDefined()
-    expect(wrapper.text()).toContain('Fixed by the CronJob spec')
+    expect(wrapper.text()).toContain('Fixed for a scheduled session — duplicate the session to change it.')
     await wrapper.get('[data-submit]').trigger('click')
     // The backend rejects the field for scheduled sessions; sending it would turn a rename into a 400.
     expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('systemPrompt')
+  })
+
+  it('shows a scheduled session’s task editable and sends it only when changed (#724)', async () => {
+    const wrapper = mount(EditSessionDialog, {
+      props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Summarise the night' }, projects: [] },
+      ...mountOptions
+    })
+    const field = wrapper.get('[data-edit-task]')
+    expect(field.element.value).toBe('Summarise the night')
+    expect(field.attributes('readonly')).toBeUndefined()
+    expect(wrapper.get('[data-edit-task-hint]').text()).toBe('Applies from the next scheduled run; a run in progress keeps its task.')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('prompt')
+
+    await field.setValue('   ')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-edit-task-hint]').text()).toBe('A scheduled session needs a task.')
+
+    await field.setValue('Summarise the week')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[1][1]).toMatchObject({ prompt: 'Summarise the week' })
+  })
+
+  it('shows no task field when editing an interactive session', () => {
+    const wrapper = mount(EditSessionDialog, { props: { session: { ...baseSession, mode: 'Interactive', prompt: 'hello' }, projects: [] }, ...mountOptions })
+    expect(wrapper.find('[data-edit-task]').exists()).toBe(false)
+  })
+
+  it('prefills a duplicate’s task as an editable field and requires it for an unattended copy (#724)', async () => {
+    const wrapper = mount(DuplicateSessionDialog, {
+      props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Summarise the night' }, projects: [] }
+    })
+    const field = wrapper.get('[data-duplicate-task]')
+    expect(field.element.value).toBe('Summarise the night')
+    await field.setValue('')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-duplicate-task-missing]').exists()).toBe(true)
+    await field.setValue('Summarise the week')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.duplicateSession).toHaveBeenCalledWith('s1', expect.objectContaining({ prompt: 'Summarise the week' }))
+  })
+
+  it('lets an interactive duplicate drop its first message', async () => {
+    const wrapper = mount(DuplicateSessionDialog, { props: { session: { ...baseSession, mode: 'Interactive', prompt: 'hello' }, projects: [] } })
+    await wrapper.get('[data-duplicate-task]').setValue('')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.duplicateSession).toHaveBeenCalledWith('s1', expect.objectContaining({ prompt: '' }))
   })
 
   it('carries the system prompt into a duplicate and lets it be edited first', async () => {

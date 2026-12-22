@@ -1,5 +1,6 @@
 <script setup>
 import { formatNextRun } from '../../lib/schedule.js'
+import SessionTask from '../SessionTask.vue'
 import { computed } from 'vue'
 import { sessionCapabilities } from '../../lib/access.js'
 import { interruptionText, isSessionStopped } from '../../lib/status.js'
@@ -24,6 +25,9 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
       <span v-if="interruption" data-session-interruption>{{ interruption }}</span>
       <button v-if="session.failureReason && !session.interruption" type="button" class="link" data-stopped-failure-details @click="$emit('failure-details')">View startup failure details</button>
       <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run · {{ formatNextRun(session.nextRunAt, session.timeZone) }}. A previous Job may delay it.</span>
+      <!-- Before the first run there is no conversation that would show it (#724). Only the owner's
+           session record carries the task; a share does not, so recipients see no more than before. -->
+      <SessionTask v-if="session.mode === 'Scheduled' && session.prompt" :text="session.prompt" class="stopped-task" />
       <span v-if="session.interruption?.state === 'restarting'">Your conversation stays readable above and continues once the agent is back.</span>
       <span v-else>The agent is not running. Your conversation stays readable above.</span>
     </div>
@@ -41,6 +45,7 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
 .stopped-text .link { margin-left: 0; }
 /* Touch: the Resume button and the details link are 44 px targets (#699). */
 @media (pointer: coarse) { .stopped-text .link, button { min-height: 44px; } }
+.stopped-task { margin: 2px 0; }
 .stopped-text > span { font-size: 12px; line-height: 1.5; color: var(--muted); }
 button { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12px; }
 @media (max-width: 640px) { .stopped-notice { padding: 12px; gap: 10px; flex-wrap: wrap; } .stopped-text { flex-basis: calc(100% - 30px); } button { margin-left: 28px; } }

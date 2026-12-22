@@ -41,4 +41,13 @@ describe('stopped session notice', () => {
     await wrapper.find('[data-stopped-resume]').trigger('click')
     expect(wrapper.emitted('resume')).toEqual([['s1']])
   })
+  it('shows a waiting schedule’s task, and nothing for a record that carries none (#724)', () => {
+    const scheduled = { ...session, mode: 'Scheduled', phase: 'Scheduled', canResume: false, nextRunAt: '2026-12-23T06:00:00Z', timeZone: 'Etc/UTC' }
+    const wrapper = mount(SessionStoppedNotice, { props: { session: { ...scheduled, prompt: 'Summarise the night\nand post it' } } })
+    expect(wrapper.text()).toContain('Session is waiting for its schedule')
+    expect(wrapper.get('[data-session-task-text]').text()).toBe('Summarise the night\nand post it')
+    // A share's record has no prompt field, so a recipient sees no more than before.
+    expect(mount(SessionStoppedNotice, { props: { session: { ...scheduled, accessRole: 'Viewer' } } }).find('[data-session-task]').exists()).toBe(false)
+    expect(mount(SessionStoppedNotice, { props: { session: { ...session, mode: 'Autonomous', prompt: 'x' } } }).find('[data-session-task]').exists()).toBe(false)
+  })
 })

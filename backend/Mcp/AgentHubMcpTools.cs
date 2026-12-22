@@ -33,12 +33,14 @@ public sealed class AgentHubMcpTools(
     private string Owner => McpCallerIdentity.Owner(http);
 
     [McpServerTool(Name = "session_update")]
-    [Description("Update an owned session title, description or cron schedule or IANA time zone. Schedule changes affect future runs only; active Jobs keep running. nextRunAt is an estimate subject to concurrency and cluster availability.")]
+    [Description("Update an owned session title, description or cron schedule or IANA time zone, or a Scheduled session's task (prompt). Schedule and task changes affect future runs only; active Jobs keep running. nextRunAt is an estimate subject to concurrency and cluster availability.")]
     public async Task<SessionInfo> UpdateSession(string sessionId, string? title = null, string? description = null,
-        string? schedule = null, string? timeZone = null, CancellationToken ct = default)
+        string? schedule = null, string? timeZone = null,
+        [Description("New task for a Scheduled session; not blank. Other modes refuse it.")] string? prompt = null,
+        CancellationToken ct = default)
     {
         try { return await sessions.UpdateSessionAsync(Owner, sessionId, new UpdateSessionRequest
-            { Title = title, Description = description, Schedule = schedule, TimeZone = timeZone }, ct); }
+            { Title = title, Description = description, Schedule = schedule, TimeZone = timeZone, Prompt = prompt }, ct); }
         catch (KeyNotFoundException) { throw new McpException("session_not_found"); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         { throw new McpException(error.Message); }

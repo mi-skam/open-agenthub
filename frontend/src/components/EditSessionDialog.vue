@@ -81,6 +81,9 @@ const ephemeralName = ref('')
 const ephemeralSaveToLibrary = ref(false)
 
 const scheduled = computed(() => props.session.mode === 'Scheduled')
+// Refused by the hub as on create; saying so at the field beats a 400 after Save. Only once the
+// field was changed: an untouched task is not sent, so it cannot block saving a title.
+const taskMissing = computed(() => scheduled.value && !f.value.prompt.trim() && f.value.prompt !== (props.session.prompt || ''))
 const automated = computed(() => props.session.mode !== 'Interactive')
 
 function reset(session) {
@@ -90,6 +93,7 @@ function reset(session) {
     schedule: session.schedule || '',
     description: session.description || '',
     systemPrompt: session.systemPrompt || '',
+    prompt: session.prompt || '',
     image: session.image || '',
     runAsRoot: !!session.runAsRoot,
     autoApprove: !!session.autoApprove,
@@ -178,7 +182,10 @@ async function save() {
       // Auto approve and the auto-delete deadline are not part of the pod spec, so they are
       // safe to change for a scheduled session. Its schedule patches the CronJob itself;
       // the description ("" clears it) is plain metadata and applies immediately too.
-      ? { schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry }
+      ? { schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry,
+          // The task is patched into the CronJob's template like the schedule (#724). Sent only when
+          // changed, so saving a title does not rewrite the template.
+          ...(f.value.prompt !== (props.session.prompt || '') ? { prompt: f.value.prompt } : {}) }
       : {
           ...expiry,
           title: f.value.title,
@@ -255,8 +262,16 @@ async function save() {
           <label>Description <span class="dim">— what is this agent for? Shown to the other agents of the project.</span></label>
           <input v-model="f.description" data-description maxlength="500" placeholder="e.g. Reviews merge requests and hands findings to the coder" />
         </div>
+        <div v-if="scheduled" class="field">
+          <label for="edit-task">Task <span class="dim">— what the agent does at each run</span></label>
+          <textarea id="edit-task" v-model="f.prompt" class="task" data-edit-task required :aria-invalid="taskMissing ? 'true' : null"
+            aria-describedby="edit-task-hint"></textarea>
+          <small id="edit-task-hint" class="hint" :class="{ warn: taskMissing }" data-edit-task-hint>{{ taskMissing ? 'A scheduled session needs a task.' : 'Applies from the next scheduled run; a run in progress keeps its task.' }}</small>
+        </div>
+        <!-- Unlike the task, the system prompt is not patched into the template: the hub refuses
+             it with the other runtime settings, and Duplicate carries it over editable. -->
         <SystemPromptField v-model="f.systemPrompt" :readonly="scheduled"
-          readonly-hint="Fixed by the CronJob spec — delete and recreate the session to change it." />
+          readonly-hint="Fixed for a scheduled session — duplicate the session to change it." />
         <div class="field last"><label>Project</label><select v-model="f.projectId" :disabled="secretOpen"><option value="">No project</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></div>
         <InlineSecret v-if="secretsLoaded && !scheduled && sessionCapabilities(session).canManage && !session.sharedBy" v-model:open="secretOpen"
           :project="selectedProject" :chosen="chosen" :disabled="busy" @created="secretCreated" />
@@ -372,7 +387,7 @@ async function save() {
           <input type="checkbox" v-model="restartNow" data-resources-restart-now />
           <span><b>Restart now to apply the new {{ restartWhat }}.</b> A turn in progress is interrupted; the conversation continues.</span>
         </label>
-        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
+        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash || taskMissing" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span v-if="timingNote" class="dim note-inline" data-save-timing :data-resources-next-start="nextStartNote ? '' : null">{{ timingNote }}</span>
       </div>
@@ -391,6 +406,9 @@ async function save() {
 .field.last { margin-bottom: 0; }
 .dim { color: var(--faint); font-weight: 400; }
 .mono { font-family: var(--mono); font-size: 13px; }
+.task { font-family: var(--ui); font-size: 14px; min-height: 90px; }
+.hint { display: block; margin-top: 6px; color: var(--muted-3); font-size: 12px; }
+.hint.warn { margin-top: 6px; color: var(--warn); }
 .policy-block { margin-bottom: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .policy-note { margin: 0 0 12px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
 .grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }

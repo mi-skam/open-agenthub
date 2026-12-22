@@ -101,13 +101,15 @@ register('session_create', {
 }, async (body) => text(sanitizeSession(await client.create(withCredentialSelection(withExpiry(body))))));
 
 register('session_update', {
-  description: 'Update an owned session title, description or cron schedule or IANA time zone. Schedule changes affect future runs only; active Jobs keep running. The response includes nextRunAt, an estimate subject to concurrency and cluster availability.',
+  description: 'Update an owned session title, description or cron schedule or IANA time zone, or a Scheduled session\'s task (prompt). Schedule and task changes affect future runs only; active Jobs keep running. The response includes nextRunAt, an estimate subject to concurrency and cluster availability.',
   inputSchema: z.object({
     sessionId: z.string().min(1).max(128),
     title: z.string().max(256).optional(),
     description: z.string().max(500).optional(),
     schedule: z.string().min(1).max(128).optional(),
-    timeZone: z.string().min(1).max(128).optional()
+    timeZone: z.string().min(1).max(128).optional(),
+    // The same cap as session_create's prompt; blank and non-scheduled sessions are refused by the hub.
+    prompt: z.string().min(1).max(100_000).optional()
   })
 }, async ({ sessionId, ...body }) => text(sanitizeSession(await client.update(sessionId, body))));
 

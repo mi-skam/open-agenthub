@@ -39,6 +39,7 @@ import SessionAccount from './workspace/SessionAccount.vue'
 import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
+import SessionTask from './SessionTask.vue'
 import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
 import ComposerIconButton from './workspace/ComposerIconButton.vue'
 import { notify } from '../lib/toasts.js'
@@ -1103,6 +1104,7 @@ function interruptWorkspaceAgent() {
           </span>
           <span v-if="repoLabel" class="menu-meta mono">{{ repoLabel }}</span>
           <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }} {{ session.timeZone || 'Etc/UTC' }}</span>
+          <SessionTask v-if="session.mode !== 'Interactive' && session.prompt" :text="session.prompt" class="menu-task" />
           <span v-if="session.expiresAt" class="menu-meta expires" :class="{ soon: isExpiringSoon(session.expiresAt) }" data-expires-at
             :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
           <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>
@@ -1251,6 +1253,7 @@ function interruptWorkspaceAgent() {
 .menu-secrets code { font-family: var(--mono); font-size: 11px; }
 .problems :deep(.panel) { max-width: min(320px, calc(100vw - 80px)); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
+.menu-task { margin: 2px 0; }
 .menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
 .menu-meta { overflow-wrap: anywhere; }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-radius: 8px; background: none; color: var(--text); font-size: 12px; text-align: left; white-space: nowrap; }
