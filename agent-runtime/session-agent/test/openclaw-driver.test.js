@@ -305,3 +305,33 @@ test('OpenClaw installCredential writes the hub file and imports it into the age
   const store = readStoreFromSqlite(path.join(agentDir, 'openclaw-agent.sqlite'));
   assert.equal(store.profiles['anthropic:work'].key, 'synthetic-key-swapped');
 });
+
+// The image applies dependency-pins.json inside the shrinkwrapped OpenClaw package. A direct
+// dependency has to be raised in place (an override that differs from it is EOVERRIDE), and
+// verify has to catch a nested copy that npm left at the old version.
+test('OpenClaw dependency pins raise direct and transitive packages and catch a missed copy', () => {
+  const os = require('node:os');
+  const { apply, verify } = require('../../openclaw/pin-dependencies');
+  const pins = { openclaw: '1.0.0', pins: { tar: '7.5.21', 'proxy-addr': '2.0.8' } };
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openclaw-pins-'));
+  const write = (rel, json) => {
+    fs.mkdirSync(path.join(root, rel), { recursive: true });
+    fs.writeFileSync(path.join(root, rel, 'package.json'), JSON.stringify(json));
+  };
+  write('.', { name: 'openclaw', version: '1.0.0', dependencies: { tar: '7.5.19', express: '5.2.1' } });
+
+  apply(root, pins);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.dependencies.tar, '7.5.21');
+  assert.equal(pkg.dependencies.express, '5.2.1');
+  assert.deepEqual(pkg.overrides, { tar: '$tar', 'proxy-addr': '2.0.8' });
+
+  write('node_modules/tar', { name: 'tar', version: '7.5.21' });
+  write('node_modules/proxy-addr', { name: 'proxy-addr', version: '2.0.8' });
+  assert.deepEqual(verify(root, pins), []);
+
+  write('node_modules/express/node_modules/proxy-addr', { name: 'proxy-addr', version: '2.0.7' });
+  assert.match(verify(root, pins).join('\n'), /proxy-addr: 2\.0\.7 at .*express/);
+
+  assert.throws(() => apply(root, { ...pins, openclaw: '2.0.0' }), /checked against openclaw 2\.0\.0/);
+});
