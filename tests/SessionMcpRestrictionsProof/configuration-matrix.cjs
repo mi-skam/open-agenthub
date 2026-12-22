@@ -15,9 +15,9 @@ async function main() {
   const runtime = path.join(repository, 'agent-runtime');
   const source = fs.readFileSync(path.join(runtime, 'common/entrypoint-common.sh'), 'utf8');
   const preamble = source.slice(0, source.indexOf(': "${AGENTHUB_STATE_DIR:'))
-    .replaceAll('/opt/session-agent', runtime).replaceAll('/opt/agenthub/session-agent', runtime);
+    .replaceAll('/opt/session-agent', '"$PROOF_RUNTIME"').replaceAll('/opt/agenthub/session-agent', '"$PROOF_RUNTIME"');
   const builtinNames = ['agenthub_files', 'agenthub_browser', 'agenthub_sessions', 'agenthub_network', 'skill-library'];
-  const environment = { PATH: process.env.PATH,
+  const environment = { PATH: process.env.PATH, PROOF_RUNTIME: runtime,
     AGENTHUB_BLOCKED_MCP_SERVERS: JSON.stringify(builtinNames),
     AGENTHUB_BROWSER_ENABLED: '1', AGENTHUB_SPAWN_MCP_ENABLED: '1',
     AGENTHUB_NETWORK_MCP_ENABLED: '1', AGENTHUB_SKILLS_MCP_ENABLED: '1' };

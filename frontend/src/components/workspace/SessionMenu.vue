@@ -71,7 +71,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown,
 // Something outside the menu can point into it: the stopped notice's "View details" opens the
 // problems panel that now holds the startup failure (#684).
 function openPanel() { if (!open.value) toggle() }
-defineExpose({ close, open: openPanel })
+defineExpose({ close, open: openPanel, focus: () => button.value?.focus({ preventScroll: true }) })
 </script>
 
 <template>

@@ -74,7 +74,7 @@ describe('saved conversation in the Workspace', () => {
     ]))
     const wrapper = mountView()
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     expect(mocks.api.getConversation).toHaveBeenCalledWith('terminal-1', -1)
     expect(wrapper.get('[data-workspace-conversation]').attributes('aria-label')).toBe('Conversation')
@@ -93,7 +93,7 @@ describe('saved conversation in the Workspace', () => {
     ]))
     const wrapper = mountView()
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     const prose = wrapper.findAll('[data-workspace-role] .md')
     expect(prose).toHaveLength(2)
@@ -113,7 +113,7 @@ describe('saved conversation in the Workspace', () => {
     mocks.api.getConversation.mockResolvedValue(scrollbackPage('first\n \n\t\nsecond'))
     const wrapper = mountView()
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     expect(wrapper.get('[data-workspace-conversation]').attributes('aria-label')).toBe('Terminal history')
     // The toolbar's label is gone (#712); ⋯'s details say where this conversation comes from.
@@ -126,7 +126,7 @@ describe('saved conversation in the Workspace', () => {
     mocks.getSharedConversation.mockResolvedValue(nativePage([{ role: 'user', text: 'shared hello', at: null }]))
     const wrapper = mountView({ sharedToken: 'shared-token' })
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     expect(mocks.getSharedConversation).toHaveBeenCalledWith('shared-token', -1)
     expect(mocks.api.getConversation).not.toHaveBeenCalled()
@@ -138,7 +138,7 @@ describe('saved conversation in the Workspace', () => {
   it('says there is no saved conversation for a finished session', async () => {
     const wrapper = mountView()
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     expect(wrapper.get('[data-conversation-empty]').text()).toBe('No saved conversation.')
     expect(turns(wrapper)).toHaveLength(0)
@@ -148,7 +148,7 @@ describe('saved conversation in the Workspace', () => {
     mocks.api.getConversation.mockRejectedValue(new Error('503'))
     const wrapper = mountView()
 
-    await openTranscript(wrapper)
+    await openTranscript()
 
     expect(wrapper.find('[role=alert]').text()).toContain('Could not load the conversation.')
     expect(wrapper.find('[role=alert] button').text()).toBe('Retry')
@@ -167,7 +167,7 @@ describe('saved conversation in the Workspace', () => {
         .mockResolvedValueOnce({ source: 'native', entries: [entry('second')], text: '', offset: 1, nextOffset: 2, length: 2, running: true })
         .mockResolvedValueOnce({ source: 'native', entries: [], text: '', offset: 2, nextOffset: 2, length: 2, running: true })
       const wrapper = mountView({ session: running })
-      await openTranscript(wrapper)
+      await openTranscript()
       expect(texts(wrapper)).toEqual(['first'])
 
       await vi.advanceTimersByTimeAsync(1000)
@@ -188,7 +188,7 @@ describe('saved conversation in the Workspace', () => {
         .mockResolvedValueOnce({ ...scrollbackPage('hello world'), running: true })
         .mockResolvedValueOnce({ source: 'scrollback', entries: [], text: ' and more', offset: 11, nextOffset: 20, length: 20, running: true })
       const wrapper = mountView({ session: running })
-      await openTranscript(wrapper)
+      await openTranscript()
 
       await vi.advanceTimersByTimeAsync(1000)
       await flushPromises()
@@ -204,7 +204,7 @@ describe('saved conversation in the Workspace', () => {
         .mockResolvedValueOnce({ source: 'native', entries: [], text: '', offset: 1, nextOffset: 1, length: 1, running: true })
         .mockResolvedValueOnce({ ...nativePage([entry('only')]), running: true })
       const wrapper = mountView({ session: running })
-      await openTranscript(wrapper)
+      await openTranscript()
 
       await vi.advanceTimersByTimeAsync(1000)
       await flushPromises()
@@ -215,8 +215,8 @@ describe('saved conversation in the Workspace', () => {
 
     it('does not poll a finished session or while the Terminal view is open', async () => {
       mocks.api.getConversation.mockResolvedValue(nativePage([entry('first')]))
-      const finished = mountView()
-      await openTranscript(finished)
+      mountView()
+      await openTranscript()
       await vi.advanceTimersByTimeAsync(8000)
       await flushPromises()
       expect(mocks.api.getConversation).toHaveBeenCalledTimes(1)
@@ -257,7 +257,7 @@ describe('saved conversation in the Workspace', () => {
         .mockResolvedValueOnce({ ...nativePage([entry('working')]), running: true })
         .mockResolvedValueOnce({ source: 'native', entries: [entry('done')], text: '', offset: 1, nextOffset: 2, length: 2, running: false })
       const wrapper = mountView({ session: running })
-      await openTranscript(wrapper)
+      await openTranscript()
 
       await wrapper.setProps({ session: { ...running, phase: 'Succeeded' } })
       await flushPromises()

@@ -137,7 +137,7 @@ public sealed class NetworkPortService : INetworkSessionCleanup
         await _policies.CreateAsync(policies, ct);
         await _grants.AddAsync(sessionId, direction, port, protocol, ct);
         _log.LogInformation("Opened {Direction} port {Port}/{Protocol} for session {SessionId}",
-            PortRequestKey.WireName(direction), port, protocol, sessionId);
+            PortRequestKey.WireName(direction), port, AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(protocol), sessionId);
     }
 
     private static string? Truncate(string? reason)

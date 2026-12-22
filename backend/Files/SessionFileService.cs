@@ -571,7 +571,7 @@ public sealed class SessionFileService : ISessionFileService
         }
         catch (Exception exception)
         {
-            _log.LogWarning(exception, "Deferred cleanup required for session file {FileId}", file.Id);
+            _log.LogWarning(exception, "Deferred cleanup required for session file {FileId}", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(file.Id));
         }
     }
 

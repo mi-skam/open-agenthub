@@ -61,3 +61,16 @@ and `SessionModelsController` on Postgres and the real pinned Codex in the real 
 | 1440×900 | auto approve on | 11 | 18 |
 
 Session bar 58 → 41 px; composer 188 → 138 px.
+
+## Inline console dismissal (#726)
+
+The close button belongs inside the drawer's existing height. A permanent toolbar would
+take space from every conversation, and an overlay would hide terminal cells. The header
+handles Escape locally because a page-level shortcut could swallow a key intended for the
+running program. Keyboard activation from the session menu focuses the close button first.
+Once focus enters the terminal, the program can consume both Tab and Shift+Tab.
+
+The chat stream owns its composer. Rendering the drawer after the stream moved the entire
+composer by the drawer height. A slot above the composer receives the existing console
+through Teleport, so only the scroll area shrinks. A second shell component there would
+create another connection and lose the current terminal buffer on view changes.

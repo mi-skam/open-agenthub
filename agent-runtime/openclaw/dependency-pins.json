@@ -1,0 +1,19 @@
+{
+  "openclaw": "2026.7.1-2",
+  "pins": {
+    "@hono/node-server": "1.19.20",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "body-parser": "2.4.0",
+    "brace-expansion": "5.1.6",
+    "cross-spawn": "7.1.2",
+    "fast-uri": "3.1.9",
+    "glob": "13.0.7",
+    "hono": "4.13.28",
+    "ip-address": "10.7.8",
+    "protobufjs": "7.6.6",
+    "proxy-addr": "2.0.8",
+    "tar": "7.5.21",
+    "undici": "8.14.1",
+    "ws": "8.23.4"
+  }
+}

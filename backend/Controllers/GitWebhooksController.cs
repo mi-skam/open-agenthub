@@ -99,7 +99,7 @@ public sealed class GitWebhooksController : ControllerBase
             // 200, not 5xx: providers retry failed deliveries, and a retry would only
             // re-hit the same limit (the dedup window already absorbs quick retries).
             _log.LogWarning("Webhook trigger {Trigger} could not start a session: {Message}",
-                triggerId, e.Message);
+                AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(triggerId), e.Message);
             return Ok(new { status = "error", message = e.Message });
         }
     }

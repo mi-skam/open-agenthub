@@ -159,11 +159,12 @@ async function connect() {
   clearReconnect()
   const currentGeneration = ++generation
   const sessionId = props.session.id
+  const isStale = () => disposed || currentGeneration !== generation || sessionId !== props.session.id
   try {
     const url = props.sharedToken ? sharedBrowserUrl(props.sharedToken) : await browserUrl(sessionId)
-    if (disposed || currentGeneration !== generation || sessionId !== props.session.id) return
+    if (isStale()) return
     const { default: RFB } = await import('@novnc/novnc')
-    if (disposed || currentGeneration !== generation || sessionId !== props.session.id) return
+    if (isStale()) return
     const connection = new RFB(host.value, url)
     rfb = connection
     connection.scaleViewport = true

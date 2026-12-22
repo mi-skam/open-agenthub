@@ -167,7 +167,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         var existing = (await ReadSecretOrNullAsync(name, ct))?.Data;
         var (secret, info) = CredentialSecretFactory.UpsertGitPat(name, _opts.Namespace, Sanitize(owner), existing, request);
         await UpsertSecretAsync(secret, ct);
-        _log.LogInformation("Stored {Kind} token for {Host} for {Owner}", info.Kind, info.Host, owner);
+        _log.LogInformation("Stored {Kind} token for {Host} for {Owner}", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(info.Kind), AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(info.Host), owner);
         return info;
     }
 
@@ -965,7 +965,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             latest.Dirty = true;
             return true;
         }, ct);
-        _log.LogInformation("Switched session {Id} to {Agent} account {Account}", id, rec.Agent, account.Id);
+        _log.LogInformation("Switched session {Id} to {Agent} account {Account}", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id), rec.Agent, account.Id);
         return await ToInfoAsync(rec, pod.Status.Phase, pod.Status.PodIP, await _browsers.GetSummaryAsync(id, ct), ct);
     }
 
@@ -1734,7 +1734,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
 
         var req = RequestFromRecord(rec);
         await SpawnAsync(owner, rec, req, resume: true, ct);
-        _log.LogInformation("Resuming session {Id} (claudeSessionId={Csid})", id, rec.AgentSessionId);
+        _log.LogInformation("Resuming session {Id} (claudeSessionId={Csid})", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id), rec.AgentSessionId);
         return await ToInfoAsync(rec, phase: rec.Status, podIp: null, ct: ct);
     }
 
@@ -1779,7 +1779,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         SessionConversion.Apply(rec, plan);
         await _store.UpsertAsync(rec, ct);
         _log.LogInformation("Converted session {Id} from {From} to interactive (ui={UiMode}, autoApprove={AutoApprove})",
-            id, rec.ConvertedFrom, rec.UiMode, rec.AutoApprove);
+            AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id), rec.ConvertedFrom, AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(rec.UiMode), rec.AutoApprove);
 
         // Persisted before the resume on purpose: if the resume is refused (agent no longer
         // allowed, usage limit), the session is still interactive and the ordinary Resume button
@@ -2320,7 +2320,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
                 await RestoreEphemeralSnapshotAsync(ephemeralSnapshot, ct);
             throw;
         }
-        _log.LogInformation("Updated session {Id} settings", id);
+        _log.LogInformation("Updated session {Id} settings", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id));
         // Files follow at once in a running session; variables are fixed when its container starts.
         if (req.SecretIds is not null || req.SecretGrants is not null || req.SecretGrantIds is not null || req.ProjectIdSpecified)
             await SyncSessionSecretsAsync(owner, ct);
@@ -2849,7 +2849,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         var stored = await _artifacts.TryPutStreamAsync(
             (rec.ExecutionGeneration == 0 ? IArtifactStore.StateKey(Sanitize(owner), rec.Id, rec.Agent) : IArtifactStore.ExecutionStateKey(Sanitize(owner), rec.Id, rec.ExecutionGeneration, rec.Agent)),
             content, "application/gzip", contentLength, ct);
-        if (stored) _log.LogInformation("Replaced stored state of session {Id} from an upload", id);
+        if (stored) _log.LogInformation("Replaced stored state of session {Id} from an upload", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id));
         return stored;
     }
 
@@ -2916,7 +2916,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         await SessionStorageCleanup.DeleteAsync(_artifacts, owner, id, ct);
         await _store.DeleteAsync(id, ct);
         await SyncSessionSecretsAsync(owner, ct);
-        _log.LogInformation("Deleted session {Id}", id);
+        _log.LogInformation("Deleted session {Id}", AgentHub.Api.Auth.ApiKeyFailureLimiter.LogSafe(id));
     }
 
     /// <summary>
