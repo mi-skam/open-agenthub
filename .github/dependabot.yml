@@ -57,6 +57,12 @@ updates:
       - /agent-runtime/opencode
     schedule:
       interval: weekly
+    # A new .NET major is a deliberate migration, not a base-image bump: the projects target
+    # net10.0 (LTS), and an 11.0 runtime image has no 10.0 framework, so the backend would not
+    # start. Moving to the next major changes the target framework and these images together.
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
     groups:
       base-images:
         patterns: ["*"]

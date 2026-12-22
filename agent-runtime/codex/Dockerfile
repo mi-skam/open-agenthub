@@ -19,7 +19,12 @@ ENV CODEX_VERSION=${CODEX_VERSION}
 # procps provides `ps`: since 0.157 `codex resume` starts its app-server as a daemon and
 # records the daemon's pid through `ps`. The slim base lacks it, so every resumed session
 # exited with "failed to invoke ps for pid-managed app server".
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# OS_PACKAGES_REFRESH (a UTC date, passed by CI) is what makes this layer rebuild daily. Its RUN
+# line never changes, so the CI layer cache otherwise served the packages of the first build
+# indefinitely and images shipped CVEs the distribution had long fixed. See
+# docs/image-os-packages.md.
+ARG OS_PACKAGES_REFRESH
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       git openssh-client ca-certificates bash curl tar python3 python3-pip python3-venv bubblewrap procps \
  && npm install -g @openai/codex@${CODEX_VERSION} \
  && codex --version 2>&1 | grep -Fq "$CODEX_VERSION" \

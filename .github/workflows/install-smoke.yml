@@ -98,6 +98,11 @@ jobs:
       - name: Select checkout image tag
         run: echo "IMAGE_TAG=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 
+      # The value build-images.yml passes today, so these builds hit its layer cache instead
+      # of refreshing every image's OS packages again (docs/image-os-packages.md).
+      - name: Pick the OS package refresh date
+        run: echo "OS_PACKAGES_REFRESH=$(date -u +%F)" >> "$GITHUB_ENV"
+
       # PR builds in build-images.yml are cache-only. Load the images locally
       # rather than testing main while a PR's backend never starts.
       - name: Build backend from this checkout
@@ -108,7 +113,9 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ghcr.io/open-agenthub/open-agenthub/backend:${{ env.IMAGE_TAG }}
-          build-args: APP_VERSION=${{ env.IMAGE_TAG }}
+          build-args: |
+            APP_VERSION=${{ env.IMAGE_TAG }}
+            OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           cache-from: type=gha,scope=backend-amd64
 
       - name: Build frontend from this checkout
@@ -119,7 +126,9 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ghcr.io/open-agenthub/open-agenthub/frontend:${{ env.IMAGE_TAG }}
-          build-args: APP_VERSION=${{ env.IMAGE_TAG }}
+          build-args: |
+            APP_VERSION=${{ env.IMAGE_TAG }}
+            OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           cache-from: type=gha,scope=frontend-amd64
 
       - name: Build artifact-renderer from this checkout
@@ -130,7 +139,9 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ghcr.io/open-agenthub/open-agenthub/artifact-renderer:${{ env.IMAGE_TAG }}
-          build-args: APP_VERSION=${{ env.IMAGE_TAG }}
+          build-args: |
+            APP_VERSION=${{ env.IMAGE_TAG }}
+            OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           cache-from: type=gha,scope=artifact-renderer-amd64
 
       - name: Build native Claude for provider replacement proof
@@ -142,6 +153,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: example.com/provider-switch-claude-base:local
+          build-args: OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           cache-from: type=gha,scope=agent-runtime-claude-amd64
 
       - name: Build native Codex for provider replacement proof
@@ -153,6 +165,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: example.com/provider-switch-codex-base:local
+          build-args: OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           cache-from: type=gha,scope=agent-runtime-codex-amd64
 
       - name: Preload checkout images for the quickstart

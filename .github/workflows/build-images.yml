@@ -20,6 +20,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # The pull-request scan below uploads its result, so a PR shows which image alerts it
+      # adds or closes before it merges rather than after.
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +88,11 @@ jobs:
             echo "value=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
 
+      # The images refresh their OS packages in a layer keyed on this date; see
+      # docs/image-os-packages.md. A day keeps the layer cache useful for every other push.
+      - name: Pick the OS package refresh date
+        run: echo "OS_PACKAGES_REFRESH=$(date -u +%F)" >> "$GITHUB_ENV"
+
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
@@ -96,10 +104,54 @@ jobs:
           platforms: linux/${{ matrix.arch.name }}
           build-args: |
             APP_VERSION=${{ steps.version.outputs.value }}
+            OS_PACKAGES_REFRESH=${{ env.OS_PACKAGES_REFRESH }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0}/{1}/{2},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, github.repository, matrix.component.name) || 'type=cacheonly' }}
+          # A pull request pushes nothing; its amd64 build is written to a local archive so the
+          # scan below has an image to look at. A Docker archive, not an OCI one: Trivy's --input
+          # reads OCI only as an unpacked directory and rejects the OCI exporter's tar.
+          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0}/{1}/{2},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, github.repository, matrix.component.name) || (matrix.arch.name == 'amd64' && format('type=docker,dest={0}/image.tar', runner.temp)) || 'type=cacheonly' }}
           cache-from: type=gha,scope=${{ matrix.component.name }}-${{ matrix.arch.name }}
           cache-to: type=gha,scope=${{ matrix.component.name }}-${{ matrix.arch.name }},mode=max
+
+      # Same settings and category as the scan of the published image in the merge job, so code
+      # scanning compares the two and lists on the PR which alerts it introduces or fixes.
+      # Before this, an image fix showed up only after it had merged. Report only: a new
+      # upstream CVE must not fail unrelated pull requests.
+      - name: Scan the pull request image
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          input: ${{ runner.temp }}/image.tar
+          format: sarif
+          output: trivy-${{ matrix.component.name }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 0
+
+      - name: Summarise the pull request scan
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64'
+        continue-on-error: true
+        run: |
+          sarif="trivy-${{ matrix.component.name }}.sarif"
+          if [ ! -s "$sarif" ]; then
+            echo "### Image scan: ${{ matrix.component.name }}: no result (scan failed, see its step)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -r --arg image "${{ matrix.component.name }}" '
+            [.runs[].results[] | .ruleId] as $ids
+            | "### Image scan: \($image)\n\n\($ids | unique | length) distinct fixable critical/high CVEs (Trivy, amd64).\n"
+              + ([.runs[].results[] | "- \(.ruleId): \(.message.text | split("\n")[0:2] | join(" "))"] | unique | .[0:50] | join("\n"))
+          ' "$sarif" >> "$GITHUB_STEP_SUMMARY"
+
+      # A fork's token is read-only and cannot upload; those pull requests keep the summary.
+      - name: Upload the pull request scan
+        if: github.event_name == 'pull_request' && matrix.arch.name == 'amd64' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles(format('trivy-{0}.sarif', matrix.component.name)) != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-${{ matrix.component.name }}.sarif
+          category: trivy-${{ matrix.component.name }}
 
       - name: Export digest
         if: github.event_name != 'pull_request'

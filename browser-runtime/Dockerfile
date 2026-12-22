@@ -1,12 +1,18 @@
 FROM node:26-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
+# OS_PACKAGES_REFRESH (a UTC date, passed by CI) is what makes this layer rebuild daily. Its RUN
+# line never changes, so the CI layer cache otherwise served the packages of the first build
+# indefinitely and images shipped CVEs the distribution had long fixed. See
+# docs/image-os-packages.md.
+ARG OS_PACKAGES_REFRESH
 # The two test -s lines: WebGL in a pod without a GPU is rendered by the software rasteriser
 # that the distribution's chromium-common happens to ship. Nothing declares that as a
 # dependency, so a package update that drops it would build fine and only show up as pages
 # without a WebGL context. Fail the build instead.
 RUN set -eux; \
     apt-get update; \
+    apt-get upgrade -y; \
     chromium_version="$(apt-cache policy chromium | awk '/Candidate:/ {print $2}')"; \
     xvfb_version="$(apt-cache policy xvfb | awk '/Candidate:/ {print $2}')"; \
     x11vnc_version="$(apt-cache policy x11vnc | awk '/Candidate:/ {print $2}')"; \
