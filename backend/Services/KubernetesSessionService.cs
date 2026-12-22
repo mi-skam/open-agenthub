@@ -996,6 +996,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (req.Mode is SessionMode.Autonomous or SessionMode.Scheduled && string.IsNullOrWhiteSpace(req.Prompt))
             throw new ArgumentException("A prompt is required for Autonomous/Scheduled sessions.");
         var schedule = SessionSchedule.Normalize(req.Mode, req.Schedule);
+        var timeZone = SessionSchedule.ValidateZone(req.Mode, req.TimeZone);
         if (allowMigratedClaudeAuto)
             AgentConfiguration.ValidateForDuplicatedSession(req.Agent, req.AuthMode, req.OpenClawApiKeySource);
         else
@@ -1047,7 +1048,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             Description = SessionDescription.Normalize(req.Description),
             Mode = req.Mode, UiMode = uiMode,
             RepoUrl = repos.FirstOrDefault()?.Url, ReposJson = SerializeRepos(repos),
-            Schedule = schedule, McpConfigJson = mcp,
+            Schedule = schedule, TimeZone = timeZone, McpConfigJson = mcp,
             McpServerIdsJson = mcpServerIds.Count == 0 ? null : JsonSerializer.Serialize(mcpServerIds),
             ProjectId = req.ProjectId, ParentSessionId = req.ParentSessionId, Prompt = req.Prompt,
             SystemPrompt = SessionSystemPrompt.Normalize(req.SystemPrompt),
@@ -2248,15 +2249,17 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         if (req.AccountFailover is not null)
             rec.AccountFailover = AccountFailoverMode.Normalize(req.AccountFailover);
 
-        if (req.Schedule is not null)
+        if (req.Schedule is not null || req.TimeZone is not null)
         {
-            var schedule = SessionSchedule.Normalize(rec.Mode, req.Schedule)!;
+            var schedule = SessionSchedule.Normalize(rec.Mode, req.Schedule ?? rec.Schedule)!;
+            var timeZone = req.TimeZone ?? rec.TimeZone;
             // Patch the parent only: replacing a CronJob or its children could stop an active run
             // and lose its history. Persist only after the API server accepts the new schedule.
-            var patch = new V1Patch(JsonSerializer.Serialize(new { spec = new { schedule, timeZone = "Etc/UTC" } }),
+            var patch = new V1Patch(JsonSerializer.Serialize(new { spec = new { schedule, timeZone } }),
                 V1Patch.PatchType.MergePatch);
             await _k8s.BatchV1.PatchNamespacedCronJobAsync(patch, $"session-{id}", _opts.Namespace, cancellationToken: ct);
             rec.Schedule = schedule;
+            rec.TimeZone = timeZone;
         }
 
         try
@@ -2404,7 +2407,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
                 Spec = new V1CronJobSpec
                 {
                     Schedule = rec.Schedule ?? throw new ArgumentException("Schedule is missing."),
-                    TimeZone = "Etc/UTC",
+                    TimeZone = rec.TimeZone,
                     ConcurrencyPolicy = "Forbid",
                     SuccessfulJobsHistoryLimit = 3, FailedJobsHistoryLimit = 3,
                     JobTemplate = new V1JobTemplateSpec
@@ -3112,7 +3115,8 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         McpConfigJson = r.McpConfigJson, McpServerIds = ParseMcpServerIds(r),
         FailureReason = string.IsNullOrEmpty(r.FailureReason) ? null : SessionStartupFailure.Redact(r.FailureReason),
         Phase = phase, PodIp = podIp, CreatedAt = r.CreatedAt, Schedule = r.Schedule,
-        NextRunAt = r.Mode == SessionMode.Scheduled ? SessionSchedule.NextRun(r.Schedule, DateTimeOffset.UtcNow) : null,
+        TimeZone = r.Mode == SessionMode.Scheduled ? r.TimeZone : null,
+        NextRunAt = r.Mode == SessionMode.Scheduled ? SessionSchedule.NextRun(r.Schedule, DateTimeOffset.UtcNow, r.TimeZone) : null,
         ProjectId = r.ProjectId, ParentSessionId = r.ParentSessionId, Prompt = r.Prompt, AllowedTools = ParsePolicy(r).AllowedTools,
         Agent = r.Agent, AuthMode = r.AuthMode, OpenClawApiKeySource = r.OpenClawApiKeySource,
         ModelEndpointUrl = r.ModelEndpointUrl, ModelName = r.ModelName,

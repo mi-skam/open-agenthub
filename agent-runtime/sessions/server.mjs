@@ -58,6 +58,7 @@ const createSchema = z.object({
   projectId: z.string().max(128).optional(),
   parentSessionId: z.string().max(128).optional(),
   schedule: z.string().max(128).optional(),
+  timeZone: z.string().max(128).optional().describe("IANA zone for Scheduled sessions, default Etc/UTC"),
   mcpConfigJson: z.string().max(512_000).optional(),
   mcpServerIds: z.array(z.string().max(128)).max(64).optional(),
   policy: z.record(z.string(), z.unknown()).optional(),

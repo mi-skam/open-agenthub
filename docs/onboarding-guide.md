@@ -137,18 +137,9 @@ session with it; starting it records `template:<job>`, which the card shows as *
   first task that cannot work is worse than none. All four work on public pages.
 
 **"Every weekday at 8:00".** The toggle preselects Scheduled mode and a cron in New session, where
-the person still sees and can change both. Schedules are cron in UTC (the CronJob's `timeZone` is
-`Etc/UTC`), so 8:00 is converted once, with the browser's offset on the day the task is created,
-and the weekdays move with it when the morning falls on the previous UTC day (8:00 Monday in Sydney
-is Sunday in UTC). The toggle is therefore labelled with the UTC days and time it really sets ("Sun–Thu at
-22:00 UTC · Mon–Fri 8:00 your time now" in Sydney), and the guide and
-New session name the zone and the local time now *and* after the next clock change, read from the
-browser's January and July offsets ("07:00 UTC · 8:00 your time now, 9:00 after the clocks change"
-for Berlin in winter). *Rejected for #700: a per-session time zone.* The CronJob supports
-`.spec.timeZone`, but the backend sets `Etc/UTC` on create and on every schedule patch and computes
-`nextRunAt` in UTC; a zone per session means a model field and migration, validation, both CronJob
-paths, `nextRunAt` and two dialogs — tracked in #709. The honest note is the cheaper fix for a
-guide change.
+the person can edit the expression and browser time zone. The guide keeps local hours and
+weekdays intact. Converting once to UTC caused seasonal drift, as explained in
+[the schedule decision](session-schedule.md).
 
 The note under the toggle says what the code does, checked against `InternalController`: a
 scheduled run approves its own tools only when *Auto approve* is on; with it off, a tool its

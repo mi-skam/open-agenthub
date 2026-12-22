@@ -4,7 +4,7 @@ const SAFE_KEYS = [
   'resources',
   'accessRole', 'sharedBy', 'canWrite', 'canManage',
   'id', 'title', 'description', 'owner', 'mode', 'agent', 'authMode', 'phase', 'status', 'failureReason',
-  'parentSessionId', 'projectId', 'prompt', 'schedule', 'questionPending',
+  'parentSessionId', 'projectId', 'prompt', 'schedule', 'timeZone', 'nextRunAt', 'questionPending',
   'createdAt', 'hasMcp', 'autoApprove', 'nextRunAt',
   // The self-deletion setting and the deadline it yields (docs/session-expiry.md).
   'autoDeleteAfterSeconds', 'autoDeleteFrom', 'expiresAt', 'lastActivityAt',

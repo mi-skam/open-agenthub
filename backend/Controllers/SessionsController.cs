@@ -69,6 +69,18 @@ public sealed class SessionsController : ControllerBase
     public async Task<IReadOnlyList<SessionInfo>> List(CancellationToken ct)
         => await _svc.ListSessionsAsync(Owner, ct);
 
+    [HttpGet("schedule/preview")]
+    public IActionResult PreviewSchedule([FromQuery] string schedule, [FromQuery] string timeZone)
+    {
+        try
+        {
+            var cron = SessionSchedule.Normalize(SessionMode.Scheduled, schedule);
+            var zone = SessionSchedule.ValidateZone(SessionMode.Scheduled, timeZone);
+            return Ok(new { nextRunAt = SessionSchedule.NextRun(cron, DateTimeOffset.UtcNow, zone) });
+        }
+        catch (ArgumentException error) { return BadRequest(error.Message); }
+    }
+
     [HttpGet("{id}")]
     public async Task<ActionResult<SessionInfo>> Get(string id, CancellationToken ct)
     {

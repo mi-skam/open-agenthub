@@ -397,6 +397,8 @@ public sealed record SharedSessionInfo
     public required string Phase { get; init; }
     public DateTime CreatedAt { get; init; }
     public string? Schedule { get; init; }
+    public string? TimeZone { get; init; }
+    public DateTimeOffset? NextRunAt { get; init; }
     public bool QuestionPending { get; init; }
     public bool QuestionOpen { get; init; }
     public string? QuestionTitle { get; init; }
@@ -434,6 +436,8 @@ public static class SharedSessionSanitizer
             Phase = session.Status,
             CreatedAt = session.CreatedAt,
             Schedule = session.Schedule,
+            TimeZone = session.Mode == SessionMode.Scheduled ? session.TimeZone : null,
+            NextRunAt = Services.SessionSchedule.NextRun(session.Schedule, DateTimeOffset.UtcNow, session.TimeZone),
             QuestionPending = session.QuestionPending,
             QuestionOpen = session.QuestionOpen,
             QuestionTitle = session.QuestionOpen ? session.QuestionTitle : null,

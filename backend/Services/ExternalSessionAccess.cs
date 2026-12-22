@@ -59,7 +59,7 @@ public sealed class ExternalSessionAccess(
         {
             Id = safe.Id, Title = safe.Title, Owner = safe.Owner, Mode = safe.Mode,
             Phase = safe.Phase, UiMode = safe.UiMode, CreatedAt = safe.CreatedAt,
-            Schedule = safe.Schedule, QuestionPending = safe.QuestionPending,
+            Schedule = safe.Schedule, TimeZone = safe.TimeZone, NextRunAt = safe.NextRunAt, QuestionPending = safe.QuestionPending,
             ParentSessionId = safe.ParentSessionId, AccessRole = safe.AccessRole,
             CanWrite = safe.CanWrite
         };

@@ -12,6 +12,8 @@ public static class SessionUpdateValidator
             throw new ArgumentException(
                 "Scheduled sessions run from a fixed CronJob spec — delete and recreate to change runtime settings.");
 
+        if (request.TimeZone is not null)
+            SessionSchedule.ValidateZone(record.Mode, request.TimeZone);
         if (request.Schedule is not null)
             SessionSchedule.Normalize(record.Mode, request.Schedule);
 

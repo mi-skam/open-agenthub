@@ -3,7 +3,7 @@ const SAFE_KEYS = [
   // What the pod requests and is limited to, so a caller can read back the cpu/memory it asked for.
   'resources', 'accessRole', 'canWrite',
   'id', 'title', 'description', 'owner', 'mode', 'agent', 'authMode', 'phase', 'status', 'failureReason',
-  'parentSessionId', 'projectId', 'prompt', 'systemPrompt', 'schedule', 'questionPending',
+  'parentSessionId', 'projectId', 'prompt', 'systemPrompt', 'schedule', 'timeZone', 'nextRunAt', 'questionPending',
   'createdAt', 'hasMcp', 'nextRunAt',
   // What session_convert changes and whether it can be called: a caller that cannot read uiMode
   // back cannot confirm it got the chat pane it asked for.

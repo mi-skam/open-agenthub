@@ -384,6 +384,7 @@ public record CreateSessionRequest
 
     /// <summary>Cron expression, only for Scheduled (e.g. "0 6 * * 1-5").</summary>
     public string? Schedule { get; init; }
+    public string? TimeZone { get; init; }
 
     /// <summary>MCP configuration as a JSON string (.mcp.json format), mounted into the container.</summary>
     public string? McpConfigJson { get; init; }
@@ -529,8 +530,9 @@ public record UpdateSessionRequest
         get => _autoUpdateRuntimeImages;
         init { _autoUpdateRuntimeImages = value; AutoUpdateRuntimeImagesSpecified = true; }
     }
-    /// <summary>Cron expression in UTC; scheduled sessions only. Null leaves it unchanged.</summary>
+    /// <summary>Cron expression; scheduled sessions only. Null leaves it unchanged.</summary>
     public string? Schedule { get; init; }
+    public string? TimeZone { get; init; }
     public string? Title { get; init; }
     /// <summary>Agent description; null = unchanged, empty string clears it. Applies immediately.</summary>
     public string? Description { get; init; }
@@ -624,6 +626,7 @@ public record UpdateSessionRequest
 public sealed record RemoteUpdateSessionRequest
 {
     public string? Schedule { get; init; }
+    public string? TimeZone { get; init; }
     public List<SessionSecretAccess>? SecretGrants { get; init; }
     public string? Title { get; init; }
     public string? Description { get; init; }
@@ -636,7 +639,7 @@ public sealed record RemoteUpdateSessionRequest
     public UpdateSessionRequest ToUpdate() => new()
     {
         Title = Title,
-        Schedule = Schedule,
+        Schedule = Schedule, TimeZone = TimeZone,
         Description = Description,
         AutoDeleteAfterSeconds = AutoDeleteAfterSeconds,
         AutoDeleteFrom = AutoDeleteFrom,
@@ -719,7 +722,7 @@ public static class SessionDuplication
             // The standing rules belong to the configuration being copied, unlike the
             // conversation they shaped; the duplicate dialog shows them so they can be edited.
             SystemPrompt = request.SystemPrompt ?? source.SystemPrompt,
-            Schedule = source.Schedule,
+            Schedule = source.Schedule, TimeZone = source.Mode == SessionMode.Scheduled ? source.TimeZone : null,
             McpConfigJson = request.IncludeMcp ? source.McpConfigJson : null,
             // An explicit list (from the duplicate dialog's picker) wins; otherwise the
             // catalog servers follow the IncludeMcp choice like the inline config does.
@@ -851,6 +854,7 @@ public record SessionInfo
     public IReadOnlyList<SessionSecretProvenance> EffectiveSecrets { get; init; } = [];
     public AgentPolicy Policy { get; init; } = new();
     public string? Schedule { get; init; }
+    public string? TimeZone { get; init; }
     public DateTimeOffset? NextRunAt { get; init; }
     public bool QuestionPending { get; init; }
     /// <summary>A question dialog is open in the agent CLI (#361); <see cref="QuestionPending"/> also means "your turn".</summary>

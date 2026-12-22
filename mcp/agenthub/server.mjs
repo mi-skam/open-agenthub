@@ -52,6 +52,7 @@ const createSchema = z.object({
   projectId: z.string().max(128).optional(),
   parentSessionId: z.string().max(128).optional(),
   schedule: z.string().max(128).optional(),
+  timeZone: z.string().max(128).optional().describe("IANA zone for Scheduled sessions, default Etc/UTC"),
   mcpConfigJson: z.string().max(512_000).optional(),
   policy: z.record(z.string(), z.unknown()).optional(),
   image: z.string().max(512).optional(),
@@ -100,12 +101,13 @@ register('session_create', {
 }, async (body) => text(sanitizeSession(await client.create(withCredentialSelection(withExpiry(body))))));
 
 register('session_update', {
-  description: 'Update an owned session title, description or UTC cron schedule. Schedule changes affect future runs only; active Jobs keep running. The response includes nextRunAt, an estimate subject to concurrency and cluster availability.',
+  description: 'Update an owned session title, description or cron schedule or IANA time zone. Schedule changes affect future runs only; active Jobs keep running. The response includes nextRunAt, an estimate subject to concurrency and cluster availability.',
   inputSchema: z.object({
     sessionId: z.string().min(1).max(128),
     title: z.string().max(256).optional(),
     description: z.string().max(500).optional(),
-    schedule: z.string().min(1).max(128).optional()
+    schedule: z.string().min(1).max(128).optional(),
+    timeZone: z.string().min(1).max(128).optional()
   })
 }, async ({ sessionId, ...body }) => text(sanitizeSession(await client.update(sessionId, body))));
 

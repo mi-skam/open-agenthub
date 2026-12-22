@@ -19,6 +19,7 @@ public sealed class SessionRecord
     public string UiMode { get; set; } = SessionUiMode.Terminal;
     public string? RepoUrl { get; set; }
     public string? Schedule { get; set; }
+    public string TimeZone { get; set; } = "Etc/UTC";
     public string? ProjectId { get; set; }
     /// <summary>Optional parent session id for orchestration; null = root. No FK cascade.</summary>
     public string? ParentSessionId { get; set; }
@@ -264,6 +265,7 @@ public sealed class PostgresSessionStore : ISessionStore
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS memory_limit TEXT;
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS question_open BOOLEAN NOT NULL DEFAULT FALSE;
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS question_title TEXT;
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS time_zone TEXT NOT NULL DEFAULT 'Etc/UTC';
             """;
         await SchemaScript.ApplyAsync(_db, nameof(PostgresSessionStore), ddl, ct);
     }
@@ -271,7 +273,7 @@ public sealed class PostgresSessionStore : ISessionStore
     public async Task UpsertAsync(SessionRecord r, CancellationToken ct = default)
     {
         const string sql = """
-            INSERT INTO sessions (id, owner, title, description, mode, ui_mode, repo_url, schedule, agent_session_id, agent, auth_mode,
+            INSERT INTO sessions (id, owner, title, description, mode, ui_mode, repo_url, schedule, time_zone, agent_session_id, agent, auth_mode,
                                   openclaw_api_key_source, agent_policy,
                                   status, question_pending, callback_token, image, run_as_root, cpu, memory,
                                   mcp_config, mcp_server_ids, repos, project_id, parent_session_id, prompt, system_prompt, allowed_tools, auto_approve, credential_id, created_at, updated_at,
@@ -279,7 +281,7 @@ public sealed class PostgresSessionStore : ISessionStore
                                   resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images,
                                   secret_grant_ids, secret_ceiling,
                                   model_endpoint_url, model_name, cpu_limit, memory_limit)
-            VALUES (@id, @owner, @title, @description, @mode, @uiMode, @repo, @sched, @agentSessionId, @agent, @authMode,
+            VALUES (@id, @owner, @title, @description, @mode, @uiMode, @repo, @sched, @zone, @agentSessionId, @agent, @authMode,
                     @openClawApiKeySource, @policy,
                     @status, @qp, @tok, @image, @root, @cpu, @memory,
                     @mcp, @mcpServerIds, @repos, @project, @parent, @prompt, @systemPrompt, @allowedTools, @autoApprove, @credentialId, @created, now(),
@@ -299,7 +301,7 @@ public sealed class PostgresSessionStore : ISessionStore
                 last_activity_at = COALESCE(sessions.last_activity_at, EXCLUDED.last_activity_at),
                 title = EXCLUDED.title, description = EXCLUDED.description,
                 mode = EXCLUDED.mode, ui_mode = EXCLUDED.ui_mode, repo_url = EXCLUDED.repo_url,
-                schedule = EXCLUDED.schedule, status = EXCLUDED.status,
+                schedule = EXCLUDED.schedule, time_zone = EXCLUDED.time_zone, status = EXCLUDED.status,
                 question_pending = EXCLUDED.question_pending,
                 agent_session_id = EXCLUDED.agent_session_id,
                 agent = EXCLUDED.agent, auth_mode = EXCLUDED.auth_mode,
@@ -481,7 +483,7 @@ public sealed class PostgresSessionStore : ISessionStore
 
     // ---- helpers ----
     private const string SelectBase =
-        "SELECT id, owner, title, mode, repo_url, schedule, agent_session_id, agent, auth_mode, openclaw_api_key_source, agent_policy, status, question_pending, callback_token, created_at, updated_at, image, run_as_root, cpu, memory, mcp_config, repos, project_id, parent_session_id, prompt, allowed_tools, ui_mode, mcp_server_ids, auto_approve, description, system_prompt, credential_id, auto_delete_after_seconds, auto_delete_from, last_activity_at, converted_from, git_pat_ids, resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images, secret_grant_ids, secret_ceiling, model_endpoint_url, model_name, cpu_limit, memory_limit, question_open, question_title, execution_generation, provider_switch_pending, workspace_persistent FROM sessions";
+        "SELECT id, owner, title, mode, repo_url, schedule, agent_session_id, agent, auth_mode, openclaw_api_key_source, agent_policy, status, question_pending, callback_token, created_at, updated_at, image, run_as_root, cpu, memory, mcp_config, repos, project_id, parent_session_id, prompt, allowed_tools, ui_mode, mcp_server_ids, auto_approve, description, system_prompt, credential_id, auto_delete_after_seconds, auto_delete_from, last_activity_at, converted_from, git_pat_ids, resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images, secret_grant_ids, secret_ceiling, model_endpoint_url, model_name, cpu_limit, memory_limit, question_open, question_title, execution_generation, provider_switch_pending, workspace_persistent, time_zone FROM sessions";
 
     private async Task<SessionRecord?> QuerySingle(string where, CancellationToken ct, params object[] ps)
     {
@@ -501,6 +503,7 @@ public sealed class PostgresSessionStore : ISessionStore
         cmd.Parameters.AddWithValue("mode", r.Mode.ToString());
         cmd.Parameters.AddWithValue("uiMode", r.UiMode);
         cmd.Parameters.AddWithValue("repo", (object?)r.RepoUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("zone", r.TimeZone);
         cmd.Parameters.AddWithValue("sched", (object?)r.Schedule ?? DBNull.Value);
         cmd.Parameters.AddWithValue("agentSessionId", r.AgentSessionId);
         cmd.Parameters.AddWithValue("agent", r.Agent.ToString());
@@ -549,6 +552,7 @@ public sealed class PostgresSessionStore : ISessionStore
         Title = r.GetString(2),
         Mode = Enum.Parse<SessionMode>(r.GetString(3)),
         RepoUrl = r.IsDBNull(4) ? null : r.GetString(4),
+        TimeZone = r.GetString(53),
         Schedule = r.IsDBNull(5) ? null : r.GetString(5),
         // Older or partially migrated rows can lack a native ID; history reads need no resume target.
         AgentSessionId = r.IsDBNull(6) ? "" : r.GetString(6),
