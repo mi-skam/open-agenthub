@@ -9,6 +9,13 @@ kube-apiserver with the `job,cronjob` controllers) and checks:
   template, a Job already started keeps the old one, and the next Job and its pod get the new one
   (the first run is deleted as a stand-in for finishing, since without a kubelet it stays Pending);
 - Duplicate prefills it, and the copy's CronJob carries the edited text;
+- review fixes (#728): the waiting notice does not mention a conversation "above" when none is
+  saved; in ⋯ the task has its own "Edit task" link inside the viewport at 1440 and 390; a long
+  task (46 lines) opened in ⋯ is a focusable region whose last line the End key reaches, closes
+  again and Escape returns to ⋯; Edit session follows a task changed elsewhere while untouched,
+  and holds an edited one with a "changed elsewhere" notice (Save disabled until resolved);
+  Duplicate on a phone has no control under 44 px, and Tab never leaves focus under its footer;
+  its hint says a scheduled copy is a second recurring session and gives the next run;
 - a Viewer (Enterprise share) gets no `prompt` in the session record, no task on the waiting view,
   no Edit session, and a 404 for a PATCH with a prompt; the CronJob is unchanged.
 

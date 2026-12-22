@@ -208,6 +208,8 @@ const shareOpen = ref(false)
 // the heuristics in lib/transcript.js because terminal output has no roles).
 const conversation = ref(null)
 const transcriptItems = computed(() => toTranscriptItems(conversation.value))
+// Loaded and nothing in it: the stopped notice must not point at a conversation "above" (#728 review).
+const conversationEmpty = computed(() => conversationVisible.value && conversation.value !== null && !transcriptItems.value.length)
 // What a live session with nothing written yet is doing, or '' once there is something to show
 // or the agent is up and waiting for a task. An autonomous run stays "starting" until its first
 // output: it has no idle prompt to invite a task at, so its empty conversation only means early.
@@ -979,7 +981,7 @@ function interruptWorkspaceAgent() {
           </template>
         </WorkspaceComposer>
         <div v-if="isStopped" class="session-input-state" data-session-input-state>
-          <SessionStoppedNotice :session="session" :shared-token="sharedToken" @resume="$emit('resume', $event)" @failure-details="problemsMenu?.open()" />
+          <SessionStoppedNotice :session="session" :shared-token="sharedToken" :conversation-empty="conversationEmpty" @resume="$emit('resume', $event)" @failure-details="problemsMenu?.open()" />
           <ConvertSessionCard v-if="showConvert" :session="session" @converted="onConverted" />
         </div>
       </div>
@@ -1104,7 +1106,12 @@ function interruptWorkspaceAgent() {
           </span>
           <span v-if="repoLabel" class="menu-meta mono">{{ repoLabel }}</span>
           <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }} {{ session.timeZone || 'Etc/UTC' }}</span>
-          <SessionTask v-if="session.mode !== 'Interactive' && session.prompt" :text="session.prompt" class="menu-task" />
+          <!-- Two lines and its own Edit link (#728 review): on a phone the task pushed Edit session
+               below the menu's fold. -->
+          <SessionTask v-if="session.mode !== 'Interactive' && session.prompt" :text="session.prompt" :lines="2" class="menu-task">
+            <button v-if="session.mode === 'Scheduled' && capabilities.canManage" type="button" data-menu-closes data-task-edit
+              @click="$emit('edit', session.id)">Edit task</button>
+          </SessionTask>
           <span v-if="session.expiresAt" class="menu-meta expires" :class="{ soon: isExpiringSoon(session.expiresAt) }" data-expires-at
             :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
           <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>

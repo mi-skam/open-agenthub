@@ -18,7 +18,10 @@ const KUBE_ARGS = [...(process.env.KUBECONFIG_ADMIN ? ['--kubeconfig', process.e
 const kubectl = (...args) => execFileSync(KUBECTL, [...KUBE_ARGS, ...args], { encoding: 'utf8' })
 const THEMES = (process.env.THEMES || 'light,dark').split(','), WIDTHS = (process.env.WIDTHS || '1440,390').split(',').map(Number)
 const HEIGHT = { 1440: 900, 390: 844 }
-const OLD = 'Every morning: read the open issues labelled "triage" in the repository.\nGroup them by component, name duplicates, and suggest one owner per group.\nPost the summary as a comment on the pinned tracking issue.\nDo not close, label or assign anything yourself.\nIf the repository cannot be cloned, stop and say so.'
+// Long on purpose (#728 review): opened, it is taller than its 40vh cap, so the keyboard has to be
+// able to scroll it inside the ⋯ menu.
+const OLD = 'Every morning: read the open issues labelled "triage" in the repository.\nGroup them by component, name duplicates, and suggest one owner per group.\nPost the summary as a comment on the pinned tracking issue.\nDo not close, label or assign anything yourself.\nIf the repository cannot be cloned, stop and say so.\nChecklist per component:\n'
+  + Array.from({ length: 40 }, (_, i) => `${i + 1}. Component ${i + 1}: count open issues, oldest first, and name the owner.`).join('\n') + '\nEND OF TASK'
 const NEW = 'Every morning: summarise yesterday\'s merged pull requests in three bullet points.'
 fs.mkdirSync(OUT, { recursive: true })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -122,10 +125,40 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
     }
     await targets('waiting', theme, width)
     await shot('waiting', theme, width)
+    if (!process.env.SHOTS_ONLY && theme === 'light')
+      check(`waiting view ${width}: no "conversation above" without a conversation`, !(await page.locator('[data-session-stopped]').innerText()).includes('readable above'))
     const toggle = page.locator('[data-session-stopped] [data-session-task-toggle]')
     if (await toggle.count()) { await toggle.click(); await shot('waiting-show-all', theme, width); await toggle.click() }
     await openMenu()
     await shot('details-menu', theme, width)
+    if (!process.env.SHOTS_ONLY) {
+      // Edit is reachable at once, next to the task, on every width (#728 review).
+      const bounds = await page.evaluate(() => {
+        const r = el => { const b = document.querySelector(el)?.getBoundingClientRect(); return b && { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) } }
+        return { panel: r('[data-session-menu-panel]:not([style*="none"])'), edit: r('[data-task-edit]'), vh: innerHeight }
+      })
+      check(`details ${theme} ${width}: Edit task visible without scrolling`, bounds.edit && bounds.edit.top >= 0 && bounds.edit.bottom <= bounds.vh && bounds.edit.h >= (width <= 760 ? 44 : 24), bounds)
+      // Opened task, keyboard only: reach its last line, close it, Escape back to ⋯.
+      const menuTask = page.locator('[data-session-menu-panel] [data-session-task]').last()
+      await menuTask.locator('[data-session-task-toggle]').focus()
+      await page.keyboard.press('Enter')
+      await sleep(300)
+      await page.keyboard.press('Shift+Tab')
+      const region = await page.evaluate(() => ({ focused: document.activeElement?.getAttribute('aria-label'), role: document.activeElement?.getAttribute('role') }))
+      for (let i = 0; i < 3; i++) await page.keyboard.press('End')
+      await sleep(400)
+      const scrolled = await page.evaluate(() => { const el = document.activeElement; return { bottom: Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1, lastLineShown: el.scrollHeight > el.clientHeight } })
+      await shot('details-menu-task-open', theme, width)
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await sleep(200)
+      const collapsed = await menuTask.locator('[data-session-task-text]').evaluate(el => el.classList.contains('clamped'))
+      await page.keyboard.press('Escape')
+      const back = await page.evaluate(() => document.activeElement?.hasAttribute('data-session-menu-toggle'))
+      check(`details ${theme} ${width}: long task scrollable by keyboard, closes, Escape returns`,
+        region.focused === 'Task, full text' && region.role === 'region' && scrolled.bottom && scrolled.lastLineShown && collapsed && back, { region, scrolled, collapsed, back })
+      await openMenu()
+    }
     await page.keyboard.press('Escape')
     await openMenu()
     await page.locator('[data-edit-session]').click()
@@ -149,6 +182,19 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
   await page.locator('[data-edit-session]').click()
   const field = page.locator('[data-edit-task]')
   check('edit: task prefilled and editable', (await field.inputValue()) === OLD && !(await field.getAttribute('readonly')))
+  // Changed elsewhere (here: the API from the same page, as another tab or an MCP client would)
+  // while the dialog is open and the field untouched: the app's refresh brings the new text in.
+  const waitForField = async want => { for (let i = 0; i < 30 && (await field.inputValue()) !== want; i++) await sleep(500); return (await field.inputValue()) === want }
+  check('edit: an untouched task follows a change made elsewhere', (await api('updateSession', id, { prompt: 'Changed elsewhere 1' })).ok && await waitForField('Changed elsewhere 1'))
+  // Edited here, then changed elsewhere: held, and the dialog asks.
+  await field.fill(NEW)
+  check('edit: changed elsewhere during an edit', (await api('updateSession', id, { prompt: 'Changed elsewhere 2' })).ok)
+  await page.waitForSelector('[data-edit-task-conflict]', { timeout: 20000 }).catch(() => {})
+  await page.locator('[data-edit-task-conflict]').scrollIntoViewIfNeeded().catch(() => {})
+  await shot('edit-conflict', 'light', 1440)
+  check('edit: conflict notice shown, Save held, own text kept', await page.locator('[data-edit-task-conflict]').isVisible()
+    && await page.locator('[data-submit]').isDisabled() && (await field.inputValue()) === NEW)
+  await page.locator('[data-edit-task-keep]').click()
   await field.fill('  ')
   check('edit: blank task blocks Save', await page.locator('[data-submit]').isDisabled())
   await field.fill(NEW)
@@ -193,10 +239,29 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
     await page.locator('[data-duplicate-task]').evaluate(el => el.scrollIntoView({ block: 'center' }))
     await targets('duplicate', theme, width)
     await shot('duplicate', theme, width)
+    if (width <= 760) {
+      // Every control of the form at 44 px on a phone, and Tab never leaves focus under the sticky footer.
+      const sizes = await page.evaluate(() => [...document.querySelectorAll('.embed-inner :is(input:not([type=checkbox]):not([type=radio]), select, button, label.check)')]
+        .filter(el => el.offsetParent !== null && !el.closest('.embed-inner > .row')).map(el => ({ el: (el.textContent || el.getAttribute('placeholder') || el.tagName).trim().slice(0, 30), h: Math.round(el.getBoundingClientRect().height) }))
+        .filter(x => x.h < 44))
+      check(`duplicate ${theme} ${width}: controls at least 44 px`, sizes.length === 0, sizes)
+      await page.locator('.embed-inner input').first().focus()
+      const hidden = []
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.press('Tab'); await sleep(120)
+        const pos = await page.evaluate(() => { const a = document.activeElement, row = document.querySelector('.embed-inner > .row')
+          if (!a || !row || row.contains(a) || !a.closest('.embed-inner')) return null
+          return { el: (a.textContent || a.tagName).trim().slice(0, 30), bottom: Math.round(a.getBoundingClientRect().bottom), footer: Math.round(row.getBoundingClientRect().top) } })
+        if (pos && pos.bottom > pos.footer) hidden.push(pos)
+      }
+      check(`duplicate ${theme} ${width}: focus never under the footer`, hidden.length === 0, hidden)
+    }
   }
   await page.evaluate(async () => (await import('/src/lib/theme.js')).applyTheme('light'))
   await view('light', 1440)
   check('duplicate: task prefilled', (await page.locator('[data-duplicate-task]').inputValue()) === NEW)
+  check('duplicate: hint says it is a second recurring session, with the next run', /^The copy is a second recurring session: it runs this task on the same schedule, next /.test(await page.locator('[data-duplicate-task-hint]').innerText())
+    && (await page.locator('[data-duplicate-task]').getAttribute('aria-describedby')) === 'duplicate-task-hint')
   await page.locator('[data-duplicate-task]').fill('Copy: summarise open security advisories.')
   const dup = page.waitForResponse(r => r.url().includes(`/api/sessions/${id}/duplicate`))
   await page.locator('[data-submit]').click()

@@ -4,7 +4,9 @@ import SessionTask from '../SessionTask.vue'
 import { computed } from 'vue'
 import { sessionCapabilities } from '../../lib/access.js'
 import { interruptionText, isSessionStopped } from '../../lib/status.js'
-const props = defineProps({ session: { type: Object, required: true }, sharedToken: { type: String, default: null } })
+const props = defineProps({ session: { type: Object, required: true }, sharedToken: { type: String, default: null },
+  // Nothing saved yet, e.g. before a schedule's first run: there is no conversation "above" to read.
+  conversationEmpty: { type: Boolean, default: false } })
 defineEmits(['resume', 'failure-details'])
 // A restart after an interruption (#621) is announced here too: the session is not usable yet,
 // and its phase alone would not say why.
@@ -29,7 +31,9 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
            session record carries the task; a share does not, so recipients see no more than before. -->
       <SessionTask v-if="session.mode === 'Scheduled' && session.prompt" :text="session.prompt" class="stopped-task" />
       <span v-if="session.interruption?.state === 'restarting'">Your conversation stays readable above and continues once the agent is back.</span>
-      <span v-else>The agent is not running. Your conversation stays readable above.</span>
+      <span v-else-if="!conversationEmpty">The agent is not running. Your conversation stays readable above.</span>
+      <!-- A waiting schedule already says so in its title and next run. -->
+      <span v-else-if="session.phase !== 'Scheduled'" data-stopped-not-running>The agent is not running.</span>
     </div>
     <button v-if="canResume" type="button" class="primary" data-stopped-resume @click="$emit('resume', session.id)"><span aria-hidden="true">▶</span> Resume</button>
   </section>

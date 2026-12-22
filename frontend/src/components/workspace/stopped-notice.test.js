@@ -50,4 +50,13 @@ describe('stopped session notice', () => {
     expect(mount(SessionStoppedNotice, { props: { session: { ...scheduled, accessRole: 'Viewer' } } }).find('[data-session-task]').exists()).toBe(false)
     expect(mount(SessionStoppedNotice, { props: { session: { ...session, mode: 'Autonomous', prompt: 'x' } } }).find('[data-session-task]').exists()).toBe(false)
   })
+  it('does not point at a conversation above when none is saved yet (#728)', () => {
+    const waiting = { ...session, mode: 'Scheduled', phase: 'Scheduled', canResume: false }
+    expect(mount(SessionStoppedNotice, { props: { session: waiting } }).text()).toContain('Your conversation stays readable above.')
+    const empty = mount(SessionStoppedNotice, { props: { session: waiting, conversationEmpty: true } })
+    expect(empty.text()).not.toContain('conversation stays readable')
+    expect(empty.find('[data-stopped-not-running]').exists()).toBe(false)
+    const paused = mount(SessionStoppedNotice, { props: { session, conversationEmpty: true } })
+    expect(paused.get('[data-stopped-not-running]').text()).toBe('The agent is not running.')
+  })
 })

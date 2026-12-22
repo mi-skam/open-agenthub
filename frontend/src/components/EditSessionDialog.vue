@@ -81,9 +81,24 @@ const ephemeralName = ref('')
 const ephemeralSaveToLibrary = ref(false)
 
 const scheduled = computed(() => props.session.mode === 'Scheduled')
+// The task as this dialog last took it from the session (#728 review). The app refreshes the session
+// every few seconds without reopening the dialog, so comparing with the live prop would turn a task
+// changed elsewhere (another tab, MCP) into a "change" here, and saving a title would send the old
+// text back over it.
+const openedPrompt = ref('')
+const taskEdited = computed(() => scheduled.value && f.value.prompt !== openedPrompt.value)
+const taskConflict = computed(() => taskEdited.value && (props.session.prompt || '') !== openedPrompt.value)
+// Untouched, the field simply follows the session; only an edit in progress is held and asked about.
+watch(() => props.session.prompt, prompt => {
+  if (taskEdited.value) return
+  f.value.prompt = prompt || ''
+  openedPrompt.value = prompt || ''
+})
+function takeNewTask() { f.value.prompt = props.session.prompt || ''; openedPrompt.value = f.value.prompt }
+function keepMyTask() { openedPrompt.value = props.session.prompt || '' }
 // Refused by the hub as on create; saying so at the field beats a 400 after Save. Only once the
 // field was changed: an untouched task is not sent, so it cannot block saving a title.
-const taskMissing = computed(() => scheduled.value && !f.value.prompt.trim() && f.value.prompt !== (props.session.prompt || ''))
+const taskMissing = computed(() => taskEdited.value && !f.value.prompt.trim())
 const automated = computed(() => props.session.mode !== 'Interactive')
 
 function reset(session) {
@@ -104,6 +119,7 @@ function reset(session) {
     credentialId: session.credentialId || '',
     accountFailover: session.accountFailover === 'off' ? 'off' : 'auto'
   }
+  openedPrompt.value = session.prompt || ''
   autoDelete.value = autoDeleteForm(session)
   resources.value = resourceForm(session)
   restartNow.value = true
@@ -185,7 +201,7 @@ async function save() {
       ? { schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry,
           // The task is patched into the CronJob's template like the schedule (#724). Sent only when
           // changed, so saving a title does not rewrite the template.
-          ...(f.value.prompt !== (props.session.prompt || '') ? { prompt: f.value.prompt } : {}) }
+          ...(taskEdited.value ? { prompt: f.value.prompt } : {}) }
       : {
           ...expiry,
           title: f.value.title,
@@ -267,6 +283,13 @@ async function save() {
           <textarea id="edit-task" v-model="f.prompt" class="task" data-edit-task required :aria-invalid="taskMissing ? 'true' : null"
             aria-describedby="edit-task-hint"></textarea>
           <small id="edit-task-hint" class="hint" :class="{ warn: taskMissing }" data-edit-task-hint>{{ taskMissing ? 'A scheduled session needs a task.' : 'Applies from the next scheduled run; a run in progress keeps its task.' }}</small>
+          <div v-if="taskConflict" class="conflict" role="alert" data-edit-task-conflict>
+            <p>The task was changed elsewhere after you opened this dialog.</p>
+            <div class="conflict-actions">
+              <button type="button" data-edit-task-take @click="takeNewTask">Use the new task</button>
+              <button type="button" data-edit-task-keep @click="keepMyTask">Keep my text</button>
+            </div>
+          </div>
         </div>
         <!-- Unlike the task, the system prompt is not patched into the template: the hub refuses
              it with the other runtime settings, and Duplicate carries it over editable. -->
@@ -387,7 +410,7 @@ async function save() {
           <input type="checkbox" v-model="restartNow" data-resources-restart-now />
           <span><b>Restart now to apply the new {{ restartWhat }}.</b> A turn in progress is interrupted; the conversation continues.</span>
         </label>
-        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash || taskMissing" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
+        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash || taskMissing || taskConflict" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span v-if="timingNote" class="dim note-inline" data-save-timing :data-resources-next-start="nextStartNote ? '' : null">{{ timingNote }}</span>
       </div>
@@ -409,6 +432,11 @@ async function save() {
 .task { font-family: var(--ui); font-size: 14px; min-height: 90px; }
 .hint { display: block; margin-top: 6px; color: var(--muted-3); font-size: 12px; }
 .hint.warn { margin-top: 6px; color: var(--warn); }
+.conflict { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius); font-size: 12px; line-height: 1.5; color: var(--text); }
+.conflict p { margin: 0 0 8px; }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Focus moved by Tab stays above the sticky footer (#728 review). */
+.embed-inner :deep(:is(input, select, textarea, button, summary)), .modal :deep(:is(input, select, textarea, button, summary)) { scroll-margin-bottom: 72px; }
 .policy-block { margin-bottom: 18px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .policy-note { margin: 0 0 12px; color: var(--muted-2); font-size: 12px; line-height: 1.5; }
 .grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }
