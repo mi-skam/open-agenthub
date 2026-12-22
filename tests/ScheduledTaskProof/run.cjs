@@ -4,22 +4,25 @@
 //
 // Run (rig: ../OnboardingProof/README.md, kube-controller-manager with job,cronjob):
 //   NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 UI=https://<pod-ip>:5173 \
-//   KUBECTL="$HOME/k8s/kubectl --kubeconfig <rig>/kubeconfig" OUT=<dir> USER_NAME=bob VIEWER=alice node run.cjs
+//   KUBECTL=$HOME/k8s/kubectl KUBECONFIG_ADMIN=<rig>/kubeconfig OUT=<dir> USER_NAME=bob VIEWER=alice node run.cjs
 // SHOTS_ONLY=1 SESSION=<id> only takes the screenshots of an existing session (used for "before" on main).
 const { chromium } = require('playwright-core')
-const { execSync } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const UI = process.env.UI, OUT = process.env.OUT, USER_NAME = process.env.USER_NAME || 'bob', VIEWER = process.env.VIEWER || 'alice'
+// An argument list, not a shell line: the ids and names below come from API responses.
 const KUBECTL = process.env.KUBECTL || 'kubectl'
+const KUBE_ARGS = [...(process.env.KUBECONFIG_ADMIN ? ['--kubeconfig', process.env.KUBECONFIG_ADMIN] : []), '-n', 'agenthub-sessions']
+const kubectl = (...args) => execFileSync(KUBECTL, [...KUBE_ARGS, ...args], { encoding: 'utf8' })
 const THEMES = (process.env.THEMES || 'light,dark').split(','), WIDTHS = (process.env.WIDTHS || '1440,390').split(',').map(Number)
 const HEIGHT = { 1440: 900, 390: 844 }
 const OLD = 'Every morning: read the open issues labelled "triage" in the repository.\nGroup them by component, name duplicates, and suggest one owner per group.\nPost the summary as a comment on the pinned tracking issue.\nDo not close, label or assign anything yourself.\nIf the repository cannot be cloned, stop and say so.'
 const NEW = 'Every morning: summarise yesterday\'s merged pull requests in three bullet points.'
 fs.mkdirSync(OUT, { recursive: true })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const kube = args => JSON.parse(execSync(`${KUBECTL} -n agenthub-sessions ${args} -o json`, { encoding: 'utf8' }))
+const kube = (...args) => JSON.parse(kubectl(...args, '-o', 'json'))
 const promptOf = spec => spec.containers.find(c => c.name === 'agent').env.find(e => e.name === 'AGENTHUB_PROMPT').value
 const report = { checks: {}, shots: [], targets: [] }
 const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }; console.log(ok ? 'PASS' : 'FAIL', name, detail ?? '') }
@@ -105,7 +108,7 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
     if (!created.ok) throw new Error(created.error)
     id = created.value.id
     console.log('session', id)
-    check('created: CronJob carries the task', promptOf(kube(`get cronjob session-${id}`).spec.jobTemplate.spec.template.spec) === OLD)
+    check('created: CronJob carries the task', promptOf(kube('get', 'cronjob', `session-${id}`).spec.jobTemplate.spec.template.spec) === OLD)
   }
 
   // 1. Waiting view and ⋯ details, every theme and width.
@@ -137,7 +140,7 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
   //    (no kubelet: its pod stays Pending, so the run never ends by itself).
   check('schedule switched to every minute', (await api('updateSession', id, { schedule: '* * * * *' })).ok)
   let firstJob
-  for (let i = 0; i < 90 && !firstJob; i++) { firstJob = kube(`get jobs -l agenthub.dev/session=${id}`).items[0]; if (!firstJob) await sleep(2000) }
+  for (let i = 0; i < 90 && !firstJob; i++) { firstJob = kube('get', 'jobs', '-l', `agenthub.dev/session=${id}`).items[0]; if (!firstJob) await sleep(2000) }
   check('first Job created by the CronJob controller with the old task', firstJob && promptOf(firstJob.spec.template.spec) === OLD, firstJob?.metadata.name)
 
   await view('light', 1440)
@@ -154,25 +157,25 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
   await page.locator('[data-submit]').click()
   const response = await patch
   check('edit: PATCH accepted', response.status() === 200, { status: response.status(), sent: JSON.parse(response.request().postData()).prompt })
-  const cron = kube(`get cronjob session-${id}`)
+  const cron = kube('get', 'cronjob', `session-${id}`)
   check('CronJob template now has the new task', promptOf(cron.spec.jobTemplate.spec.template.spec) === NEW)
-  check('run in progress keeps the old task', promptOf(kube(`get job ${firstJob.metadata.name}`).spec.template.spec) === OLD)
+  check('run in progress keeps the old task', promptOf(kube('get', 'job', firstJob.metadata.name).spec.template.spec) === OLD)
   check('session_get / GET returns the new task', (await api('getSession', id)).value.prompt === NEW)
 
   // The run "finishes" (deleted, as a kubelet-less stand-in), so Forbid lets the next one start.
-  execSync(`${KUBECTL} -n agenthub-sessions delete job ${firstJob.metadata.name} --cascade=foreground --wait=true`)
+  kubectl('delete', 'job', firstJob.metadata.name, '--cascade=foreground', '--wait=true')
   let nextJob
   for (let i = 0; i < 60 && !nextJob; i++) {
-    nextJob = kube(`get jobs -l agenthub.dev/session=${id}`).items.find(j => j.metadata.name !== firstJob.metadata.name)
+    nextJob = kube('get', 'jobs', '-l', `agenthub.dev/session=${id}`).items.find(j => j.metadata.name !== firstJob.metadata.name)
     if (!nextJob) await sleep(3000)
   }
   check('next Job gets the new task', nextJob && promptOf(nextJob.spec.template.spec) === NEW, nextJob?.metadata.name)
-  const pods = kube(`get pods -l agenthub.dev/session=${id}`).items.filter(p => p.metadata.labels['job-name'] === nextJob?.metadata.name)
+  const pods = kube('get', 'pods', '-l', `agenthub.dev/session=${id}`).items.filter(p => p.metadata.labels['job-name'] === nextJob?.metadata.name)
   check('next run\'s pod env has the new task', pods.length && promptOf(pods[0].spec) === NEW, pods[0]?.metadata.name)
 
   // Back to daily and the run cleared, so the session waits for its schedule again.
   check('schedule back to daily', (await api('updateSession', id, { schedule: '0 6 * * *' })).ok)
-  execSync(`${KUBECTL} -n agenthub-sessions delete jobs -l agenthub.dev/session=${id} --cascade=foreground --wait=true`)
+  kubectl('delete', 'jobs', '-l', `agenthub.dev/session=${id}`, '--cascade=foreground', '--wait=true')
   await sleep(5000)
   await openSession(id)
   await shot('waiting-after-edit', 'light', 1440)
@@ -199,7 +202,7 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
   await page.locator('[data-submit]').click()
   const copy = await (await dup).json()
   check('duplicate: copy created with the edited task', copy.prompt === 'Copy: summarise open security advisories.'
-    && promptOf(kube(`get cronjob session-${copy.id}`).spec.jobTemplate.spec.template.spec) === copy.prompt, copy.id)
+    && promptOf(kube('get', 'cronjob', `session-${copy.id}`).spec.jobTemplate.spec.template.spec) === copy.prompt, copy.id)
 
   // 4. A Viewer: share the session, then look and try to change it as that user.
   const share = await api('createShareUser', id, { recipient: VIEWER, role: 'Viewer' })
@@ -209,7 +212,7 @@ const check = (name, ok, detail) => { report.checks[name] = { ok: !!ok, detail }
   check('Viewer: session readable, no task in the record', seen.ok && seen.value.accessRole === 'Viewer' && !('prompt' in seen.value), seen.error || Object.keys(seen.value || {}))
   const refused = await api('updateSession', id, { prompt: 'Hijacked' })
   check('Viewer: PATCH prompt refused', !refused.ok, refused.error)
-  check('Viewer: CronJob unchanged', promptOf(kube(`get cronjob session-${id}`).spec.jobTemplate.spec.template.spec) === NEW)
+  check('Viewer: CronJob unchanged', promptOf(kube('get', 'cronjob', `session-${id}`).spec.jobTemplate.spec.template.spec) === NEW)
   await view('light', 1440)
   await openSession(id)
   check('Viewer: no task on the waiting view', (await page.locator('[data-session-task]').count()) === 0)

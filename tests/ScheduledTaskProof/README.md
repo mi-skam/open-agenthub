@@ -25,7 +25,7 @@ key, build that backend for the rig only and never commit it, then pass the priv
 
 ```sh
 LICENSE_KEY=<p256 key.pem> NODE_PATH=/opt/session-agent/node_modules CDP=http://<browser-pod>:9222 \
-UI=https://<pod-ip>:5173 KUBECTL="kubectl --kubeconfig <rig>/kubeconfig" OUT=<dir> \
+UI=https://<pod-ip>:5173 KUBECTL=kubectl KUBECONFIG_ADMIN=<rig>/kubeconfig OUT=<dir> \
 USER_NAME=carol VIEWER=alice node run.cjs
 ```
 
