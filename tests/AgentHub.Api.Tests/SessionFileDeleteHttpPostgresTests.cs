@@ -331,7 +331,7 @@ public sealed class SessionFileDeleteHttpPostgresTests
                 ? new ArtifactObjectInfo(stored.Bytes.Length, stored.Type)
                 : null);
         public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) =>
-            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var stored) ? new MemoryStream(stored.Bytes) : null);
+            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var stored) ? FixtureResponse.Open(stored.Bytes) : null);
         public Task DeleteAsync(string key, CancellationToken ct = default)
         {
             Objects.TryRemove(key, out _);

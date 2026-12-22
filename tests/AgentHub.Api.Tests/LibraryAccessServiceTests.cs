@@ -148,7 +148,7 @@ public class LibraryAccessServiceTests
         var (access, mcp, _, shares) = BuildWithShareStore(licensed: false);
         shares.KnownUsers.Add("alice");
         var foreign = mcp.Add("bob", "shared-server");
-        var org = mcp.Add(McpServerRecord.OrgOwner, "org-server");
+        mcp.Add(McpServerRecord.OrgOwner, "org-server");
         await shares.SetSharesAsync(LibraryItemTypes.Mcp, foreign.Id, all: true, null, null, "bob");
 
         var names = (await access.ListMcpServersAsync("alice")).Select(s => s.Name).ToList();

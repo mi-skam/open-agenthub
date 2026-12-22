@@ -716,7 +716,7 @@ public sealed class SessionFileServiceTests
                 ? new ArtifactObjectInfo(bytes.Length, ContentTypes.GetValueOrDefault(key))
                 : null);
         public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) =>
-            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var bytes) ? new MemoryStream(bytes) : null);
+            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var bytes) ? FixtureResponse.Open(bytes) : null);
         public Task DeleteAsync(string key, CancellationToken ct = default)
         {
             if (FailDelete) throw new IOException("storage unavailable");
@@ -736,7 +736,7 @@ public sealed class SessionFileServiceTests
             Uploads[file.Id] = output.ToArray();
         }
         public Task<Stream?> OpenReadAsync(SessionInfo session, SessionFileRecord file, CancellationToken ct) =>
-            Task.FromResult<Stream?>(Uploads.TryGetValue(file.Id, out var bytes) ? new MemoryStream(bytes) : null);
+            Task.FromResult<Stream?>(Uploads.TryGetValue(file.Id, out var bytes) ? FixtureResponse.Open(bytes) : null);
         public Task<bool> ExistsAsync(SessionInfo session, SessionFileRecord file, CancellationToken ct) =>
             Task.FromResult(Uploads.ContainsKey(file.Id));
         public Task DeleteAsync(SessionInfo session, SessionFileRecord file, CancellationToken ct)

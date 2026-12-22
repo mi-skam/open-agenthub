@@ -7,7 +7,7 @@ namespace AgentHub.Api.Tests;
 public class OpenApiToolMapperTests
 {
     private static string FixturePath =>
-        Path.GetFullPath(Path.Combine(
+        Path.GetFullPath(Path.Join(
             AppContext.BaseDirectory,
             "..", "..", "..", "..", "fixtures", "openapi", "petstore-mini.json"));
 

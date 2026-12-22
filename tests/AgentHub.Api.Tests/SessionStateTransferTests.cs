@@ -260,7 +260,7 @@ public class SessionStateTransferTests
         public string PresignGet(string key, TimeSpan ttl) => $"https://storage.test/{key}?get";
         public Task<string?> GetTextAsync(string key, CancellationToken ct = default) => Task.FromResult<string?>(null);
         public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) =>
-            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var bytes) ? new MemoryStream(bytes) : null);
+            Task.FromResult<Stream?>(Objects.TryGetValue(key, out var bytes) ? FixtureResponse.Open(bytes) : null);
         public Task DeleteAsync(string key, CancellationToken ct = default)
         {
             Objects.Remove(key);

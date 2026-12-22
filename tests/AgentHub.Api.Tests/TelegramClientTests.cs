@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using AgentHub.Api.Chat.Telegram;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -21,10 +20,7 @@ public class TelegramClientTests
         {
             RequestCount++;
             var (status, body) = _responses.Dequeue();
-            return Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json")
-            });
+            return Task.FromResult(FixtureResponse.Json(body, status));
         }
     }
 

@@ -19,7 +19,7 @@ public class ChatLinkCodePostgresTests
         Assert.Null(await database.Store.ConsumeAsync(first, "telegram"));
         var consumed = await database.Store.ConsumeAsync(second, "telegram");
         Assert.NotNull(consumed);
-        Assert.Equal("alice", consumed.Value.Owner);
+        Assert.Equal("alice", consumed?.Owner);
     }
 
     [PostgreSqlFact]
@@ -31,8 +31,8 @@ public class ChatLinkCodePostgresTests
 
         var first = await database.Store.ConsumeAsync(code, "telegram");
         Assert.NotNull(first);
-        Assert.Equal("bob", first.Value.Owner);
-        Assert.Equal("extra", first.Value.Payload);
+        Assert.Equal("bob", first?.Owner);
+        Assert.Equal("extra", first?.Payload);
 
         Assert.Null(await database.Store.ConsumeAsync(code, "telegram"));
     }
@@ -62,8 +62,8 @@ public class ChatLinkCodePostgresTests
         // … the rightful owner can still consume it.
         var consumed = await database.Store.ConsumeAsync(code, "signal-verify", owner: "frank");
         Assert.NotNull(consumed);
-        Assert.Equal("frank", consumed.Value.Owner);
-        Assert.Equal("+15551234567", consumed.Value.Payload);
+        Assert.Equal("frank", consumed?.Owner);
+        Assert.Equal("+15551234567", consumed?.Payload);
     }
 
     [PostgreSqlFact]

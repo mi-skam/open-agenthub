@@ -64,19 +64,20 @@ public class RemoteSharingControllerTests
         var service = new FakeSharing { Throw = new LicenseRequiredException() };
         var controller = Remote(Alice, service, ValidToken);
 
-        foreach (var result in new[]
-                 {
-                     await controller.ListSharedWithMe(CancellationToken.None),
-                     await controller.List("s1", CancellationToken.None),
-                     await controller.ShareWithUser("s1", new CreateUserShareRequest("bob", ShareRole.Viewer), CancellationToken.None),
-                     await controller.UnshareUser("s1", "bob", CancellationToken.None),
-                     await controller.CreateLink("s1", new CreateShareLinkRequest(ShareRole.Viewer, null), CancellationToken.None),
-                     await controller.DeleteLink("s1", "l1", CancellationToken.None)
-                 })
+        var results = new[]
+        {
+            await controller.ListSharedWithMe(CancellationToken.None),
+            await controller.List("s1", CancellationToken.None),
+            await controller.ShareWithUser("s1", new CreateUserShareRequest("bob", ShareRole.Viewer), CancellationToken.None),
+            await controller.UnshareUser("s1", "bob", CancellationToken.None),
+            await controller.CreateLink("s1", new CreateShareLinkRequest(ShareRole.Viewer, null), CancellationToken.None),
+            await controller.DeleteLink("s1", "l1", CancellationToken.None)
+        };
+        Assert.All(results, result =>
         {
             var status = Assert.IsType<ObjectResult>(result);
             Assert.Equal(StatusCodes.Status402PaymentRequired, status.StatusCode);
-        }
+        });
     }
 
     [Fact]

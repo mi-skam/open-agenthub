@@ -216,13 +216,13 @@ public class TranscriptTailTests
         {
             if (!_objects.TryGetValue(key, out var bytes)) return Task.FromResult<Stream?>(null);
             WholeReads++;
-            return Task.FromResult<Stream?>(new MemoryStream(bytes, writable: false));
+            return Task.FromResult<Stream?>(FixtureResponse.Open(bytes, writable: false));
         }
         public Task<Stream?> OpenReadRangeAsync(string key, long from, long length, CancellationToken ct = default)
         {
             if (!_objects.TryGetValue(key, out var bytes)) return Task.FromResult<Stream?>(null);
             Ranges.Add((from, length));
-            return Task.FromResult<Stream?>(new MemoryStream(bytes, (int)from, (int)Math.Min(length, bytes.Length - from), writable: false));
+            return Task.FromResult<Stream?>(FixtureResponse.OpenRange(bytes, from, length));
         }
     }
 

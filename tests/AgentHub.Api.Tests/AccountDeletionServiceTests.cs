@@ -88,8 +88,8 @@ public class AccountDeletionServiceTests
         await Service(sessions, purge, artifacts).DeleteAccountAsync("alice");
 
         Assert.Equal(new[] { "s1", "s2" }, sessions.DeletedSessions);
-        Assert.Equal("alice", purge.PurgeCall!.Value.Owner);
-        Assert.Equal(new[] { "s1", "s2" }, purge.PurgeCall.Value.Sessions);
+        Assert.Equal("alice", purge.PurgeCall?.Owner);
+        Assert.Equal(new[] { "s1", "s2" }, purge.PurgeCall?.Sessions);
         Assert.Equal(new[] { "alice" }, sessions.SecretOwners);
 
         // Hashed owner prefix (state/transcripts/artifacts), raw escaped owner prefix
