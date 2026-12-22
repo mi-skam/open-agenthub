@@ -28,7 +28,7 @@ const t0 = Date.now();
 // Control characters are stripped: the lines quote what the CLI sent the mock model.
 const say = (...a) => {
   const line = `[${((Date.now() - t0) / 1000).toFixed(1)}s] ` + a.join(' ')
-    .replace(/[\r\n]+/g, ' ').replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ');
+    .replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ').replace(/\n|\r/g, ' ');
   console.log(line);
   log.write(line + '\n');
 };
