@@ -24,6 +24,9 @@ ARG GLAB_VERSION=1.140.0
 # Set by BuildKit per target platform (amd64, arm64); gh and glab use the same names.
 ARG TARGETARCH
 ENV OPENCLAW_VERSION=${OPENCLAW_VERSION}
+# dependency-pins.json raises vulnerable libraries inside the pinned OpenClaw tree, which a
+# held-back pin would otherwise keep for months; pin-dependencies.js explains the mechanism.
+COPY openclaw/dependency-pins.json openclaw/pin-dependencies.js /tmp/openclaw-pins/
 # OS_PACKAGES_REFRESH (a UTC date, passed by CI) is what makes this layer rebuild daily. Its RUN
 # line never changes, so the CI layer cache otherwise served the packages of the first build
 # indefinitely and images shipped CVEs the distribution had long fixed. See
@@ -32,6 +35,10 @@ ARG OS_PACKAGES_REFRESH
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       git openssh-client ca-certificates bash curl tar python3 python3-pip python3-venv \
  && npm install -g openclaw@${OPENCLAW_VERSION} \
+ && node /tmp/openclaw-pins/pin-dependencies.js apply /usr/local/lib/node_modules/openclaw /tmp/openclaw-pins/dependency-pins.json \
+ && (cd /usr/local/lib/node_modules/openclaw && npm install --omit=dev --ignore-scripts --no-audit --no-fund) \
+ && node /tmp/openclaw-pins/pin-dependencies.js verify /usr/local/lib/node_modules/openclaw /tmp/openclaw-pins/dependency-pins.json \
+ && rm -rf /tmp/openclaw-pins /root/.npm \
  && mkdir -p /tmp/gh /tmp/glab \
  && curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${TARGETARCH}.tar.gz" | tar xz -C /tmp/gh \
  && install -m0755 "$(find /tmp/gh -type f -name gh | head -1)" /usr/local/bin/gh \

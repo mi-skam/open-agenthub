@@ -14,9 +14,8 @@ function loadMermaid() {
   return mermaidPromise
 }
 
-// A diagram is drawn once into static SVG with literal colours, so the mermaid theme has to match
-// the page's when it renders (#609). Diagrams already on screen keep theirs until the view
-// re-renders them.
+// Host tokens cover common SVG elements. Use a matching fallback theme for the
+// remaining diagram-specific colours that Mermaid fixes at render time.
 function initializeFor(mermaid, pageTheme) {
   const theme = pageTheme === 'light' ? 'default' : 'dark'
   if (theme === mermaidTheme) return
@@ -26,6 +25,9 @@ function initializeFor(mermaid, pageTheme) {
     // diagram sources are untrusted agent output.
     securityLevel: 'strict',
     theme,
+    // A Gantt chart uses a 1200-unit canvas. Size labels before layout so bars and
+    // section gutters account for the larger text when fitted to a conversation.
+    gantt: { fontSize: 20, sectionFontSize: 18, barHeight: 30, leftPadding: 110 },
     fontFamily: 'inherit'
   })
   mermaidTheme = theme

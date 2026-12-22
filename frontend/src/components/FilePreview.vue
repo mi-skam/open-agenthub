@@ -207,7 +207,7 @@ onBeforeUnmount(() => { generation += 1; releaseUrl() })
 .md :deep(hr) { border: none; border-top: 1px solid var(--pane-line); margin: 16px 0; }
 .md :deep(li.task) { list-style: none; margin-left: -18px; }
 .md :deep(li.task input) { margin-right: 6px; vertical-align: -1px; accent-color: var(--accent); }
-.md :deep(.md-mermaid-svg) { border: 1px solid var(--pane-line); border-radius: 8px; background: var(--pane-code); padding: 14px; margin: 0 0 10px; overflow-x: auto; display: flex; justify-content: center; }
+.md :deep(.md-mermaid-svg) { border: 1px solid var(--pane-line); border-radius: 8px; background: var(--pane-code); padding: 14px; margin: 0 0 10px; }
 .md :deep(.md-mermaid-svg svg) { max-width: 100%; height: auto; }
 .truncated { margin-top: 18px; color: var(--warn); font-size: 11px; }
 </style>
