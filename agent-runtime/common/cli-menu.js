@@ -1,5 +1,6 @@
-const { detectSignIn } = require('./cli-sign-in');
 'use strict';
+
+const { detectSignIn } = require('./cli-sign-in');
 
 // The Workspace's CLI menu detector (frontend/src/lib/cli-menu.js, #112/#166), for the session
 // agent: before it types a fleet message into an idle agent it has to know the CLI is not showing
