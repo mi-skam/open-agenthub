@@ -22,5 +22,6 @@ env -i PATH=/usr/bin:/bin:/usr/local/bin HOME="$H" ANTHROPIC_BASE_URL="$MODEL" "
   OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_ENDPOINT="$HUB/internal/otel" \
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="$HUB/internal/otel/v1/metrics" \
   OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta OTEL_METRIC_EXPORT_INTERVAL=30000 \
+  OTEL_EXPORTER_OTLP_HEADERS="X-Agent-Token=tok-$SID" \
   OTEL_RESOURCE_ATTRIBUTES="$ATTRS" \
-  timeout 90 claude -p "say hi" --model claude-sonnet-4-5 </dev/null
+  timeout 90 "$(command -v claude)" -p "say hi" --model "${CLAUDE_PROOF_MODEL:-claude-sonnet-4-5}" </dev/null

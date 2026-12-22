@@ -61,3 +61,14 @@ For a before/after comparison, build the same host against an `origin/main` work
 - The image's policy layers are not on the usage path and are left out: `/etc/codex`, the OpenCode policy plugin in `/etc/opencode`, and the OpenClaw exec policy.
 - Interactive TUIs under `server.js` need a terminal client answering their queries. The tick path is shown with an autonomous Codex turn instead.
 - Cursor cannot run without a real key, and its usage is not recorded.
+
+## Claude pricing and monthly gate (#722)
+
+Start the host and recording model above on loopback with an isolated Postgres database.
+Put Claude Code 2.1.355 on PATH and run `node tests/UsageProof/pricing.mjs 8080 18780`
+(host and model ports). The test uses a new owner per model and changes the proof host's
+active user, so run it separately from other scenarios. It sends a real CLI turn with
+a dummy API key to the local model. For 400 input, 50 output, 300 cache write and
+600 cache read tokens it checks the session and summary against independent expected
+prices, then checks monthly spend and starts with budgets 1% above and below it.
+The estimate and reported cost are separate fields even when their values agree.
