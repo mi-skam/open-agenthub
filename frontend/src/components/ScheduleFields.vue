@@ -45,7 +45,7 @@ watch([schedule, zone, () => props.saved?.nextRunAt], ([cron, timeZone], _, clea
       </div>
     </div>
     <slot />
-    <small data-next-run aria-live="polite">Next run · {{ preview || '…' }}</small>
+    <small data-next-run aria-live="polite">Next run: {{ preview || '…' }}</small>
   </div>
 </template>
 

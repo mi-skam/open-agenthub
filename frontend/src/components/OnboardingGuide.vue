@@ -155,9 +155,8 @@ const pathSchedule = computed(() => SCHEDULED_CADENCE[path.value] ? scheduleSumm
 function startScheduled() {
   const s = pathSchedule.value
   emit('new', { prompt: SCHEDULED_PROMPTS[path.value], mode: 'Scheduled', title: SCHEDULED_TITLES[path.value],
-    schedule: s.cron, scheduleHint: scheduleHint(s), path: path.value, step: step.value })
+    schedule: s.cron, scheduleHint: s.line, path: path.value, step: step.value })
 }
-function scheduleHint(s) { return `${s.line} ${zone}` }
 const approveDefault = computed(() => loaded.value ? defaultAutoApprove.value : null)
 
 // Ready-made tasks (#700). The toggle only preselects Scheduled mode and the time in New session;
@@ -168,7 +167,7 @@ const zone = browserZone()
 function startTemplate(t) {
   const scheduled = !!weekday.value[t.key]
   emit('new', { prompt: t.prompt, title: t.title, mode: scheduled ? 'Scheduled' : 'Interactive', schedule: scheduled ? weekdays.cron : '',
-    ...(scheduled ? { scheduleHint: scheduleHint(weekdays) } : {}), path: null, step: 'goal', done: `template:${t.key}` })
+    ...(scheduled ? { scheduleHint: weekdays.line } : {}), path: null, step: 'goal', done: `template:${t.key}` })
 }
 // A scheduled run has nobody to sign in, so it needs a saved plan login or API key; without one
 // the backend fails the session at once ("Subscription credential is not stored", seen on the rig).
@@ -220,7 +219,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
               <label class="choice toggle"><input v-model="weekday[t.key]" type="checkbox" :data-guide-template-weekday="t.key">
                 <span>{{ weekdays.label }} <small>· {{ zone }}</small></span></label>
               <div v-if="weekday[t.key]" data-guide-template-schedule-note>
-                <GuideScheduleNote :summary="weekdays" :zone="zone" :auto-approve="approveDefault" />
+                <GuideScheduleNote :auto-approve="approveDefault" />
                 <p v-if="loaded && !hasStoredCredential" class="small warn-text" data-guide-template-needs-login>No saved sign-in or API key found for you. A scheduled run cannot sign in by itself: run the task once by hand first and sign in there — the sign-in is saved for later runs.</p>
               </div>
               <div class="actions template-actions">

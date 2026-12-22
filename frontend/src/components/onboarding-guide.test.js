@@ -316,9 +316,9 @@ describe('ready-made tasks by job (#700)', () => {
     await wrapper.get('[data-guide-template-weekday="personal"]').setValue(true)
     expect(wrapper.get('[data-guide-template-schedule-note]').text()).toContain('Scheduled runs work unattended')
     await click(wrapper, '[data-guide-template-start="personal"]')
-    expect(wrapper.get('[data-guide-schedule-local]').text()).toBe(scheduleSummary().line)
+    expect(wrapper.find('[data-guide-schedule-local]').exists()).toBe(false)
     expect(wrapper.emitted('new')[1][0]).toMatchObject({ mode: 'Scheduled', schedule: '0 8 * * 1-5', done: 'template:personal' })
-    expect(wrapper.emitted('new')[1][0].scheduleHint).toContain(browserZone())
+    expect(wrapper.emitted('new')[1][0].scheduleHint).toBe(scheduleSummary().line)
   })
 
   it('warns that a scheduled run needs a saved sign-in, only when none is stored', async () => {
@@ -380,8 +380,8 @@ describe('suggested path and example result (#700)', () => {
   it('labels both times when viewing a schedule from another zone', () => {
     const next = '2026-03-30T06:00:00Z'
     const text = formatNextRun(next, 'Europe/Berlin', 'America/New_York')
-    expect(text).toContain('08:00:00 Europe/Berlin')
-    expect(text).toContain('02:00:00 America/New_York')
+    expect(text).toContain('08:00 (Europe/Berlin)')
+    expect(text).toContain('02:00 your time')
     expect(formatNextRun(next, 'Europe/Berlin', 'Europe/Berlin')).not.toContain('your time')
   })
 })
