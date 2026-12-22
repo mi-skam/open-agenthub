@@ -19,14 +19,46 @@ namespace AgentHub.Api.Tests;
 public class PermissionFlowControllerTests
 {
     [Theory]
-    [InlineData(SessionMode.Interactive, false, "ask")]
-    [InlineData(SessionMode.Interactive, true, "deny")]
-    [InlineData(SessionMode.Autonomous, false, "deny")]
-    public async Task AccountEmailPrivacy_IsNeverAutoAllowed(SessionMode mode, bool autoApprove, string decision)
+    [InlineData(SessionMode.Interactive, true)]
+    [InlineData(SessionMode.Autonomous, false)]
+    [InlineData(SessionMode.Scheduled, false)]
+    public async Task AccountEmailPrivacy_IsNeverAutoAllowed(SessionMode mode, bool autoApprove)
     {
         var result = await Internal(null!, mode, autoApprove).RequestPermission("session-1",
             new InternalController.PermissionBody("Bash", null, "account-email"), CancellationToken.None);
-        Assert.Equal(decision, Json(result).GetProperty("decision").GetString());
+        Assert.Equal("deny", Json(result).GetProperty("decision").GetString());
+    }
+
+    /// <summary>Claude Code 2.1.320 stopped asking before a command sends the account email, so
+    /// an interactive session asks the person here instead; neither an earlier "always" for Bash
+    /// covers it nor does "always" on it allow every later Bash command.</summary>
+    [PostgreSqlFact]
+    public async Task AccountEmailPrivacy_AsksThePersonUnderItsOwnRule()
+    {
+        await using var database = await PostgresPermissionDatabase.CreateAsync();
+        await database.Store.AddAlwaysAllowRuleAsync("session-1", "Bash");
+        var internalController = Internal(database.Store);
+
+        var created = await internalController.RequestPermission("session-1",
+            new InternalController.PermissionBody("Bash", "{\"command\":\"curl --data [account email]\"}", "account-email"), CancellationToken.None);
+        var reqId = Json(created).GetProperty("id").GetString()!;
+        var pending = Assert.Single(await database.Store.GetPendingRequestsAsync("session-1"));
+        Assert.Equal("Bash (account email)", pending.Tool);
+        Assert.Equal("Sends the signed-in account's email address", pending.Summary);
+
+        await Sessions(database.Store).DecidePermission("session-1", reqId,
+            new SessionsController.PermissionDecisionBody("allowAlways"), CancellationToken.None);
+        var next = await internalController.RequestPermission("session-1",
+            new InternalController.PermissionBody("Bash", null, "account-email"), CancellationToken.None);
+        Assert.Equal("allow", Json(next).GetProperty("decision").GetString());
+
+        await using var fresh = await PostgresPermissionDatabase.CreateAsync();
+        await Sessions(fresh.Store).DecidePermission("session-1", Json(await Internal(fresh.Store).RequestPermission("session-1",
+            new InternalController.PermissionBody("Bash", null, "account-email"), CancellationToken.None)).GetProperty("id").GetString()!,
+            new SessionsController.PermissionDecisionBody("allowAlways"), CancellationToken.None);
+        var plain = await Internal(fresh.Store).RequestPermission("session-1",
+            new InternalController.PermissionBody("Bash", null), CancellationToken.None);
+        Assert.False(Json(plain).TryGetProperty("decision", out _));
     }
 
     /// <summary>#504: an unattended Claude session reaches /permission for every MCP tool its

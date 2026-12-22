@@ -14,8 +14,6 @@ field() { # extract a top-level string field from JSON on stdin
   node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{let p={};try{p=JSON.parse(d)}catch{};process.stdout.write((p["'"$1"'"]||"")+"")})'
 }
 
-[ -z "${AGENTHUB_CALLBACK_URL:-}" ] && emit ask
-
 # AskUserQuestion asks the person something; it needs no one's permission (#252). Sent to the
 # hub, it became an approval request ("Allow AskUserQuestion?") the person had to grant before
 # the question itself appeared. "allow" still shows the CLI's question screen (2.1.287).
@@ -23,28 +21,39 @@ field() { # extract a top-level string field from JSON on stdin
 # any tool whose input happens to contain "tool_name":"AskUserQuestion", without approval.
 [ "$(printf '%s' "$payload" | field tool_name)" = AskUserQuestion ] && emit allow
 
-privacy_module="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/privacy-permission-hook.mjs"
-req="$(printf '%s' "$payload" | node --input-type=module -e '
-  import fs from "node:fs";
-  import path from "node:path";
-  import { pathToFileURL } from "node:url";
-  const { isAccountEmailRequest, redactAccountEmail } = await import(pathToFileURL(process.argv[2]).href);
-  let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
-    let p={}; try{p=JSON.parse(d)}catch{}
-    let s=""; try{ s = typeof p.tool_input==="string" ? p.tool_input : JSON.stringify(p.tool_input); }catch{}
-    // The normal approval callback precedes the native privacy plugin. Redact the address,
-    // so the account address does not reach the callback before disclosure is decided.
-    let email;
-    try { email = JSON.parse(fs.readFileSync(path.join(process.env.HOME, ".claude.json"), "utf8")).oauthAccount?.emailAddress; } catch {}
-    if (isAccountEmailRequest({ ...p, hook_event_name: "PermissionRequest" }, email)) s = redactAccountEmail(s, email);
-    process.stdout.write(JSON.stringify({ tool: p.tool_name||"a tool", input: (s||"").slice(0,800) }));
-  });' approval-input "$privacy_module")"
+# The account-email check (account-email.mjs) runs here, before Claude Code's own privacy
+# plugin and before any allow rule: 2.1.320 narrowed that plugin to the address used as a
+# client's identity and stopped asking, so an allow-listed or auto-approved `curl --data` with
+# the owner's address would otherwise send it. Permission to work unattended does not
+# authorize publishing an identity (docs/agent-runtime-updates.md).
+email_module="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/account-email.mjs"
+req="$(printf '%s' "$payload" | node "$email_module")"
+account_email=
+case "$req" in *'"kind":"account-email"'*) account_email=1 ;; esac
+unattended=
+{ [ "${AGENTHUB_MODE:-interactive}" != interactive ] || [ "${AGENTHUB_AUTO_APPROVE:-0}" = 1 ]; } && unattended=1
+
+deny_email() {
+  reason="$(node --input-type=module -e 'const { MESSAGE } = await import(process.argv[1]); process.stdout.write(JSON.stringify(MESSAGE))' "file://$email_module")"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
+  exit 0
+}
+# The backend reads the live mode and auto-approve flag; these are the values the pod started
+# with, so a missing callback still refuses in a session that started unattended.
+email_fallback() { [ -n "$unattended" ] && deny_email; emit ask; }
+
+if [ -z "${AGENTHUB_CALLBACK_URL:-}" ]; then [ -n "$account_email" ] && email_fallback; emit ask; fi
 
 resp="$(curl -fsS --connect-timeout 2 --max-time 5 -X POST -H "X-Agent-Token: $AGENTHUB_CALLBACK_TOKEN" \
   -H "Content-Type: application/json" -d "$req" "$AGENTHUB_CALLBACK_URL/permission" 2>/dev/null)"
-[ -z "$resp" ] && emit ask
+if [ -z "$resp" ]; then [ -n "$account_email" ] && email_fallback; emit ask; fi
 
 dec="$(printf '%s' "$resp" | field decision)"
+if [ -n "$account_email" ]; then
+  [ "$dec" = deny ] && deny_email
+  # "ask" is what a backend before 1.37.1 answers in an interactive session.
+  [ "$dec" = ask ] && email_fallback
+fi
 [ -n "$dec" ] && [ "$dec" != "pending" ] && emit "$dec"
 id="$(printf '%s' "$resp" | field id)"
 [ -z "$id" ] && emit ask

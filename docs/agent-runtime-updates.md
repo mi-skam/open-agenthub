@@ -263,22 +263,38 @@ to disclose the owner's account email was rejected: permission to work unattende
 authorize publishing an identity. Disabling the native plugin or denying every native
 PermissionRequest would also change unrelated interactive approvals.
 
-The dedicated privacy hook mirrors only the account-email predicate for the plugin's web
-and network-capable shell tools. The CLI's PermissionRequest payload includes neither plugin
-identity nor its reason, so matching that predicate is necessary. Interactive sessions retain
-the native question. Autonomous sessions and sessions with the live autoApprove flag decline
-with an explicit tool error, allowing the model to continue without sending the address.
-The authenticated callback receives only the tool name and `kind=account-email`. The earlier
-ordinary approval callback replaces only the matching address with `[account email]`, including
-percent encoding, retaining the rest of the command for review; otherwise it would send the address
-before the privacy question could be answered. No address is added to our refusal log.
+Up to 1.37.0 a dedicated PermissionRequest hook mirrored the plugin's account-email predicate
+and declined in unattended sessions, while interactive sessions kept the native question.
 
-The backend reads the live session mode and flag rather than trusting an approval cached by
-the hook. If the callback is unavailable, the initial unattended mode/flag still causes a
-refusal. Interactive fallback preserves the native question. A future CLI can change its
-predicate, so every bump must run the real synthetic-identity
-[privacy contract](../tests/AccountEmailPrivacyProof/README.md), in addition to the unit suite.
-A detected mismatch must be reviewed before shipping the new pin.
+### The check moved into PreToolUse (#717, 1.37.1)
+
+Claude Code 2.1.320 narrowed the plugin: it no longer asks, and refuses only a command that uses
+the account or git address as a client's identity (a User-Agent, a `From` header). Measured on
+2.1.355 with the real CLI: `curl --data email=<address>`, the address in a URL query and in a
+path, percent encoded or not, all ran with no prompt, in an allow-listed interactive session, with
+autoApprove and in an autonomous run. The PermissionRequest hook never fired, so the guarantee
+above had silently gone.
+
+`pretooluse-hook.sh` now applies the earlier predicate (`claude/hooks/account-email.mjs`: the
+address, also percent encoded, in a web tool or a network-capable shell command) before any allow
+rule and before the plugin. Autonomous sessions and the live autoApprove flag get a deny whose
+reason tells the agent to ask the user, without the address. An interactive session files an
+AgentHub approval with the address redacted; the backend keys it as `<tool> (account email)`, so
+an earlier "always" for Bash does not cover it and "always" on it does not allow every later Bash
+command. A PreToolUse decision overrides `--allowedTools`, so an allow-listed Bash still waits.
+The plugin's own refusal stays in place behind it. The PermissionRequest hook was removed: with
+the check in PreToolUse it could only ask a second time on an older CLI.
+
+Rejected: adopting the CLI's narrower check. It would have kept the bump a version change, but a
+plain request body is the common way to send an address, and the website promises that
+unattended sessions do not send it. Also rejected: refusing in interactive sessions too; a person
+who is there can decide, and the CLI no longer asks them.
+
+The authenticated callback receives only the tool name, the redacted input and
+`kind=account-email`; no address is added to any log. The backend reads the live mode and flag;
+if it is unreachable, the mode and flag the pod started with still refuse. Every bump must run the
+real synthetic-identity [privacy contract](../tests/AccountEmailPrivacyProof/README.md), in
+addition to the unit suite. A detected mismatch must be reviewed before shipping the new pin.
 
 ### OpenCode config dependencies (#623)
 

@@ -489,12 +489,17 @@ public sealed class InternalController : ControllerBase
         var rec = await AuthAsync(id, ct);
         if (rec is null) return Unauthorized();
 
-        // Account-email disclosure is never covered by unattended tool approval. Reading the
-        // live flag keeps this guard effective when auto-approve changes during a session.
-        if (body.Kind == "account-email")
-            return Ok(new { decision = rec.AutoApprove || rec.Mode != SessionMode.Interactive ? "deny" : "ask" });
-
         var tool = string.IsNullOrWhiteSpace(body.Tool) ? "a tool" : body.Tool.Trim();
+        var accountEmail = body.Kind == "account-email";
+        if (accountEmail)
+        {
+            // Account-email disclosure is never covered by unattended tool approval. Reading the
+            // live flag keeps this guard effective when auto-approve changes during a session.
+            if (rec.AutoApprove || rec.Mode != SessionMode.Interactive) return Ok(new { decision = "deny" });
+            // Its own rule key: an earlier "always allow" for Bash must not cover sending the
+            // address, and "always" on this request must not allow every later Bash command.
+            tool += " (account email)";
+        }
         // Auto-approve is read off the session record on every request, so switching it on
         // (or off) applies to the running session without a restart. No request row is
         // created — there is nothing for anyone to decide.
@@ -512,7 +517,7 @@ public sealed class InternalController : ControllerBase
             Id = Guid.NewGuid().ToString("n")[..12],
             SessionId = id, Owner = rec.Owner,
             Tool = tool,
-            Summary = PermissionRequestDescriptor.ForTool(body.Tool)
+            Summary = accountEmail ? "Sends the signed-in account's email address" : PermissionRequestDescriptor.ForTool(body.Tool)
         };
         await _permissions.CreateAsync(req, ct);
         await PermissionRelay.TryPostAsync(_permNotifiers, req, ct);

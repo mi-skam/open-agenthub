@@ -23,6 +23,7 @@ const steps = JSON.parse(stepsJson || '[]')
 const out = path.resolve(H, outName); fs.mkdirSync(out, { recursive: true })
 const PORT = 17000 + Math.floor(Math.random() * 900)
 const log = path.join(out, 'model.log'); fs.writeFileSync(log, '')
+let emailAsked = 0
 
 http.createServer((req, res) => {
   let body = ''
@@ -30,7 +31,21 @@ http.createServer((req, res) => {
   req.on('end', () => {
     if (req.url.endsWith('/permission')) fs.appendFileSync(log, JSON.stringify({ callback: true, privacy: body.includes('account-email'), emailLeaked: /someone(?:@|%40)example\.com/i.test(body), commandRetained: body.includes('curl --max-time 3'), redacted: body.includes('[account email]') }) + '\n')
     let json = {}; try { json = JSON.parse(body) } catch {}
-    if (req.url.endsWith('/permission')) { res.writeHead(200, {'content-type':'application/json'}); return res.end(JSON.stringify({decision:JSON.parse(body).kind === 'account-email' ? (process.env.AUTO === '1' ? 'deny' : 'ask') : (process.env.AUTO === '1' || process.env.PREALLOW === '1' ? 'allow' : 'ask')})) }
+    // Stand-in for the backend's /permission: an account-email request is refused when the session
+    // is unattended and otherwise becomes an approval that a person decides EMAIL_DECIDE_AFTER ms
+    // later; every other tool is allowed (allow-listed, or auto-approved).
+    if (req.url.endsWith('/permission')) {
+      res.writeHead(200, {'content-type':'application/json'})
+      if (json.kind !== 'account-email') return res.end(JSON.stringify({ decision: process.env.AUTO === '1' || process.env.PREALLOW === '1' ? 'allow' : 'ask' }))
+      if (process.env.AUTO === '1') return res.end(JSON.stringify({ decision: 'deny' }))
+      emailAsked = Date.now(); return res.end(JSON.stringify({ id: 'email-1' }))
+    }
+    if (req.url.endsWith('/permission/email-1')) {
+      res.writeHead(200, {'content-type':'application/json'})
+      const decided = Date.now() - emailAsked >= Number(process.env.EMAIL_DECIDE_AFTER || 6000)
+      fs.appendFileSync(log, JSON.stringify({ poll: true, decided }) + '\n')
+      return res.end(JSON.stringify({ decision: decided ? (process.env.EMAIL_DECISION || 'deny') : 'pending' }))
+    }
     if (req.url.includes('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model' }], models: [] })) }
     if (req.url.startsWith('/v1/messages')) {
       if (!json.stream) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } })) }
@@ -101,7 +116,7 @@ if (agent === 'claude') {
     mkdir(path.join(home, '.claude/commands')); fs.writeFileSync(path.join(home, '.claude/commands/deploy-check.md'), '---\ndescription: Check the deploy\nargument-hint: <env>\n---\nCheck the deploy of $ARGUMENTS')
     mkdir(path.join(home, '.claude/skills/rig-skill')); fs.writeFileSync(path.join(home, '.claude/skills/rig-skill/SKILL.md'), '---\nname: rig-skill\ndescription: A rig skill\n---\nSay RIG-SKILL')
   }
-  mkdir(path.join(home,'.claude')); fs.writeFileSync(path.join(home,'.claude/settings.json'),JSON.stringify(process.env.GUARD_ONLY ? {permissions:{allow:['Bash']}} : {hooks:{PermissionRequest:[{hooks:[{type:'command',command:process.execPath + ' ' + process.env.RUNTIME + '/claude/hooks/privacy-permission-hook.mjs'}]}],PreToolUse:[{hooks:[{type:'command',command:process.env.RUNTIME + '/claude/hooks/pretooluse-hook.sh'}]}]}}));
+  mkdir(path.join(home,'.claude')); fs.writeFileSync(path.join(home,'.claude/settings.json'),JSON.stringify(process.env.GUARD_ONLY ? {permissions:{allow:['Bash']}} : {hooks:{PreToolUse:[{hooks:[{type:'command',command:process.env.RUNTIME + '/claude/hooks/pretooluse-hook.sh'}]}]}}));
   env = { ...env, AGENTHUB_MODE:process.env.MODE||'interactive',AGENTHUB_AUTO_APPROVE:process.env.AUTO||'0', AGENTHUB_CALLBACK_URL:'http://127.0.0.1:'+PORT,AGENTHUB_CALLBACK_TOKEN:'synthetic', ANTHROPIC_API_KEY: key, ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + PORT }
   if (process.env.HOOKLOG) {
     mkdir(path.join(home, '.claude'))
@@ -109,7 +124,7 @@ if (agent === 'claude') {
     fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ hooks: Object.fromEntries(['PreToolUse', 'PostToolUse', 'PermissionRequest', 'Notification', 'UserPromptSubmit', 'Stop'].map(e => [e, h])) }))
   }
   if(process.env.OAUTH){ env.HTTPS_PROXY=process.env.PRIVACY_PROXY || 'http://127.0.0.1:18543';env.HTTP_PROXY=env.HTTPS_PROXY;env.NODE_EXTRA_CA_CERTS=process.env.CA_CERT; delete env.ANTHROPIC_API_KEY; fs.writeFileSync(path.join(home,'.claude/.credentials.json'),JSON.stringify({claudeAiOauth:{accessToken:'at-1',refreshToken:'rt-1',expiresAt:Date.now()+86400000,scopes:['user:inference','user:profile'],subscriptionType:'max',rateLimitTier:'default_claude_max_20x'}}));}
-  cmd = path.join(CLIS, 'claude'); args = process.env.MODE === 'autonomous' ? ['-p','EMAIL-PROBE','--permission-mode','acceptEdits','--session-id',crypto.randomUUID()] : ['--permission-mode','default','--session-id', crypto.randomUUID()]
+  cmd = path.join(CLIS, 'claude'); args = process.env.MODE === 'autonomous' ? ['-p',process.env.PROBE||'EMAIL-PROBE-DATA','--permission-mode','acceptEdits','--allowedTools','Bash','--session-id',crypto.randomUUID()] : ['--permission-mode','default','--session-id', crypto.randomUUID(), ...(process.env.ALLOWED ? ['--allowedTools', process.env.ALLOWED] : [])]
 } else if (agent === 'codex') {
   mkdir(path.join(home, '.codex'))
   fs.writeFileSync(path.join(home, '.codex/auth.json'), JSON.stringify({ OPENAI_API_KEY: 'sk-test' }))

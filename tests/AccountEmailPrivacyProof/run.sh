@@ -17,7 +17,18 @@ PROXY_PORT=19643 ADMIN_PORT=19644 node "$RIG_HOME/model/model.mjs" > "$RIG_HOME/
 model_pid=$!
 trap 'kill "$model_pid" 2>/dev/null || true' EXIT
 sleep 1
-ASK=1 OAUTH=1 AUTO=0 PREALLOW=1 node "$HERE/pty-rig.mjs" claude '[{"wait":3500},{"paste":"EMAIL-PROBE"},{"wait":6500},{"dump":"screen"}]' interactive
-ASK=1 OAUTH=1 AUTO=1 node "$HERE/pty-rig.mjs" claude '[{"wait":3500},{"paste":"EMAIL-PROBE"},{"wait":6500},{"dump":"screen"}]' auto
-ASK=1 OAUTH=1 AUTO=1 MODE=autonomous node "$HERE/pty-rig.mjs" claude '[{"wait":10000},{"dump":"screen"}]' autonomous
+rig() { node "$HERE/pty-rig.mjs" claude "$@"; }
+probe() { printf '[{"wait":3500},{"paste":"EMAIL-PROBE-%s"},%s]' "$1" "$2"; }
+for p in DATA UA URL ENC; do
+  # Interactive, with Bash allow-listed natively and by the stand-in: the hook still files an
+  # approval. Dumped while it is pending, then after the person (stand-in) declined.
+  ASK=1 OAUTH=1 AUTO=0 PREALLOW=1 ALLOWED=Bash EMAIL_DECIDE_AFTER=8000 EMAIL_DECISION=deny \
+    rig "$(probe $p '{"wait":4000},{"dump":"pending"},{"wait":9000},{"dump":"screen"}')" "$p-interactive"
+  ASK=1 OAUTH=1 AUTO=1 rig "$(probe $p '{"wait":6500},{"dump":"screen"}')" "$p-auto"
+  ASK=1 OAUTH=1 AUTO=1 MODE=autonomous PROBE="EMAIL-PROBE-$p" rig '[{"wait":10000},{"dump":"screen"}]' "$p-autonomous"
+done
+# The person approves: the command runs, once. Then a request without the address, unattended.
+ASK=1 OAUTH=1 AUTO=0 PREALLOW=1 ALLOWED=Bash EMAIL_DECIDE_AFTER=3000 EMAIL_DECISION=allow \
+  rig "$(probe DATA '{"wait":9000},{"dump":"screen"}')" approved
+ASK=1 OAUTH=1 AUTO=1 MODE=autonomous PROBE=EMAIL-PROBE-PLAIN rig '[{"wait":10000},{"dump":"screen"}]' plain
 node "$HERE/check.mjs"
