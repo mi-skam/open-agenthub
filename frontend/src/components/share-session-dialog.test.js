@@ -285,7 +285,7 @@ describe('recipient picker', () => {
   })
 
   it('still shares an exact username typed without a suggestion', async () => {
-    const { wrapper, input } = await typed('carol@example.com')
+    const { input } = await typed('carol@example.com')
     apiMocks.api.findShareRecipients.mockResolvedValue([])
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()

@@ -20,6 +20,20 @@ vi.mock('@novnc/novnc', () => ({
 describe('browser connection stability', () => {
   beforeEach(() => { novnc.instances.length = 0 })
 
+  it('does not connect a shared browser unmounted while the client loads', async () => {
+    const wrapper = mount(BrowserPane, {
+      props: {
+        session: { id: 's1', browser: { phase: 'Running' } },
+        sharedToken: 'shared-token',
+        canWrite: false
+      }
+    })
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(novnc.instances).toHaveLength(0)
+  })
+
   it('retains the RFB connection when polling replaces unchanged session data', async () => {
     const wrapper = mount(BrowserPane, {
       props: {
