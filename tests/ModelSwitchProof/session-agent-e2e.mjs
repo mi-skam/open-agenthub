@@ -145,8 +145,9 @@ try {
   await until(() => requests().slice(before).some(r => r.stream && r.model === PLAN.sent), 60_000, 'the turn after the switch')
   await wait(2_500)
   dump('4-turn2')
-  // The turn's own request: Claude Code also sends side requests (a prompt suggestion) afterwards.
-  const second = requests().slice(before).filter(r => r.stream && r.lastUserText.includes(question)).at(-1)
+  // The turn's own request: Claude Code also sends side requests (a prompt suggestion) afterwards,
+  // and from 2.1.355 a session-title request that quotes the prompt inside <session>…</session>.
+  const second = requests().slice(before).filter(r => r.stream && r.lastUserText.includes(question) && !r.lastUserText.includes('<session>')).at(-1)
   result.turnAfterSwitch = second
   result.contextKept = !!second?.markerInRequest
   result.reachedNewModel = second?.model === PLAN.sent
