@@ -48,5 +48,7 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
 .stopped-task { margin: 2px 0; }
 .stopped-text > span { font-size: 12px; line-height: 1.5; color: var(--muted); }
 button { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12px; }
+/* Two lines on a phone: the notice stands under the conversation for as long as the session waits. */
+@media (max-width: 640px) { .stopped-task :deep(.task-text.clamped) { -webkit-line-clamp: 2; } }
 @media (max-width: 640px) { .stopped-notice { padding: 12px; gap: 10px; flex-wrap: wrap; } .stopped-text { flex-basis: calc(100% - 30px); } button { margin-left: 28px; } }
 </style>

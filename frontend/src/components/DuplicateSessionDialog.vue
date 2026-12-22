@@ -194,7 +194,10 @@ async function submit() {
 .mcp-field { margin: 14px 0 0; }
 .mcp-pick { margin: 0 0 6px; }
 .mcp-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border-2); border-radius: 4px; color: var(--muted-3); font-size: 11px; font-weight: 700; }
-.row { display: flex; gap: 10px; }
+/* Sticky like Edit session's footer (#684): the task field made the form longer, and Duplicate
+   was below the fold on a phone. */
+.row { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); background: var(--bg); }
+@media (pointer: coarse), (max-width: 760px) { .row button { min-height: 44px; } }
 .err { color: var(--danger); font: 12px var(--mono); }
 @media (max-width: 600px) { .row { flex-wrap: wrap; } }
 </style>
