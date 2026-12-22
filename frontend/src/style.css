@@ -92,8 +92,40 @@ label { display: block; font-size: 12px; color: var(--muted-2); margin: 0 0 6px;
 .md del { color: var(--muted-3); }
 .md li.task { list-style: none; margin-left: -18px; }
 .md li.task input { margin-right: 6px; vertical-align: -1px; accent-color: var(--accent); }
-.md .md-mermaid-svg { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin: 0 0 8px; overflow-x: auto; display: flex; justify-content: center; }
+/* Mermaid 13 resolves these properties on the SVG, so existing diagrams follow theme
+   changes without parsing the message again. */
+.md .md-mermaid-svg {
+  --mermaid-background: var(--panel);
+  --mermaid-primaryColor: var(--panel-2);
+  --mermaid-primaryBorderColor: var(--input-border);
+  --mermaid-primaryTextColor: var(--text);
+  --mermaid-mainBkg: var(--panel-2);
+  --mermaid-nodeBorder: var(--input-border);
+  --mermaid-nodeTextColor: var(--text);
+  --mermaid-textColor: var(--text);
+  --mermaid-lineColor: var(--muted);
+  --mermaid-arrowheadColor: var(--muted);
+  --mermaid-edgeLabelBackground: var(--panel);
+  --mermaid-flowchartEdgeLabelColor: var(--text);
+  --mermaid-actorLineColor: var(--input-border);
+  --mermaid-signalColor: var(--accent);
+  --mermaid-signalTextColor: var(--text);
+  --mermaid-sectionBkgColor: var(--bg);
+  --mermaid-gridColor: var(--input-border);
+  --mermaid-taskBkgColor: var(--panel-2);
+  --mermaid-taskBorderColor: var(--accent);
+  --mermaid-taskTextColor: var(--text);
+  --mermaid-titleColor: var(--strong);
+  --mermaid-dropShadow: none;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px; margin: 0 0 8px; overflow-x: auto; display: flex; justify-content: safe center;
+}
 .md .md-mermaid-svg svg { max-width: 100%; height: auto; }
+/* Sequence participants carry literal palette colours even with actorBkg configured. */
+.md .md-mermaid-svg .mermaid-sequence rect.actor { fill: var(--panel-2); stroke: var(--input-border); }
+/* Auto margins keep the first column reachable when the timeline needs to scroll. */
+.md .md-mermaid-svg svg.mermaid-gantt { min-width: 46rem; margin-inline: auto; }
+.md .md-mermaid-svg .mermaid-gantt .tick text { font-size: 12px; }
 
 /* xterm draws dim (SGR 2) text as its foreground at half opacity, after and outside its
    minimumContrastRatio check: 3:1 on the light terminal, 3.5:1 on the dark one. CLIs print their
