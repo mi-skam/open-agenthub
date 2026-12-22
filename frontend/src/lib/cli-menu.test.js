@@ -224,6 +224,18 @@ describe('detectMenu', () => {
     expect(multi.options[2]).toEqual({ number: 3, label: '[ ] Type something', selected: false, freeText: true })
   })
 
+  it('marks Claude Code 2.1.355\'s "Type something else" as the free-text entry, single and multi-select', () => {
+    // Rows as the pinned 2.1.355 draws them: a single question with the cursor on the free-text row,
+    // and a multi-select list with its checkbox in front.
+    const single = detectMenu(['  Ask · Failures', '  │ Which behaviour do you want?',
+      '    1. Retry with backoff (Recommended)', '       Retry five times', '    2. Fail fast',
+      '  ❯ 3. Type something else', '  ↑/↓ to navigate · enter to submit · esc to cancel'])
+    expect(single.options[2]).toEqual({ number: 3, label: 'Type something else', selected: true, freeText: true })
+    const multi = detectMenu(['  Which checks should run before every push?', '  ❯ 1. [ ] Unit tests', '    2. [ ] Lint',
+      '    3. [ ] Type something else', '       Submit', '  ↑/↓ to navigate · enter to select · esc to cancel'])
+    expect(multi.options[2]).toEqual({ number: 3, label: '[ ] Type something else', selected: false, freeText: true })
+  })
+
   it('joins a question the CLI wrapped without a frame, but not the heading or explanation above it', () => {
     const wrapped = [rule,
       '   Deploy',

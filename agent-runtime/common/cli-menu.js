@@ -19,10 +19,12 @@ const FOOTER = /\b(?:esc to (?:cancel|go back|close|exit)|enter to (?:confirm|se
 const INPUT = /\b(?:paste (?:the )?code|enter (?:the )?code|paste .* here)\b.*[>:]\s*$/i
 // The entry each CLI adds to its question list for an answer in the person's own words (#250,
 // #284), with the key that opens its text field: Claude Code's "Type something." becomes the field
-// as soon as the cursor is on it; Codex's "None of the above" takes a note after Tab; OpenCode's
-// "Type your own answer" opens one on Enter. Multi-select lists draw a checkbox in front.
+// as soon as the cursor is on it (2.1.355 draws "Type something else"; a pod on an older image
+// still draws the old label, so both are recognised); Codex's "None of the above" takes a note
+// after Tab; OpenCode's "Type your own answer" opens one on Enter. Multi-select lists draw a
+// checkbox in front.
 const FREE_TEXT = [
-  [/^(?:\[[ ✔✓]\]\s*)?type something\.?$/i, null],
+  [/^(?:\[[ ✔✓]\]\s*)?type something(?: else)?\.?$/i, null],
   [/^none of the above\b.*\bnotes \(tab\)$/i, '\t'],
   [/^(?:\[[ ✔✓]\]\s*)?type your own answer$/i, '\r']
 ]

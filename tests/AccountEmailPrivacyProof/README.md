@@ -16,6 +16,7 @@ web tool, or a network-capable shell command, that holds the signed-in account's
 
 Claude Code up to 2.1.319 asked natively for the same predicate; from 2.1.320 it refuses only the
 address used as a client's identity, without asking (see `docs/agent-runtime-updates.md`).
+With 2.1.319 the `approved` case fails on purpose: after the AgentHub approval the CLI asks again.
 
 Prerequisites: Node, openssl, the runtime test dependencies, and the candidate CLI installed at
 `$RIG_HOME/clis/node_modules/.bin/claude`. Explicitly run its `install.cjs` if npm suppressed

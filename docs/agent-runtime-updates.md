@@ -282,8 +282,10 @@ reason tells the agent to ask the user, without the address. An interactive sess
 AgentHub approval with the address redacted; the backend keys it as `<tool> (account email)`, so
 an earlier "always" for Bash does not cover it and "always" on it does not allow every later Bash
 command. A PreToolUse decision overrides `--allowedTools`, so an allow-listed Bash still waits.
-The plugin's own refusal stays in place behind it. The PermissionRequest hook was removed: with
-the check in PreToolUse it could only ask a second time on an older CLI.
+The plugin's own refusal stays in place behind it. The PermissionRequest hook was removed:
+unattended sessions are refused in PreToolUse before the plugin runs. On a custom image that
+still has Claude Code 2.1.319 or older, an interactive approval is followed by the CLI's own
+question, measured with this proof.
 
 Rejected: adopting the CLI's narrower check. It would have kept the bump a version change, but a
 plain request body is the common way to send an address, and the website promises that

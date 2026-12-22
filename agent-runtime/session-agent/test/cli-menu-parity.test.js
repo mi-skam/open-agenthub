@@ -20,6 +20,7 @@ const screens = {
   openCodeMulti: ["  ┃  Which checks should run before every push? (select all that apply)","  ┃","  ┃  1. [✓] Unit tests","  ┃     The fast suite","  ┃  2. [ ] Lint","  ┃     ESLint and dotnet format","  ┃  3. [ ] Type your own answer","  ┃","  ┃  ⇆ tab  ↑↓ select  enter toggle  esc dismiss"],
   openCodeReview: ["  ┃   Checks   Confirm","  ┃","  ┃  Review","  ┃","  ┃  Checks: Unit tests, Lint","  ┃","  ┃  ⇆ tab  enter submit  esc dismiss"],
   claudeMultiOnSubmit: ["←  ☒ Checks  ✔ Submit  →","","Which checks should run before every push?","","  1. [✔] Unit tests","         The fast suite","  2. [ ] Lint","         ESLint and dotnet format","  3. [ ] Type something","❯    Submit","────────────────────────────────────────────────────────────────────────────────────────────────────","  4. Chat about this","","Enter to select · ↑/↓ to navigate · Esc to cancel"],
+  claudeFreeTextElse: ['  Ask · Failures', '  │ Which behaviour do you want?', '    1. Retry with backoff (Recommended)', '    2. Fail fast', '  ❯ 3. Type something else', '  ↑/↓ to navigate · enter to submit · esc to cancel'],
   clippedList: ['Choose:', '❯ 4. Fourth', 'Enter to confirm · Esc to cancel'],
   replyList: ['• Here is the plan:', '  1. Read the code', '  2. Fix the bug', '  3. Run the tests', '', '› Ask the agent to do anything'],
   idle: ['› Ask the agent to do anything', '', '  model · ~/work'],
