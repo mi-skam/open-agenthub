@@ -175,7 +175,9 @@ public sealed class SlackClient : ISlackUserEmails
             using var ldoc = JsonDocument.Parse(await lr.Content.ReadAsStringAsync(ct));
             if (!ldoc.RootElement.TryGetProperty("ok", out var lok) || !lok.GetBoolean())
             {
-                _log.LogInformation("Slack lookupByEmail for {Email} failed: {Err}", email,
+                // The address stays out of the log: it is personal data, and the error code alone
+                // says whether the user is unknown to the workspace or the token lacks the scope.
+                _log.LogInformation("Slack lookupByEmail failed: {Err}",
                     ldoc.RootElement.TryGetProperty("error", out var le) ? le.GetString() : "unknown");
                 return null;
             }
@@ -188,7 +190,7 @@ public sealed class SlackClient : ISlackUserEmails
                 return odoc.RootElement.GetProperty("channel").GetProperty("id").GetString();
             return null;
         }
-        catch (Exception ex) { _log.LogWarning(ex, "Slack DM resolution for {Email} failed", email); return null; }
+        catch (Exception ex) { _log.LogWarning(ex, "Slack DM resolution by e-mail failed"); return null; }
     }
 
     /// <summary>The workspace-verified email of a Slack user (users.info), or null.</summary>
