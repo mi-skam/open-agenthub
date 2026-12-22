@@ -29,7 +29,12 @@ const MARK = 'MSG-390';
 const t0 = Date.now();
 fs.mkdirSync(R, { recursive: true });
 const logFile = fs.createWriteStream(path.join(R, 'rig.log'));
-const say = (...a) => { const line = ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's ' + a.join(' '); console.log(line); logFile.write(line + '\n'); };
+const say = (...a) => {
+  const line = ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's ' + a.join(' ')
+    .replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ').replace(/\n|\r/g, ' ');
+  console.log(line);
+  logFile.write(line + '\n');
+};
 
 // ---- runtime copy: /opt/session-agent as the image lays it out -------------------------------
 const rt = path.join(R, 'rt');
