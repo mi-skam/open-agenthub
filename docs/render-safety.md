@@ -24,8 +24,9 @@ cost of markdown features the chat does not need (raw HTML, images, reference li
 
 A ```` ```mermaid ```` fence leaves `markdown.js` as escaped text; `lib/mermaid.js` hands its
 `textContent` to Mermaid with `securityLevel: 'strict'` and inserts the returned SVG. Strict mode
-binds no click callbacks, drops `javascript:` links and sanitises labels; a `%%{init}%%`
-directive cannot lower it, which the Chromium proof checks with a directive asking for `loose`.
+binds no click callbacks and drops `javascript:` links; labels are sanitised at every level. A
+`%%{init}%%` directive cannot lower it: `securityLevel` is one of Mermaid's `secure` config keys,
+which directives may not set. The Chromium proof includes such a directive among its inputs.
 
 ## Files: no active document on the app's origin
 
