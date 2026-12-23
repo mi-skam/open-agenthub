@@ -280,6 +280,50 @@ test('clipboard paste inserts text into the focused page, not a background tab',
   ]);
 });
 
+test('clipboard targeting switches emulated focus off on every page before reading it (#740)', async () => {
+  const { context, focus } = clipboardContext([
+    { id: 'background', frames: [{ focused: false, visible: false, text: '' }] },
+    { id: 'visible', frames: [{ focused: true, visible: true, text: '' }] },
+  ]);
+  await makeSupervisor({ context }).paste('x');
+  assert.deepEqual(focus, [['background', false], ['read', 'background'], ['visible', false], ['read', 'visible']]);
+});
+
+test('with no page focused, clipboard targeting takes the tab Chromium lists as most recently active (#740)', async () => {
+  // A Playwright 1.66 client keeps every tab 'visible', so visibility alone would pick the first.
+  const { context, events } = clipboardContext([
+    { id: 'blank', frames: [{ focused: false, visible: true, text: '' }] },
+    { id: 'viewed', frames: [{ focused: false, visible: true, text: '' }] },
+  ]);
+  const requested = [];
+  const fetch = async url => { requested.push(url); return jsonResponse([
+    { type: 'service_worker', id: 'target-sw' }, { type: 'page', id: 'target-viewed' }, { type: 'page', id: 'target-blank' }]); };
+  await makeSupervisor({ context, fetch, cdpUrl: 'http://127.0.0.1:9223' }).paste('x');
+  assert.deepEqual(requested, ['http://127.0.0.1:9223/json/list']);
+  assert.deepEqual(events, [['session', 'viewed'], ['viewed', 'Input.insertText', { text: 'x' }], ['detach', 'viewed']]);
+});
+
+test('with no page focused and no target list, clipboard targeting keeps to the visible tab', async () => {
+  const { context, events } = clipboardContext([
+    { id: 'hidden', frames: [{ focused: false, visible: false, text: '' }] },
+    { id: 'shown', frames: [{ focused: false, visible: true, text: '' }] },
+  ]);
+  await makeSupervisor({ context, fetch: async () => new Response('', { status: 500 }) }).paste('x');
+  assert.deepEqual(events[0], ['session', 'shown']);
+});
+
+test('clipboard targeting still reads a page whose emulation cannot be switched off', async () => {
+  const { context, events } = clipboardContext([{ id: 'page', frames: [{ focused: true, visible: true, text: '' }] }]);
+  const newCDPSession = context.newCDPSession;
+  let first = true;
+  context.newCDPSession = async page => {
+    if (first) { first = false; throw new Error('Target closed'); }
+    return newCDPSession(page);
+  };
+  await makeSupervisor({ context }).paste('x');
+  assert.deepEqual(events, [['session', 'page'], ['page', 'Input.insertText', { text: 'x' }], ['detach', 'page']]);
+});
+
 test('clipboard paste falls back to the visible tab when no frame reports focus', async () => {
   const { context, events } = clipboardContext([
     { id: 'hidden', frames: [{ focused: false, visible: false, text: '' }] },
@@ -397,21 +441,32 @@ async function invokeClipboard(supervisor, url, body) {
   await supervisor.handleRequest(request, response);
   return response;
 }
+// `events` holds what a clipboard action does to a page; the sessions that only switch focus
+// emulation off are kept apart in `focus`, with the frame reads, so each can be checked on its own.
 function clipboardContext(pages) {
   const events = [];
+  const focus = [];
   const fakePages = pages.map(page => ({
     id: page.id,
-    frames: () => page.frames.map(state => ({ evaluate: async () => state })),
+    frames: () => page.frames.map(state => ({ evaluate: async () => { focus.push(['read', page.id]); return state; } })),
   }));
   return {
     events,
+    focus,
     context: {
       pages: () => fakePages,
       async newCDPSession(page) {
-        events.push(['session', page.id]);
+        const own = [['session', page.id]];
+        let emulationOnly = true;
         return {
-          async send(method, params) { events.push([page.id, method, params]); return {}; },
-          async detach() { events.push(['detach', page.id]); },
+          async send(method, params) {
+            if (method === 'Emulation.setFocusEmulationEnabled') { focus.push([page.id, params.enabled]); return {}; }
+            if (method === 'Target.getTargetInfo') return { targetInfo: { targetId: `target-${page.id}` } };
+            if (emulationOnly) { events.push(...own); emulationOnly = false; }
+            events.push([page.id, method, params]);
+            return {};
+          },
+          async detach() { if (!emulationOnly) events.push(['detach', page.id]); },
         };
       },
     },

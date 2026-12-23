@@ -5,6 +5,16 @@ import { BrowserSupervisor, readFrameSelection } from '../supervisor.mjs';
 import { connectBrowser } from '../../agent-runtime/browser/connection.mjs';
 import { launchBrowser } from './launch-browser.mjs';
 
+// The agent side connects with the agent runtime's own playwright-core, as the browser MCP in a
+// pod does. With this package's copy instead, the agent runtime moved to 1.66.1 while this test
+// still connected 1.65.2, and the emulated focus that broke the clipboard went unnoticed (#740).
+// CI installs session-agent before running this suite.
+const agentPlaywright = new URL('../../agent-runtime/session-agent/node_modules/playwright-core/index.mjs', import.meta.url);
+async function agentEngine() {
+  try { return (await import(agentPlaywright.href)).chromium; }
+  catch (error) { throw new Error(`Install agent-runtime/session-agent first (npm ci): ${error.message}`); }
+}
+
 // The unit fake cannot expose focus emulation: it supplies exactly one focused tab.
 // Run this against a real browser with its initial blank tab still open.
 test('real clipboard HTTP requests target the visible tab with both CDP clients connected', {
@@ -49,12 +59,41 @@ test('real clipboard HTTP requests target the visible tab with both CDP clients 
       assert.deepEqual(await copied.json(), { text: 'local text\nsecond line' });
     }
     assert.equal(await locator.inputValue(), '');
-    assert.equal((await background.evaluate(readFrameSelection)).visible, false);
+    // Not 'visible': a Playwright 1.66 client keeps every tab visible while attached. Focus is what
+    // the supervisor targets by.
+    assert.equal((await background.evaluate(readFrameSelection)).focused, false);
   };
 
   await exercise(page.locator('textarea'));
-  const agent = await connectBrowser(chromium, endpoint);
+  const agent = await connectBrowser(await agentEngine(), endpoint);
   cleanup.push(() => agent.close());
   await exercise(page.locator('textarea'));
   await exercise(page.frameLocator('iframe').locator('textarea'));
+});
+
+test('real browser: with no page focused, the clipboard takes the tab switched to last (#740)', {
+  skip: !process.env.AGENTHUB_TEST_BROWSER_EXECUTABLE,
+  timeout: 240_000,
+}, async t => {
+  const cleanup = [];
+  t.after(async () => {
+    for (const step of cleanup.reverse()) {
+      try { await step(); } catch (error) { t.diagnostic(`cleanup: ${error.message}`); }
+    }
+  });
+  const endpoint = await launchBrowser(t, cleanup);
+  const supervisor = new BrowserSupervisor({ cdpUrl: endpoint });
+  cleanup.push(() => supervisor.shutdown());
+  await supervisor.start();
+  const agent = await connectBrowser(await agentEngine(), endpoint);
+  cleanup.push(() => agent.close());
+  const first = supervisor.context.pages()[0];
+  const second = await supervisor.context.newPage();
+  const third = await supervisor.context.newPage();
+  // Every tab reports 'visible' with both clients attached, so visibility cannot decide this.
+  const entries = [first, second, third].map(page => ({ page, state: { visible: true, text: '' } }));
+  for (const viewed of [second, first, third, second]) {
+    await viewed.bringToFront();
+    assert.equal((await supervisor.recentlyActive(entries))?.page, viewed);
+  }
 });
