@@ -138,11 +138,16 @@ async function refresh() {
 
 function goHome() { initialUi.value = null; page.value = null; activeId.value = null }
 function selectSession(id) { initialUi.value = null; page.value = null; activeId.value = id }
-function openPage(name) {
+const newProjectId = ref('')
+function openPage(name, projectId = '') {
   // Every way into New session except the guide's own hand-off starts empty and unattributed.
   // Left behind, a guide task's prompt, schedule and "started" mark rode along into the next
   // "+ Give an agent a task": an unintended recurring run, and the wrong card marked Started.
-  if (name === 'new') clearHandoff()
+  if (name === 'new') {
+    clearHandoff()
+    newProjectId.value = projectId
+    mobileNavigationOpen.value = false
+  }
   initialUi.value = null; page.value = name; activeId.value = null
 }
 function projectUpdated(project) {
@@ -378,7 +383,7 @@ onBeforeUnmount(() => {
         <span>SESSIONS</span>
         <span v-if="waitingCount" class="wait-badge">{{ waitingCount }}</span>
       </div>
-      <ProjectSidebar class="side-sessions" :projects="projects" :sessions="sessions" :active="activeId" :query="query" @new="openPage('new')" @select="selectSession" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @share="openShare" @projects-changed="refresh" />
+      <ProjectSidebar class="side-sessions" :projects="projects" :sessions="sessions" :active="activeId" :query="query" @new="openPage('new', $event)" @select="selectSession" @remove="remove" @resume="resume" @pause="pause" @edit="openEdit" @duplicate="openDuplicate" @share="openShare" @projects-changed="refresh" />
       <!-- Settings and the profile sit at the foot of the sidebar (#648), where the person looks for
            their own account; the top bar that held them cost every page a row above the content. -->
       <div class="side-account" data-side-account>
@@ -430,7 +435,7 @@ onBeforeUnmount(() => {
         <AdminView v-else-if="page === 'admin'" @close="closePage" />
         <div v-else-if="page === 'guide' && guideState" class="page"><OnboardingGuide :state="guideState" :resume="guideResume" :sessions="sessions"
           @update="updateGuide" @step="guideStep = $event" @close="closeGuide" @settings="guideSettings" @home="guideHome" @new="guideNewSession" @open-session="guideOpenSession" @demo-started="guideOpenSession" /></div>
-        <div v-else-if="page === 'new'" class="page"><NewSessionDialog embedded @project-updated="projectUpdated" :projects="projects" :initial-prompt="newPrompt" :initial-mode="newMode" :initial-schedule="newSchedule" :initial-title="newTitle" :initial-schedule-hint="newScheduleHint" @close="closeNew" @created="created" /></div>
+        <div v-else-if="page === 'new'" class="page"><NewSessionDialog :key="newProjectId" :initial-project-id="newProjectId" embedded @project-updated="projectUpdated" :projects="projects" :initial-prompt="newPrompt" :initial-mode="newMode" :initial-schedule="newSchedule" :initial-title="newTitle" :initial-schedule-hint="newScheduleHint" @close="closeNew" @created="created" /></div>
         <div v-else-if="page === 'edit' && editSession" class="page"><EditSessionDialog @project-updated="projectUpdated" :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @updated="created" /></div>
         <div v-else-if="page === 'duplicate' && editSession" class="page"><DuplicateSessionDialog :key="editSession.id" embedded :session="editSession" :projects="projects" @close="closePage" @duplicated="created" /></div>
         <div v-else-if="page === 'share' && editSession" class="page"><ShareSessionDialog :key="editSession.id" embedded :session="editSession" @close="closePage" /></div>

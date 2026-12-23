@@ -56,6 +56,7 @@ await page.screenshot({ path: `${out}/new-session-conflict.png`, fullPage: true 
 await page.click(`[data-secret-grant="${staging.id}"] [data-grant-level="none"]`)
 check(!(await page.$('[data-secret-conflict]')) && !(await page.isDisabled('[data-submit]')), 'revoking the grant clears it')
 
+await page.click(`[data-project-menu="${project.id}"] .menu-btn`)
 await page.click(`[data-project-secrets-open="${project.id}"]`)
 await page.click(`[data-project-secret="${staging.id}"] [data-grant-level="project"]`)
 check((await page.textContent('[data-project-secrets] [data-secret-conflict]')).includes('Every session in this project would receive 2 secrets'),
