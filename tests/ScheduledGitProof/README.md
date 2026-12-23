@@ -26,3 +26,22 @@ script with local Git and the test CA. A short token lifetime puts the first run
 past expiry. The test checks the mock's expiry diagnosis on the baseline, and
 checks rotation, revocation and reconnection on the fixed build. Stop the backend
 and mock and discard the isolated rig after testing.
+
+For the GitHub variant export `PROOF_PROVIDER=github` before starting the mock
+and proof. Add `"Git__Providers__0__Type":"github","Git__Providers__0__Id":"github"`
+to the backend settings JSON. This exercises the alternate endpoints, Git
+username and a refused refresh returned in a successful HTTP response.
+Run `npm test -- src/components/git-sign-in.test.js` in frontend to check how
+the session problems menu renders the refused provider and offers sign-in.
+
+For the live delivery check, start the stand-in from the session runtime image
+(with its dependencies under /opt/session-agent/node_modules) before the proof.
+
+```bash
+node tests/GitOAuthRefreshProof/kubelet.mjs "$R" "$PWD" "$R/k/kubeconfig" &
+PROOF_LIVE=1 NODE_EXTRA_CA_CERTS="$R/mock/certs/ca.crt" node tests/ScheduledGitProof/proof.mjs "$R" after
+```
+
+It marks the generated pod Running and starts the real session agent. The proof
+waits through another rotation after sign-in, compares the agent's writable copy
+with the Secret and runs Git against the private remote using that copy.

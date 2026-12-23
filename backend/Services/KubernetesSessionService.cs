@@ -896,7 +896,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         return await _credentialPusher.PushGitCredentialsAsync(rec.Id, podIp, rec.CallbackToken, git.PodPayload(), ct);
     }
 
-    public async Task<IReadOnlyList<GitSessionTarget>> ListRunningAsync(string? owner, CancellationToken ct)
+    public async Task<IReadOnlyList<GitSessionTarget>> ListTargetsAsync(string? owner, CancellationToken ct)
     {
         var selector = owner is null
             ? $"{ComponentLabel}=agent"
@@ -908,7 +908,13 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             .Where(pod => pod.Status?.Phase == "Running" && !string.IsNullOrEmpty(pod.Status.PodIP)
                 && pod.Metadata?.Labels?.ContainsKey(SessionLabel) == true)
             .Select(pod => pod.Metadata.Labels[SessionLabel]);
-        foreach (var sessionId in running)
+        var schedules = await _k8s.BatchV1.ListNamespacedCronJobAsync(_opts.Namespace,
+            labelSelector: owner is null ? $"{ComponentLabel}=cronjob" : $"{OwnerLabel}={Sanitize(owner)},{ComponentLabel}=cronjob",
+            resourceVersion: "0", cancellationToken: ct);
+        var scheduled = schedules.Items.Where(c => c.Metadata.Labels?.ContainsKey(SessionLabel) == true)
+            .Select(c => c.Metadata.Labels[SessionLabel]);
+        // A running Job and its CronJob share one store and must receive one update.
+        foreach (var sessionId in running.Union(scheduled))
         {
             var record = await _store.GetByIdAsync(sessionId, ct);
             if (record is null || (owner is not null && record.Owner != owner)) continue;
@@ -918,16 +924,44 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
                 .Where(p => p.Length > 0 && _gitAuth.IsConfigured(p))
                 .Distinct()
                 .ToList();
-            if (providers.Count > 0) targets.Add(new GitSessionTarget(record.Id, record.Owner, providers));
+            if (providers.Count > 0) targets.Add(new GitSessionTarget(record.Id, record.Owner, providers, record.Mode == SessionMode.Scheduled));
         }
         return targets;
     }
 
-    public async Task<bool> ReinstallAsync(string sessionId, CancellationToken ct)
+    public async Task<bool> ReinstallAsync(string sessionId, CancellationToken ct, bool repairOnly = false)
     {
         var rec = await _store.GetByIdAsync(sessionId, ct);
         if (rec is null) return false;
-        return await InstallGitCredentialsAsync(rec, await TryReadPodAsync($"session-{sessionId}", ct), ct);
+        if (rec.Mode != SessionMode.Scheduled)
+            return await InstallGitCredentialsAsync(rec, await TryReadPodAsync($"session-{sessionId}", ct), ct);
+
+        // Read before rebuilding so a concurrent rotation cannot be overwritten by an older
+        // snapshot. Never recreate a secret while the schedule is being deleted.
+        var existing = await ReadSecretOrNullAsync($"gitcreds-{sessionId}", ct);
+        if (existing is null) return false;
+        var git = await BuildGitCredentialsAsync(rec.Owner, rec, ParseRepos(rec), ct)
+            ?? new SessionGitCredentials("", Array.Empty<GitAuthor>());
+        var desired = GitCredentialsSecret(rec.Owner, sessionId, git);
+        if (desired.Data.Any(pair => !existing.Data.TryGetValue(pair.Key, out var value) || !value.SequenceEqual(pair.Value)))
+        {
+            desired.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
+            await _k8s.CoreV1.ReplaceNamespacedSecretAsync(desired, desired.Metadata.Name, _opts.Namespace, cancellationToken: ct);
+        }
+        else if (repairOnly) return true;
+
+        // Job pods have generated names. Their entrypoint already copied the mounted file,
+        // so an active run needs the same live update as an interactive session.
+        var pods = await _k8s.CoreV1.ListNamespacedPodAsync(_opts.Namespace,
+            labelSelector: $"{SessionLabel}={sessionId},{ComponentLabel}=agent,{OwnerLabel}={Sanitize(rec.Owner)}",
+            fieldSelector: "status.phase=Running", cancellationToken: ct);
+        foreach (var pod in pods.Items)
+        {
+            if (pod.Status.PodIP is not { Length: > 0 } ip || _credentialPusher is null) return false;
+            if (!await _credentialPusher.PushGitCredentialsAsync(sessionId, ip, rec.CallbackToken, git.PodPayload(), ct))
+                return false;
+        }
+        return true;
     }
 
     public async Task<SessionInfo> SwitchSessionCredentialAsync(string owner, string id, string credentialId,

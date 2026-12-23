@@ -7,6 +7,10 @@ public interface IAgentPodIdentityResolver
 {
     Task<bool> IsLiveSessionPodAsync(
         string sessionId, IPAddress sourceIp, CancellationToken ct = default);
+
+    // Generated Job names are valid only for the scheduled credential delivery path.
+    Task<bool> IsLiveScheduledAgentAsync(string sessionId, IPAddress address, string callbackToken, CancellationToken ct)
+        => Task.FromResult(false);
 }
 
 public interface IBrowserRequestAuthorizer

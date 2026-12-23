@@ -85,14 +85,19 @@ public sealed class AgentPodRequests : IAgentPodRequests
         }
         if (request.RequestUri is not { IsAbsoluteUri: true } uri)
             throw new AgentPodNotConfirmedException("The pod address is not an IP address.");
-        await ConfirmAsync(sessionId, uri.IdnHost, ct);
+        var scheduledGit = record?.Mode == Models.SessionMode.Scheduled && request.Method == HttpMethod.Put
+            && uri.AbsolutePath == "/agenthub/git-credentials";
+        await ConfirmAsync(sessionId, uri.IdnHost, ct, scheduledGit ? record!.CallbackToken : null);
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         return await _http.SendAsync(request, completion, deadline.Token);
     }
 
-    public async Task ConfirmAsync(string sessionId, string? podIp, CancellationToken ct)
+    public Task ConfirmAsync(string sessionId, string? podIp, CancellationToken ct)
+        => ConfirmAsync(sessionId, podIp, ct, null);
+
+    private async Task ConfirmAsync(string sessionId, string? podIp, CancellationToken ct, string? scheduledToken)
     {
         if (!IPAddress.TryParse(podIp, out var address))
             throw new AgentPodNotConfirmedException("The pod address is not an IP address.");
@@ -102,7 +107,9 @@ public sealed class AgentPodRequests : IAgentPodRequests
             confirmation.CancelAfter(ConfirmTimeout);
             try
             {
-                live = await _pods.IsLiveSessionPodAsync(sessionId, address, confirmation.Token);
+                live = scheduledToken is null
+                    ? await _pods.IsLiveSessionPodAsync(sessionId, address, confirmation.Token)
+                    : await _pods.IsLiveScheduledAgentAsync(sessionId, address, scheduledToken, confirmation.Token);
             }
             catch (Exception error) when (!ct.IsCancellationRequested &&
                 error is OperationCanceledException or HttpRequestException or k8s.Autorest.HttpOperationException)
