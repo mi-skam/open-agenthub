@@ -12,8 +12,12 @@ function cdp(url) {
   const waiting = new Map();
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
-    waiting.get(message.id)?.(message);
+    // Only answers to our own numbered requests; events and anything else the socket sends are
+    // not looked up, let alone called.
+    if (!Number.isInteger(message.id) || !waiting.has(message.id)) return;
+    const resolve = waiting.get(message.id);
     waiting.delete(message.id);
+    if (typeof resolve === 'function') resolve(message);
   };
   const open = new Promise(resolve => { socket.onopen = resolve; });
   const send = (method, params = {}, sessionId) => new Promise(resolve => {
