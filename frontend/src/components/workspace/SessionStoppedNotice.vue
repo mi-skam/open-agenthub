@@ -26,7 +26,7 @@ const canResume = computed(() => !props.sharedToken && sessionCapabilities(props
       <strong>{{ title }}</strong>
       <span v-if="interruption" data-session-interruption>{{ interruption }}</span>
       <button v-if="session.failureReason && !session.interruption" type="button" class="link" data-stopped-failure-details @click="$emit('failure-details')">View startup failure details</button>
-      <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run · {{ formatNextRun(session.nextRunAt, session.timeZone) }}. A previous Job may delay it.</span>
+      <span v-if="session.mode === 'Scheduled' && session.nextRunAt" data-scheduled-next-run>Next planned run · {{ formatNextRun(session.nextRunAt, session.timeZone) }}. A previous job may delay it.</span>
       <!-- Before the first run there is no conversation that would show it (#724). Only the owner's
            session record carries the task; a share does not, so recipients see no more than before. -->
       <SessionTask v-if="session.mode === 'Scheduled' && session.prompt" :text="session.prompt" class="stopped-task" />
