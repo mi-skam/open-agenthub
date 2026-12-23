@@ -70,10 +70,12 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core')
   // control that shows the hover/click really reached xterm's link handling, and is declined.
   await page.evaluate(() => {
     window.__confirms = []
-    window.confirm = message => { window.__confirms.push(message.split('\n')[0]); return !message.includes('https://example.com/') }
+    window.__acceptConfirm = false
+    window.confirm = message => { window.__confirms.push(message.split('\n')[0]); return window.__acceptConfirm }
   })
   await page.locator('#terminal').scrollIntoViewIfNeeded()
-  const clickLink = async label => {
+  const clickLink = async (label, accept) => {
+    await page.evaluate(value => { window.__acceptConfirm = value }, accept)
     const row = page.locator('#terminal .xterm-rows > div').filter({ hasText: label }).first()
     if (!await row.count()) return false
     const box = await row.boundingBox()
@@ -86,8 +88,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core')
     return true
   }
   const terminal = {
-    jsLinkClicked: await clickLink('OSC8-JS-LINK'),
-    httpsLinkClicked: await clickLink('OSC8-HTTPS-LINK'),
+    jsLinkClicked: await clickLink('OSC8-JS-LINK', true),
+    httpsLinkClicked: await clickLink('OSC8-HTTPS-LINK', false),
     dialogs,
     confirms: await page.evaluate(() => window.__confirms),
     popups: popups.map(p => { try { return p.url() } catch { return 'closed' } }),
