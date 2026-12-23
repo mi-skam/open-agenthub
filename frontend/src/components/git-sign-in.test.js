@@ -32,8 +32,9 @@ describe('the problems entry', () => {
   const mountTerminal = props => mount(TerminalView, { props, attachTo: document.body,
     global: { stubs: { TerminalPane: true, ShareSessionDialog: true, ContinueLocallyDialog: true } } })
 
-  it('names the provider the session uses and offers the sign-in', async () => {
-    const wrapper = mountTerminal({ session })
+  it.each([['Interactive', 'Running'], ['Scheduled', 'Scheduled']])(
+    'names the provider and offers sign-in for a %s session', async (mode, phase) => {
+    const wrapper = mountTerminal({ session: { ...session, mode, phase } })
     await flushPromises()
     expect(wrapper.get('[data-session-problems] button').attributes('aria-label')).toBe('1 session problem')
     const entry = wrapper.get('[data-session-problems] [data-git-sign-in="gitlab"]')

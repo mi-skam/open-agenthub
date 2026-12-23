@@ -255,7 +255,7 @@ Three more faults sat on the same path:
 What it does now:
 
 - **The hub renews ahead of expiry, under one lock per owner and provider.** `GitOAuthRefreshService`
-  renews every grant a running session uses once it expires within `AgentHub:GitOAuthRefresh:Margin`
+  renews every grant a running session or schedule uses once it expires within `AgentHub:GitOAuthRefresh:Margin`
   (15 minutes; a pass every `Interval`, 1 minute). The lock is the Postgres advisory lock the Claude
   refresher uses (`git-oauth/<owner>/<provider>`), so two replicas, a pass and a session start all
   take turns; whoever gets it second re-reads and finds the token fresh. A session start that finds
@@ -271,13 +271,14 @@ What it does now:
   container restart. A pod that could not be reached is retried on every pass. Measured: 200
   seconds of fetch and push across five renewals without a failure, and after a revocation and a
   new sign-in the same pod pushed again.
-- **A refused grant is a state, not a silent failure.** Only `invalid_grant` on renewal marks the
+- **A refused grant is a state, not a silent failure.** On renewal, `invalid_grant` or GitHub’s
+  `bad_refresh_token` (even in a 200 response) marks the
   grant `.rejected`. `invalid_client` or a 5xx points at the app's configuration or a provider
   outage, which a new sign-in would not fix, so those are retried. A refused grant gives the session
   no line for that host rather than the dead token, `GET /api/git/providers` reports `needsSignIn`,
   the account page and the session's ⚠ problems indicator (since #684; before, a line above the Workspace) say "sign in to GitLab again", and the sign-in clears it.
 
-Grants no running session uses are not renewed in the background: a session start renews on demand,
+Grants used by neither a running session nor a schedule stay idle: a session start renews on demand,
 and GitLab's refresh tokens do not lapse from disuse. The Claude refresher renews every login
 because Claude's refresh tokens do lapse (`docs/provider-accounts.md`); doing the same here would
 spend a provider request on every connected owner every two hours for nothing.
@@ -402,3 +403,37 @@ state directory, and `~/.git-credentials`, `~/.ssh/id` and the `gh`/`glab` confi
 it. A driver that widened `stateDir` to `$HOME` would start uploading git tokens to object storage
 on every session end. An explicit exclusion and a test would make that a property rather than an
 accident.
+
+
+## Scheduled clones (#747)
+
+The CronJob stores a reference to the session’s credential Secret. Its first Job
+can start hours after that Secret was written. We count the CronJob as a consumer
+between runs and renew its owner’s grant in the same expiry window as a running
+session. Even a yearly schedule keeps its grant active. This costs periodic
+renewals but covers late Jobs, time-zone changes and schedules created before the
+upgrade without trying to predict the controller’s actual start time.
+
+A change rebuilds the host-bound store with the session’s existing PAT selection.
+A running Job also gets the live update by session and owner labels because its
+generated pod name differs from the CronJob name. Only a scheduled Git credential
+PUT can use this identity check. It requires a running, non-deleting agent with
+the session labels, destination IP, session callback token and a controlling Job
+whose name and UID match an active reference on the live CronJob. Other requests
+retain the exact pod name check.
+
+The periodic pass compares
+each schedule’s mounted copy against current grants even when nothing is due.
+This repairs a missed notification after a restart. The Secret’s resource version
+guards against a concurrent writer, and a deleted copy stays deleted. A refused
+grant removes its OAuth line and feeds the existing sign-in action in the session
+problems menu. Reconnecting updates the same schedule.
+
+Fetching credentials from the hub at init time would require a new credential
+endpoint, a rollout of existing templates and a reachable hub for every clone.
+Keeping the mounted copy also leaves Git tokens out of the CronJob spec. It does
+require background renewal and a healthy backend during the renewal window.
+A provider outage through expiry, or a request that straddles immediate token
+invalidation, can still fail. The next pass retries transient failures.
+
+See `tests/ScheduledGitProof/` for the controller and HTTPS Git reproduction.

@@ -3,30 +3,30 @@ using System.Threading.Channels;
 
 namespace AgentHub.Api.Services;
 
-/// <summary>A running session pod and the connected providers its repositories name.</summary>
-public sealed record GitSessionTarget(string SessionId, string Owner, IReadOnlyList<string> ProviderIds);
+/// <summary>A running session or schedule and the connected providers its repositories name.</summary>
+public sealed record GitSessionTarget(string SessionId, string Owner, IReadOnlyList<string> ProviderIds, bool Scheduled = false);
 
-/// <summary>The running sessions as the git token refresher sees them.</summary>
+/// <summary>Sessions and schedules as the git token refresher sees them.</summary>
 public interface IGitSessionCredentials
 {
-    /// <summary>Running sessions that name at least one connected provider; all owners when
+    /// <summary>Running sessions and schedules that name at least one connected provider; all owners when
     /// <paramref name="owner"/> is null.</summary>
-    Task<IReadOnlyList<GitSessionTarget>> ListRunningAsync(string? owner, CancellationToken ct);
+    Task<IReadOnlyList<GitSessionTarget>> ListTargetsAsync(string? owner, CancellationToken ct);
 
     /// <summary>
     /// Rebuilds the session's credential store from what is stored now and installs it in the pod
-    /// without a restart. False when the pod cannot take it: not running, or an image from before
-    /// the route. Throws when the pod could not be reached.
+    /// or schedule. A periodic repair skips unchanged copies so it cannot interrupt a running
+    /// session's Git commands every minute.
     /// </summary>
-    Task<bool> ReinstallAsync(string sessionId, CancellationToken ct);
+    Task<bool> ReinstallAsync(string sessionId, CancellationToken ct, bool repairOnly = false);
 }
 
 /// <summary>
-/// Keeps the connected-provider tokens of running sessions alive (docs/git-credentials.md,
+/// Keeps the connected-provider tokens of running sessions and schedules alive (docs/git-credentials.md,
 /// "Renewing a connected provider's token", issue #289). A session used to get the token once, at
 /// start; GitLab's access tokens live two hours, so every longer session ended up pushing with a
 /// dead one. The hub now renews a grant before it expires — one renewal per owner and provider,
-/// whichever replica gets the lock — and installs the result in every running session of that
+/// whichever replica gets the lock — and installs the result in every running session and schedule of that
 /// owner that uses the provider.
 /// </summary>
 public sealed class GitOAuthRefresher
@@ -53,15 +53,16 @@ public sealed class GitOAuthRefresher
     public ChannelReader<(string Owner, string ProviderId)> Changes => _changes.Reader;
 
     /// <summary>
-    /// One pass: renews every grant a running session uses that is close to expiry, and retries the
+    /// One pass: renews every grant a running session or schedule uses that is close to expiry, and retries the
     /// sessions a change did not reach. Grants no session uses are left alone — a session start
     /// renews on demand, and GitLab's refresh tokens do not lapse from disuse. Returns how many
     /// grants were renewed.
     /// </summary>
     public async Task<int> RefreshDueAsync(CancellationToken ct)
     {
-        var targets = await _sessions.ListRunningAsync(owner: null, ct);
+        var targets = await _sessions.ListTargetsAsync(owner: null, ct);
         var renewed = 0;
+        var stable = new HashSet<(string Owner, string Provider)>();
         foreach (var (owner, providerId) in targets
                      .SelectMany(t => t.ProviderIds.Select(p => (t.Owner, ProviderId: p)))
                      .Distinct())
@@ -70,15 +71,23 @@ public sealed class GitOAuthRefresher
             {
                 // Busy means another replica (or a session start) is renewing it right now; its
                 // change event hands the result on.
-                if (await _git.RefreshIfDueAsync(owner, providerId, waitForLock: false, ct) == GitRefreshOutcome.Refreshed)
-                    renewed++;
+                var outcome = await _git.RefreshIfDueAsync(owner, providerId, waitForLock: false, ct);
+                if (outcome == GitRefreshOutcome.Refreshed) renewed++;
+                if (outcome == GitRefreshOutcome.NotDue) stable.Add((owner, providerId));
             }
             catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 // One owner's broken grant must not keep the others from being renewed.
-                _log.LogWarning(error, "Renewing a {Provider} grant failed; retrying next pass", providerId);
+                _log.LogWarning("Renewing a {Provider} grant failed ({Reason}); retrying next pass", providerId, error.GetType().Name);
             }
         }
+
+        // Change events are local and transient. A restart after rotating the grant but before
+        // writing the schedule's copy would otherwise leave it stale until the next rotation.
+        // Leave this pass's rotations to the change handler and avoid retrying a failed
+        // provider once for every schedule that uses it.
+        foreach (var target in targets.Where(t => t.Scheduled && t.ProviderIds.All(p => stable.Contains((t.Owner, p)))))
+            await InstallAsync(target.SessionId, ct, repairOnly: true);
 
         foreach (var sessionId in _retry.Keys.ToList())
         {
@@ -89,25 +98,25 @@ public sealed class GitOAuthRefresher
     }
 
     /// <summary>Installs the owner's current state of the provider in each of the owner's running
-    /// sessions that use it. Returns how many took it.</summary>
+    /// sessions and schedules that use it. Returns how many took it.</summary>
     public async Task<int> DistributeAsync(string owner, string providerId, CancellationToken ct)
     {
-        var targets = (await _sessions.ListRunningAsync(owner, ct))
+        var targets = (await _sessions.ListTargetsAsync(owner, ct))
             .Where(t => t.Owner == owner && t.ProviderIds.Contains(providerId))
             .ToList();
         var results = await Task.WhenAll(targets.Select(t => InstallAsync(t.SessionId, ct)));
         return results.Count(installed => installed);
     }
 
-    private async Task<bool> InstallAsync(string sessionId, CancellationToken ct)
+    private async Task<bool> InstallAsync(string sessionId, CancellationToken ct, bool repairOnly = false)
     {
         try
         {
-            if (await _sessions.ReinstallAsync(sessionId, ct)) return true;
+            if (await _sessions.ReinstallAsync(sessionId, ct, repairOnly)) return true;
             _log.LogInformation("Session {SessionId} cannot take renewed git credentials without a restart", sessionId);
             return false;
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception error) when (!ct.IsCancellationRequested)
         {
             _retry[sessionId] = 0;
             _log.LogWarning("Handing renewed git credentials to session {SessionId} failed ({Reason}); retrying next pass",

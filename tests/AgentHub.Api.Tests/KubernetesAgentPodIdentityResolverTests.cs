@@ -45,6 +45,28 @@ public sealed class KubernetesAgentPodIdentityResolverTests
             [pending, terminating], "session-1", IPAddress.Parse("10.0.0.8")));
     }
 
+    [Fact]
+    public void ScheduledDeliveryRequiresTheActiveJobAndSessionToken()
+    {
+        var pod = Pod("s1", "agent", "Running", "10.0.0.8", "session-s1-123-run");
+        pod.Metadata.OwnerReferences = [new() { Kind = "Job", Name = "session-s1-123", Uid = "current", Controller = true }];
+        pod.Spec = new V1PodSpec { Containers = [new() { Name = "agent",
+            Env = [new() { Name = "AGENTHUB_CALLBACK_TOKEN", Value = "proof" }] }] };
+        var job = new V1ObjectReference { Kind = "Job", Name = "session-s1-123", Uid = "current" };
+        var ip = IPAddress.Parse("10.0.0.8");
+        bool Matches(string token = "proof") =>
+            KubernetesAgentPodIdentityResolver.MatchesScheduledAgent(pod, [job], "s1", ip, token);
+        Assert.True(Matches());
+        Assert.False(KubernetesAgentPodIdentityResolver.MatchesLivePod([pod], "s1", ip));
+        Assert.False(Matches("different"));
+        Assert.False(KubernetesAgentPodIdentityResolver.MatchesScheduledAgent(pod, [job], "s1", IPAddress.Loopback, "proof"));
+        job.Uid = "previous";
+        Assert.False(Matches());
+        job.Uid = "current";
+        pod.Metadata.DeletionTimestamp = DateTime.UtcNow;
+        Assert.False(Matches());
+    }
+
     private static V1Pod Pod(string session, string component, string phase, string ip, string? name = null) => new()
     {
         Metadata = new V1ObjectMeta(name: name ?? $"session-{session}", labels: new Dictionary<string, string>

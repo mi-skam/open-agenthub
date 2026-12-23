@@ -21,6 +21,7 @@ import path from 'node:path'
 const dir = process.argv[2]
 const HOST = process.env.MOCK_HOST || '127.0.0.10'
 const PORT = Number(process.env.MOCK_PORT || 443)
+const github = process.env.PROOF_PROVIDER === 'github'
 const ACCESS_TTL = Number(process.env.ACCESS_TTL || 60)
 const TOKEN_DELAY_MS = Number(process.env.TOKEN_DELAY_MS || 300)
 const BAN_RETRY = Number(process.env.BAN_RETRY || 10), BAN_FIND = Number(process.env.BAN_FIND || 60), BAN_TIME = Number(process.env.BAN_TIME || 3600)
@@ -83,6 +84,12 @@ function gitFailure(ip) {
 
 async function handle(req, res) {
   const url = new URL(req.url, `https://${HOST}`)
+  // Share the rotating grant and HTTPS Git implementation with the scheduled-run proof.
+  if (github) {
+    if (url.pathname === '/login/oauth/authorize') url.pathname = '/oauth/authorize'
+    if (url.pathname === '/login/oauth/access_token') url.pathname = '/oauth/token'
+    if (url.pathname === '/api/v3/user') url.pathname = '/api/v4/user'
+  }
   const ip = req.socket.remoteAddress
 
   if (url.pathname === '/mock/stats') return json(res, 200, stats)
@@ -119,6 +126,7 @@ async function handle(req, res) {
       const r = refresh.get(form.get('refresh_token'))
       if (!r || !r.live) {
         stats.invalidGrants++
+        if (github) return json(res, 200, { error: 'bad_refresh_token' })
         log(`refresh with ${r ? r.label + ' (already spent or revoked)' : 'an unknown token'} -> 400 invalid_grant`)
         return json(res, 400, { error: 'invalid_grant', error_description: 'The provided authorization grant is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client.' })
       }
@@ -141,7 +149,7 @@ async function handle(req, res) {
         { 'WWW-Authenticate': 'Bearer realm="Protected by OAuth 2.0", error="invalid_token"' })
     }
     stats.api.ok++
-    if (url.pathname === '/api/v4/user') return json(res, 200, { id: 1, username: 'proof-owner' })
+    if (url.pathname === '/api/v4/user') return json(res, 200, { id: 1, username: 'proof-owner', login: 'proof-owner' })
     if (url.pathname === '/api/v4/projects') return json(res, 200, [{ path: 'project', path_with_namespace: 'group/project', http_url_to_repo: `https://${HOST}/group/project.git`, default_branch: 'main' }])
     return json(res, 404, { message: '404 Not Found' })
   }
@@ -157,7 +165,7 @@ async function handle(req, res) {
     const auth = req.headers.authorization
     const [user, password] = auth?.startsWith('Basic ') ? Buffer.from(auth.slice(6), 'base64').toString().split(':') : []
     const c = check(password)
-    if (!auth || user !== 'oauth2' || !c.ok) {
+    if (!auth || user !== (github ? 'x-access-token' : 'oauth2') || !c.ok) {
       stats.git[401]++
       if (auth) gitFailure(ip)
       log(`git ${route(req, url)} -> 401 (${auth ? c.why : 'no credentials'})`)

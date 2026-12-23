@@ -394,15 +394,14 @@ public sealed class GitAuthService : IGitAuthService, IGitTokenChanges
             using var content = new FormUrlEncodedContent(form);
             using var resp = await client.PostAsync(p.TokenUrl, content, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            // Only the status and the OAuth error code are logged: the body of a success is the token.
-            if (!resp.IsSuccessStatusCode)
+            // GitHub can return an OAuth error in a successful HTTP response. Only a
+            // refused grant calls for another sign-in, never a client configuration error.
+            var errorCode = OAuthError(body);
+            if (!resp.IsSuccessStatusCode || errorCode is not null)
             {
-                var error = OAuthError(body);
-                _log.LogWarning("Token request to {P} failed: {Code} {Error}", p.Id, (int)resp.StatusCode, error ?? "-");
-                // RFC 6749 5.2: invalid_grant is the one answer that says the refresh token itself is
-                // dead (revoked, expired, already used). invalid_client and the rest are about the
-                // app's configuration, which a new sign-in by the owner would not fix.
-                return new ExchangeResult(null, error == "invalid_grant");
+                var rejected = errorCode == "invalid_grant" || (p.Kind == "github" && errorCode == "bad_refresh_token");
+                _log.LogWarning("Token request to {P} failed: {Code}, grant rejected: {Rejected}", p.Id, (int)resp.StatusCode, rejected);
+                return new ExchangeResult(null, rejected);
             }
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
@@ -429,7 +428,7 @@ public sealed class GitAuthService : IGitAuthService, IGitTokenChanges
         try
         {
             using var doc = JsonDocument.Parse(body);
-            // Bounded and restricted to the RFC's code alphabet, since it goes into the log.
+            // Ignore unstructured provider detail, which may contain credentials.
             return doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String
                 && e.GetString() is { Length: > 0 and <= 64 } code && code.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')

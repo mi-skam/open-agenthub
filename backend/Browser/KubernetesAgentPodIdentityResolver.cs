@@ -36,9 +36,32 @@ public sealed class KubernetesAgentPodIdentityResolver : IAgentPodIdentityResolv
     }
 
     public static bool MatchesLivePod(IEnumerable<V1Pod> pods, string sessionId,
-        IPAddress sourceIp) => pods.Any(pod =>
+        IPAddress sourceIp) => pods.Any(pod => pod.Metadata?.Name == $"session-{sessionId}"
+            && MatchesAgent(pod, sessionId, sourceIp));
+
+    public async Task<bool> IsLiveScheduledAgentAsync(string sessionId, IPAddress address, string callbackToken, CancellationToken ct)
+    {
+        var cron = await _kubernetes.BatchV1.ReadNamespacedCronJobAsync($"session-{sessionId}", _namespace, cancellationToken: ct);
+        if (cron.Metadata.DeletionTimestamp is not null || cron.Status?.Active is not { Count: > 0 } active) return false;
+        // Read pods last, immediately before sending. A label match alone proves neither
+        // membership in the current run nor possession of this session's callback token.
+        var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(_namespace,
+            labelSelector: $"agenthub.dev/session={sessionId},agenthub.dev/component=agent",
+            fieldSelector: "status.phase=Running", cancellationToken: ct);
+        return pods.Items.Any(p => MatchesScheduledAgent(p, active, sessionId, address, callbackToken));
+    }
+
+    public static bool MatchesScheduledAgent(V1Pod pod, IEnumerable<V1ObjectReference> active,
+        string sessionId, IPAddress address, string callbackToken) =>
+        MatchesAgent(pod, sessionId, address) &&
+        pod.Metadata.OwnerReferences?.Any(owner => owner is { Controller: true, Kind: "Job", Uid.Length: > 0 }
+            && active.Any(job => job.Kind == "Job" && job.Uid == owner.Uid && job.Name == owner.Name)) == true &&
+        !string.IsNullOrEmpty(callbackToken) &&
+        pod.Spec.Containers.Any(c => c.Name == "agent" && c.Env?.Any(e =>
+            e.Name == "AGENTHUB_CALLBACK_TOKEN" && e.Value == callbackToken) == true);
+
+    private static bool MatchesAgent(V1Pod pod, string sessionId, IPAddress sourceIp) =>
             pod.Metadata?.DeletionTimestamp is null &&
-            string.Equals(pod.Metadata?.Name, $"session-{sessionId}", StringComparison.Ordinal) &&
             string.Equals(pod.Status?.Phase, "Running", StringComparison.Ordinal) &&
             pod.Metadata?.Labels is { } labels &&
             labels.TryGetValue("agenthub.dev/session", out var podSession) &&
@@ -46,5 +69,5 @@ public sealed class KubernetesAgentPodIdentityResolver : IAgentPodIdentityResolv
             labels.TryGetValue("agenthub.dev/component", out var component) &&
             string.Equals(component, "agent", StringComparison.Ordinal) &&
             IPAddress.TryParse(pod.Status?.PodIP, out var podIp) &&
-            IpAddressNormalization.Equals(sourceIp, podIp));
+            IpAddressNormalization.Equals(sourceIp, podIp);
 }

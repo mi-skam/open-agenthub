@@ -391,10 +391,10 @@ public sealed class GitOAuthRefreshTests
         public readonly ConcurrentQueue<string> Installed = new();
         public readonly HashSet<string> Unreachable = new();
 
-        public Task<IReadOnlyList<GitSessionTarget>> ListRunningAsync(string? owner, CancellationToken ct) =>
+        public Task<IReadOnlyList<GitSessionTarget>> ListTargetsAsync(string? owner, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<GitSessionTarget>>(Running.Where(t => owner is null || t.Owner == owner).ToList());
 
-        public Task<bool> ReinstallAsync(string sessionId, CancellationToken ct)
+        public Task<bool> ReinstallAsync(string sessionId, CancellationToken ct, bool repairOnly = false)
         {
             if (Unreachable.Contains(sessionId)) throw new HttpRequestException("pod unreachable");
             Installed.Enqueue(sessionId);
@@ -428,6 +428,48 @@ public sealed class GitOAuthRefreshTests
         Assert.Equal((Owner, "gitlab"), change);
         Assert.Equal(2, await refresher.DistributeAsync(change.Owner, change.ProviderId, CancellationToken.None));
         Assert.Equal(["s1", "s2"], sessions.Installed.OrderBy(s => s));
+    }
+
+    [Theory]
+    [InlineData("gitlab")]
+    [InlineData("github")]
+    public async Task ScheduleAloneRenewsAndRepairsMissedChanges(string kind)
+    {
+        var config = Config();
+        config["Git:Providers:0:Type"] = kind;
+        var store = new MemoryTokenStore();
+        store.Seed("at-0", "rt-0", Now.AddHours(2));
+        var endpoint = new RotatingTokenEndpoint();
+        var git = new GitAuthService(config, new Factory(endpoint), NullLogger<GitAuthService>.Instance,
+            store, new KeyedLock(), new GitOAuthRefreshOptions(), new ManualTime(Now.AddHours(3)));
+        var sessions = new Sessions { Running = [new("cron", Owner, ["gitlab"], Scheduled: true)] };
+        var refresher = new GitOAuthRefresher(git, git, sessions, NullLogger<GitOAuthRefresher>.Instance);
+
+        Assert.Equal(1, await refresher.RefreshDueAsync(default));
+        Assert.Empty(sessions.Installed);
+        // Lose the event as a restart would. Another pass must repair the mounted copy
+        // despite the owner's grant now having almost two hours left.
+        Assert.True(refresher.Changes.TryRead(out _));
+        Assert.Equal(0, await refresher.RefreshDueAsync(default));
+        Assert.Equal(["cron"], sessions.Installed);
+        Assert.Equal(1, endpoint.Refreshes);
+        Assert.Equal(0, endpoint.InvalidGrants);
+        Assert.Contains(kind == "github" ? "x-access-token:at-1" : "oauth2:at-1",
+            await git.BuildCredentialStoreAsync(Owner, Repos));
+    }
+
+    [Fact]
+    public async Task GitHubRefusalInSuccessResponseRequiresSignIn()
+    {
+        var config = Config();
+        config["Git:Providers:0:Type"] = "github";
+        var store = new MemoryTokenStore();
+        store.Seed("at-0", "rt-0", Now);
+        var endpoint = new RotatingTokenEndpoint { FailWith = HttpStatusCode.OK, FailBody = "{\"error\":\"bad_refresh_token\"}" };
+        var git = new GitAuthService(config, new Factory(endpoint), NullLogger<GitAuthService>.Instance,
+            store, new KeyedLock(), new GitOAuthRefreshOptions(), new ManualTime(Now));
+        Assert.Null(await git.BuildCredentialStoreAsync(Owner, Repos));
+        Assert.True(Assert.Single(await git.ListProvidersAsync(Owner)).NeedsSignIn);
     }
 
     [Fact]
