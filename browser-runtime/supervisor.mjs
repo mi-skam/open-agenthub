@@ -114,8 +114,8 @@ export class BrowserSupervisor {
     this.checkpointSeconds = positiveInt(options.checkpointSeconds ?? process.env.AGENTHUB_BROWSER_COOKIE_CHECKPOINT_SECONDS, 60);
     this.cdpUrl = options.cdpUrl ?? 'http://127.0.0.1:9223';
     this.fetch = options.fetch ?? globalThis.fetch;
-    // Emulated focus makes every tab look active, so clipboard input can land in the
-    // initial blank tab instead of the page the viewer is controlling.
+    // noDefaults keeps the viewer's browser settings; focus emulation, which it no longer
+    // prevents since playwright-core 1.66, is undone in nativeFocus.
     this.connect = options.connect ?? (url => chromium.connectOverCDP(url, { noDefaults: true }));
     this.setInterval = options.setInterval ?? globalThis.setInterval;
     this.clearInterval = options.clearInterval ?? globalThis.clearInterval;
@@ -210,22 +210,71 @@ export class BrowserSupervisor {
     }
   }
 
-  // The page the user is looking at: the one holding focus, else the visible tab. Background
-  // tabs report 'hidden', so a paste never lands in a tab nobody sees.
+  // Playwright 1.66 turns on emulated focus for every tab it attaches to, noDefaults or not, and
+  // every client that connects later (the agent's browser MCP) does it again (#627, #740). Emulated,
+  // every tab reports focus, and a paste lands in the first tab listed instead of the one being
+  // viewed. The setting belongs to the page, not to the client that set it: switched off here, the
+  // page reports the browser's real focus until the next client attaches, hence right before each
+  // read rather than once. Rejected: holding playwright-core at 1.65, because the agent runtime has
+  // moved on and its connection alone re-enables the emulation.
+  async nativeFocus(page) {
+    const session = await this.context.newCDPSession(page);
+    try {
+      await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    } finally {
+      await session.detach().catch(() => undefined);
+    }
+  }
+
+  // The page the user is looking at: the one holding focus, else the tab the viewer switched to
+  // last.
   async focusedTarget() {
     const pages = this.context?.pages?.() ?? [];
-    let fallback = null;
+    const unfocused = [];
     for (const page of pages) {
+      // Best effort: a page closing meanwhile still gets its frames read, which then fail as before.
+      await this.nativeFocus(page).catch(() => undefined);
       const frames = page.frames?.() ?? [page.mainFrame()];
       const states = await Promise.all(frames.map(frame =>
         frame.evaluate(readFrameSelection).catch(() => null)));
       const focused = states.findLastIndex(state => state?.focused);
       if (focused >= 0) return { page, state: states[focused] };
-      if (!fallback && states[0]?.visible) fallback = { page, state: states[0] };
+      unfocused.push({ page, state: states[0] });
     }
-    if (fallback) return fallback;
+    // No page holds focus: it is in the address bar, or the window has none. Background tabs can
+    // no longer be told apart by visibility: a Playwright 1.66 client keeps every tab 'visible'
+    // for as long as it is attached, and only the client that set that can undo it. Chromium
+    // lists its targets most recently active first, whatever the emulation says, so that order
+    // names the tab the viewer switched to. The visible tab remains the answer when it cannot
+    // be read.
+    const recent = await this.recentlyActive(unfocused).catch(() => null);
+    if (recent) return recent;
+    const visible = unfocused.find(entry => entry.state?.visible);
+    if (visible) return visible;
     if (pages[0]) return { page: pages[0], state: { text: '' } };
     throw new Error('Chromium did not expose a page for the clipboard');
+  }
+
+  async recentlyActive(entries) {
+    if (!entries.length) return null;
+    const response = await this.fetch(`${this.cdpUrl}/json/list`, { signal: AbortSignal.timeout(2_000) });
+    if (!response.ok) return null;
+    const order = (await response.json()).filter(target => target.type === 'page').map(target => target.id);
+    const ids = await Promise.all(entries.map(entry => this.targetIdOf(entry.page).catch(() => null)));
+    for (const id of order) {
+      const index = ids.indexOf(id);
+      if (index >= 0) return entries[index];
+    }
+    return null;
+  }
+
+  async targetIdOf(page) {
+    const session = await this.context.newCDPSession(page);
+    try {
+      return (await session.send('Target.getTargetInfo')).targetInfo.targetId;
+    } finally {
+      await session.detach().catch(() => undefined);
+    }
   }
 
   async paste(text) {

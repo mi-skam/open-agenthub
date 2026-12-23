@@ -22,12 +22,6 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
-    # Both CDP clients need native tab focus for clipboard targeting. Version
-    # 1.66.0 forces emulated focus even with noDefaults. Keep later releases eligible.
-    # https://github.com/open-agenthub/open-agenthub/issues/627
-    ignore:
-      - dependency-name: "playwright-core"
-        versions: ["1.66.0"]
     groups:
       npm:
         patterns: ["*"]

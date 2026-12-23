@@ -24,15 +24,30 @@ its own.
 
 ## Clipboard targeting needs native tab focus
 
-Keep the supervisor and browser MCP on playwright-core 1.65.1 for now. Either
-client can enable focus emulation for background tabs. Version 1.66.0 does so
-even with `noDefaults`, so the supervisor can select the initial blank tab
-before it reaches the visible editor. Waiting longer for browser startup or
-retrying the paste cannot restore native focus.
+Since 1.66, playwright-core enables focus emulation on every tab it attaches to, `noDefaults`
+or not, and every client that connects later does it again. Emulated, every tab reports focus
+and visibility, so the supervisor picked the initial blank tab and a paste vanished (#627). The
+agent runtime reached 1.66.1 first (#721); from the moment its browser MCP connected, the
+clipboard of a pod went to the wrong tab, while the browser-runtime test, connecting its own
+1.65 client as "the agent", stayed green (#740).
 
-Exclude only 1.66.0 from grouped updates (#627). A broader hold would hide
-potential fixes. Before adopting a later version, run the real clipboard test
-with both clients connected and check that the background tab stays hidden.
+The two halves of the emulation behave differently, measured with raw CDP on Chromium 161:
+focus belongs to the page, and the last `Emulation.setFocusEmulationEnabled` from any session
+wins; visibility is held by the session that turned the emulation on, until that session
+detaches. So the supervisor switches focus emulation off on each page right before it reads
+which frame has focus, and from then on the page reports the browser's real focus again. Once
+is not enough, because the next client to attach turns it back on. Visibility it cannot undo:
+with no frame focused (focus in the address bar), the supervisor takes the tab that Chromium
+lists first in `/json/list`, which is ordered by last activation, and only then the first
+visible tab.
+
+Rejected: holding playwright-core at 1.65 in both packages and excluding 1.66 from Dependabot
+(the #627 approach). The agent runtime already shipped 1.66.1, every later release would need
+the same hold, and the supervisor would still depend on a client it does not control. Also
+rejected: patching Playwright's bundled client, which every update would undo.
+
+The real clipboard test connects the agent side with the agent runtime's own playwright-core,
+so a version the agent runtime moves to is what the test exercises.
 
 ## A failed action does not end the browser MCP
 
