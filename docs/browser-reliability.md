@@ -86,3 +86,21 @@ status marks such a lease `Failed` with `pod_gone`, and the five-minute reconcil
 for the session list, which reads leases in bulk and does not ask the API server per session.
 If the API server cannot be reached, a status check keeps the recorded lease, because the session
 view and the browser proxy read the same status and should not fail with it.
+
+## JavaScript dialogs (#759)
+
+Both automation connections used to answer automatically. A listener in only one
+process still races the other. The long-lived supervisor owns the pending queue
+even when the agent reconnects. Its dialog events and accept/dismiss calls use
+the existing protocol binding for Page.javascriptDialogOpening and
+Page.handleJavaScriptDialog. Each answer names one random ID, so a delayed answer
+from another viewer cannot accept the next question. The viewer checks once a
+second over the authenticated control path. This avoids changing the VNC stream
+and permits a newly connected viewer to discover an existing prompt.
+
+An agent action can wait for JavaScript to resume. The MCP returns a pending
+notice on the opening event and probes once during slow actions in case the
+dialog predates the connection. The action can finish after the answer. Replaying
+it could submit a form twice. HTTP authentication uses a separate network
+challenge and stays outside this channel to avoid routing credentials through
+ordinary prompt text.

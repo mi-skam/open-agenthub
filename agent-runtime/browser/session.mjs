@@ -44,6 +44,9 @@ export class BrowserSession {
     browser.on('disconnected', () => { if (this.browser === browser) this.drop(); });
     this.browser = browser;
     this.endpoint = connection.cdpEndpoint;
+    // A second CDP client without a listener would auto-dismiss even while the
+    // supervisor is waiting for the viewer. Only the supervisor answers.
+    context.on('dialog', () => this.onDialog?.());
     this.context = context;
     this.page = context.pages().at(-1) ?? await context.newPage();
     this.#watch(this.page);

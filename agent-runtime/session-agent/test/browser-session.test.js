@@ -19,7 +19,7 @@ function fakeBrowser({ contexts = [fakeContext()], probe = async () => ({}) } = 
 }
 function fakeContext() {
   const page = { isClosed: () => false, on() {}, mainFrame() {}, async bringToFront() {} };
-  return { pages: () => [page], async newPage() { return page; } };
+  return { on() {}, pages: () => [page], async newPage() { return page; } };
 }
 function backendAt(endpoints) {
   return { calls: 0, async start() { return { cdpEndpoint: endpoints[Math.min(this.calls++, endpoints.length - 1)] }; } };

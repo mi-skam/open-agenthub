@@ -4,6 +4,7 @@ import {
   browserUrl, copyBrowserClipboard, copySharedBrowserClipboard, pasteBrowserClipboard,
   pasteSharedBrowserClipboard, resizeBrowserViewport, sharedBrowserUrl
 } from '../api.js'
+import BrowserDialog from './BrowserDialog.vue'
 import { openBrowserPopout } from '../lib/browser-popout.js'
 import { attachBrowserClipboard } from '../lib/browser-clipboard.js'
 import { watchResume } from '../lib/reconnect.js'
@@ -256,6 +257,8 @@ onBeforeUnmount(() => {
       <button v-if="!standalone && !poppedOut" type="button" @click="popOut()">Pop out</button>
     </div>
     <div v-show="!poppedOut" ref="host" class="browser-canvas" data-browser-canvas></div>
+    <BrowserDialog v-if="canWrite && !poppedOut && phase === 'Running' && connectionState === 'connected'"
+      :key="session.id" :session-id="session.id" :shared-token="sharedToken" />
     <div v-if="poppedOut" class="browser-overlay">
       <strong>Browser is open in another window.</strong>
       <button type="button" @click="bringBack">Bring back</button>

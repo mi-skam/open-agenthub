@@ -9,6 +9,7 @@ vi.mock('../api.js', async importOriginal => {
   const actual = await importOriginal()
   return {
     ...actual,
+    browserDialog: vi.fn().mockResolvedValue({ pending: null }),
     api: {
       ...actual.api,
       sessionFileCapabilities: vi.fn().mockResolvedValue({ limits: { presentationPollMilliseconds: 60_000 } }),
