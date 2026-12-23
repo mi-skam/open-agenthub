@@ -78,24 +78,36 @@ function findJsonl(dir) {
   return null
 }
 
+// Asynchronous on purpose: the mock model answers from this process, and a synchronous child
+// would block the event loop it needs, so the CLI waits for an answer that never comes.
+function runCli(command, args, options) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { ...options, stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', c => { stderr += c })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 120000)
+    child.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`${path.basename(command)} exited ${code}: ${stderr.slice(-600)}`)) })
+  })
+}
+
 // ---- the real CLIs write their transcripts ---------------------------------------------------
 const codexHome = path.join(root, 'codex-home')
 const work = path.join(root, 'work')
 fs.mkdirSync(path.join(codexHome, '.codex'), { recursive: true })
 fs.mkdirSync(work)
 execFileSync('git', ['init', '-q', work])
-execFileSync(path.join(bin, 'codex'), ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--json',
+await runCli(path.join(bin, 'codex'), ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--json',
   '-c', 'model_provider="proof"', '-c', 'model_providers.proof.name="proof"',
   '-c', `model_providers.proof.base_url="${base}/v1"`, '-c', 'model_providers.proof.wire_api="responses"',
   '-c', 'model_providers.proof.env_key="CODEX_API_KEY"', '-c', 'model_providers.proof.supports_websockets=false',
   '-m', 'gpt-5.4', 'Say something.'],
-{ cwd: work, env: { PATH: process.env.PATH, HOME: codexHome, CODEX_HOME: path.join(codexHome, '.codex'), CODEX_API_KEY: 'proof-key' }, stdio: 'pipe', timeout: 120000 })
+{ cwd: work, env: { PATH: process.env.PATH, HOME: codexHome, CODEX_HOME: path.join(codexHome, '.codex'), CODEX_API_KEY: 'proof-key' } })
 const rollout = findJsonl(path.join(codexHome, '.codex', 'sessions'))
 
 const claudeHome = path.join(root, 'claude-home')
 fs.mkdirSync(claudeHome)
-execFileSync(path.join(bin, 'claude'), ['-p', 'Say something.'],
-  { cwd: work, env: { PATH: process.env.PATH, HOME: claudeHome, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: 'proof-key', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, stdio: 'pipe', timeout: 120000 })
+await runCli(path.join(bin, 'claude'), ['-p', 'Say something.'],
+  { cwd: work, env: { PATH: process.env.PATH, HOME: claudeHome, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: 'proof-key', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } })
 const claudeTranscript = findJsonl(path.join(claudeHome, '.claude', 'projects'))
 console.log(`codex rollout:     ${rollout}`)
 console.log(`claude transcript: ${claudeTranscript}`)
