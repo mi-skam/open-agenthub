@@ -77,6 +77,15 @@ describe('terminal fit/resize stability', () => {
     globalThis.cancelAnimationFrame = () => {}
   })
 
+  // #748: xterm turns only http(s) OSC 8 uris into links while no handler allows more (pinned in
+  // lib/terminal-links.test.js). A javascript: link opened through its default handler would run
+  // in a popup on the app's origin.
+  it('keeps non-http terminal links switched off', async () => {
+    const wrapper = await mountRunningPane()
+    expect(mocks.terminals[0].options.linkHandler?.allowNonHttpProtocols).not.toBe(true)
+    wrapper.unmount()
+  })
+
   // #520: a handshake the path held (a starved replica behind the ingress) never opened and never
   // closed, and the pane only retries from onclose, so it stayed "disconnected" until a reload.
   it('gives up on a handshake that never completes and connects again', async () => {
