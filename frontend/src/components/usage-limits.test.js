@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     eeDeleteGroup: vi.fn(),
     eeGroupMembers: vi.fn(),
     eeAddGroupMember: vi.fn(),
+    eeGroupMemberCandidates: vi.fn(),
     eeRemoveGroupMember: vi.fn(),
     adminGetAllowedAgents: vi.fn(),
     adminSetAllowedAgents: vi.fn()
@@ -225,6 +226,51 @@ describe('AdminLimitsView', () => {
     await wrapper.get('[data-remove-member="bob"]').trigger('click')
     await flushPromises()
     expect(mocks.api.eeRemoveGroupMember).toHaveBeenCalledWith('agenthub:devs', 'bob')
+  })
+
+  it('suggests signed-in users by name or email, shows members unpickable, and adds the pick by keyboard (#753)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mocks.api.eeListGroups.mockResolvedValue([{ name: 'agenthub:devs', role: null, memberCount: 1 }])
+      const group = { name: 'agenthub:devs', displayName: 'devs', managed: true, members: [{ owner: 'alice', displayName: 'Alice Smith' }], idpMembers: [] }
+      mocks.api.eeGroupMembers.mockResolvedValue(group)
+      mocks.api.eeGroupMemberCandidates.mockImplementation(async (key, query) => [
+        { owner: 'alice', email: 'alice@example.com', displayName: 'Alice Smith', member: true },
+        { owner: 'ajones', email: 'a.jones@example.com', displayName: 'Ann Jones', member: false }
+      ].filter(c => !query || `${c.owner} ${c.email} ${c.displayName}`.toLowerCase().includes(query.toLowerCase())))
+      mocks.api.eeAddGroupMember.mockResolvedValue({ ...group, members: [...group.members, { owner: 'ajones', displayName: 'Ann Jones' }] })
+      const wrapper = mount(AdminLimitsView, { attachTo: document.body })
+      await flushPromises()
+      await wrapper.get('[data-group-members-toggle="agenthub:devs"]').trigger('click')
+      await flushPromises()
+      expect(mocks.api.eeGroupMemberCandidates).toHaveBeenCalledWith('agenthub:devs', '')
+
+      const input = wrapper.get('[data-new-member]')
+      await input.setValue('example')
+      await vi.advanceTimersByTimeAsync(250)
+      await flushPromises()
+      expect(mocks.api.eeGroupMemberCandidates).toHaveBeenLastCalledWith('agenthub:devs', 'example')
+      const options = wrapper.findAll('[data-recipient-option]')
+      expect(options.map(o => o.text())).toEqual([
+        'Alice Smithalice · alice@example.com · already a member',
+        'Ann Jonesajones · a.jones@example.com'
+      ])
+      expect(options[0].attributes('aria-disabled')).toBe('true')
+      // A click on an existing member picks nothing.
+      await options[0].trigger('click')
+      expect(input.attributes('data-recipient-selected')).toBeUndefined()
+
+      // ArrowDown skips the member; Enter picks, a second Enter adds.
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(input.attributes('aria-activedescendant')).toBe(options[1].attributes('id'))
+      await input.trigger('keydown', { key: 'Enter' })
+      expect(input.attributes('data-recipient-selected')).toBe('ajones')
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(mocks.api.eeAddGroupMember).toHaveBeenCalledWith('agenthub:devs', 'ajones')
+      expect(wrapper.get('[data-group-member="ajones"]').text()).toContain('Ann Jones')
+      wrapper.unmount()
+    } finally { vi.useRealTimers() }
   })
 
   it('shows IdP members read-only and deletes an AgentHub group', async () => {

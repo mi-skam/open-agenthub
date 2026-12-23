@@ -12,8 +12,10 @@ import { computed, ref, useId, watch } from 'vue'
 
 const props = defineProps({
   query: { type: String, default: '' },
-  // [{ value, label, detail?, key? }] — value is what Add sends (username or group name). key
-  // tells apart a person and a group that share a value, both offered in one list (#630).
+  // [{ value, label, detail?, key?, disabled? }] — value is what Add sends (username or group
+  // name). key tells apart a person and a group that share a value, both offered in one list
+  // (#630). A disabled option is shown but cannot be picked: the group dialog lists existing
+  // members that way (#753), so the admin sees why a name does not take.
   options: { type: Array, default: () => [] },
   selected: { type: Object, default: null },
   inputLabel: { type: String, required: true },
@@ -55,10 +57,12 @@ function choose(option) {
   active.value = -1
 }
 function move(step) {
-  if (!props.options.length) return
-  if (!open.value) { open.value = true; active.value = step > 0 ? 0 : props.options.length - 1; return }
   const count = props.options.length
-  active.value = active.value < 0 ? (step > 0 ? 0 : count - 1) : (active.value + step + count) % count
+  if (!props.options.some(option => !option.disabled)) return
+  open.value = true
+  let next = active.value < 0 ? (step > 0 ? 0 : count - 1) : (active.value + step + count) % count
+  while (props.options[next].disabled) next = (next + step + count) % count
+  active.value = next
 }
 function onKeydown(event) {
   if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
@@ -66,7 +70,7 @@ function onKeydown(event) {
   else if (event.key === 'Enter') {
     event.preventDefault()
     // Enter on a highlighted suggestion selects it; a second Enter shares, like the Add button.
-    if (shown.value && active.value >= 0) choose(props.options[active.value])
+    if (shown.value && active.value >= 0 && !props.options[active.value].disabled) choose(props.options[active.value])
     else emit('submit')
   } else if (event.key === 'Escape' && shown.value) {
     // Only the list closes; the dialog stays open, so the event goes no further.
@@ -90,8 +94,9 @@ function onBlur() { open.value = false; active.value = -1 }
          before the click lands. -->
     <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options">
       <li v-for="(option, index) in options" :id="optionId(index)" :key="option.key || option.value" role="option"
-        :aria-selected="index === active ? 'true' : 'false'" :class="{ active: index === active }"
-        data-recipient-option @mousedown.prevent @mousemove="active = index" @click="choose(option)">
+        :aria-selected="index === active ? 'true' : 'false'" :aria-disabled="option.disabled ? 'true' : undefined"
+        :class="{ active: index === active, disabled: option.disabled }" data-recipient-option
+        @mousedown.prevent @mousemove="option.disabled || (active = index)" @click="option.disabled || choose(option)">
         <span class="label">{{ option.label }}</span><span v-if="option.detail" class="detail">{{ option.detail }}</span>
       </li>
     </ul>
@@ -111,5 +116,9 @@ function onBlur() { open.value = false; active.value = -1 }
 }
 .options li { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; cursor: pointer; font-size: 13px; color: var(--text); }
 .options li.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+.options li.disabled { cursor: default; color: var(--muted-3); }
+/* Touch needs 44 px rows (WCAG 2.5.5); a mouse does not, and the taller rows would show fewer
+   suggestions in the same 220 px. */
+@media (pointer: coarse) { .options li { min-height: 44px; align-items: center; } }
 .detail { font-size: 11px; color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

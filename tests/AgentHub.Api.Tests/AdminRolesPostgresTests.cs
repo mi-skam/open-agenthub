@@ -272,6 +272,41 @@ public class AdminRolesPostgresTests
     }
 
     [PostgreSqlFact]
+    public async Task MemberCandidates_MatchNameAndEmail_MarkMembers_AndAreAdminOnly()
+    {
+        await using var db = await AdminRolesDatabase.CreateAsync();
+        await db.SignInAsync("root", "carol");
+        await db.Users.RecordLoginAsync("alice", "alice.smith@example.com", "Alice Smith");
+        await db.Users.RecordLoginAsync("bob", "b.jones@example.com", "Robert Jones");
+        await db.Users.RecordLoginAsync("under_score", "u@example.com", "Under Score");
+        await db.Groups.ReplaceGroupsAsync("carol", ["finance"]);
+        var access = db.Access("root", licensed: true);
+        var controller = db.GroupController(access, "root");
+        var key = GroupClaims.ManagedKey("finance");
+        await db.Groups.CreateManagedGroupAsync(key, "root");
+        await db.Groups.AddManagedMemberAsync(key, "alice", "root");
+
+        async Task<List<UsageAdminController.MemberCandidate>> Find(string? query)
+            => Assert.IsAssignableFrom<IEnumerable<UsageAdminController.MemberCandidate>>(
+                Assert.IsType<OkObjectResult>(await controller.MemberCandidates(key, query, default)).Value).ToList();
+
+        // By display name (not a prefix), by email, case-insensitively; members are marked.
+        Assert.Equal([("bob", false)], (await Find("JONES")).Select(c => (c.Owner, c.Member)));
+        Assert.Equal([("alice", true)], (await Find("smith@")).Select(c => (c.Owner, c.Member)));
+        Assert.Equal("Alice Smith", (await Find("alice")).Single().DisplayName);
+        // A LIKE wildcard in the query is a plain character, not "any one character".
+        Assert.Equal(["under_score"], (await Find("_")).Select(c => c.Owner));
+        Assert.Empty(await Find("%"));
+        // No text lists the most recently active, so the picker has suggestions on focus.
+        Assert.Equal(5, (await Find("")).Count);
+
+        // IdP groups take their members from the provider; non-admins and unknown groups get nothing.
+        Assert.IsType<NotFoundResult>(await controller.MemberCandidates("finance", "a", default));
+        Assert.IsType<NotFoundResult>(await controller.MemberCandidates("agenthub:ghost", "a", default));
+        Assert.IsType<ForbidResult>(await db.GroupController(access, "carol").MemberCandidates(key, "a", default));
+    }
+
+    [PostgreSqlFact]
     public async Task DeletingAnAgentHubGroup_RevokesItsGrants_AndNeverTheLastAdmin()
     {
         await using var db = await AdminRolesDatabase.CreateAsync();

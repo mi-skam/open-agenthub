@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { errorText } from '../lib/errors.js'
 import { agentOptions } from '../lib/agent.js'
 import { isLicenseError } from '../lib/license.js'
 import { formatCost } from '../lib/usage.js'
 import LicenseGate from './LicenseGate.vue'
+import RecipientPicker from './RecipientPicker.vue'
 import { groupLabel, groupName, groupSource, isAgentHubGroup } from '../lib/groups.js'
 
 defineProps({ embedded: { type: Boolean, default: false } })
@@ -110,6 +111,8 @@ const newManaged = ref('')
 const openGroup = ref('')
 const members = ref(null)
 const newMember = ref('')
+const memberChoice = ref(null)
+const candidates = ref([])
 
 async function createGroup() {
   const name = newManaged.value.trim()
@@ -136,9 +139,34 @@ async function deleteGroup(g) {
 
 async function toggleMembers(key, open = openGroup.value !== key) {
   if (!open) { openGroup.value = ''; members.value = null; return }
-  openGroup.value = key; members.value = null; newMember.value = ''
+  openGroup.value = key; members.value = null; newMember.value = ''; memberChoice.value = null; candidates.value = []
   try { members.value = await api.eeGroupMembers(key) } catch (e) { fail(e) }
+  if (members.value?.managed) findCandidates()
 }
+
+// Type-ahead over signed-in users (#753), by name, username or email. Existing members come back
+// marked and are listed but not pickable, so the admin sees why a name does not take. Each answer
+// carries its sequence number: a slow reply for "al" must not replace the list for "alice".
+let candidateSeq = 0
+let candidateTimer = null
+async function findCandidates() {
+  clearTimeout(candidateTimer)
+  const seq = ++candidateSeq
+  const key = openGroup.value
+  try {
+    const rows = await api.eeGroupMemberCandidates(key, newMember.value.trim())
+    if (seq === candidateSeq && key === openGroup.value) candidates.value = Array.isArray(rows) ? rows : []
+  } catch { /* the picker keeps free entry; Add reports what went wrong */ }
+}
+watch(newMember, () => { clearTimeout(candidateTimer); candidateTimer = setTimeout(findCandidates, 200) })
+onBeforeUnmount(() => clearTimeout(candidateTimer))
+const candidateOptions = computed(() => candidates.value.map(c => ({
+  value: c.owner,
+  label: c.displayName || c.owner,
+  detail: [c.displayName && c.displayName !== c.owner ? c.owner : '', c.email, c.member ? 'already a member' : '']
+    .filter(Boolean).join(' · '),
+  disabled: c.member
+})))
 
 async function memberChange(action) {
   busy.value = true; error.value = ''
@@ -153,13 +181,17 @@ async function memberChange(action) {
 }
 
 async function addMember() {
-  const owner = newMember.value.trim()
-  if (!owner) { error.value = 'Enter a username.'; return }
+  // A pick names the user exactly; typed text without one is still taken as a username.
+  const owner = memberChoice.value?.value || newMember.value.trim()
+  if (!owner) { error.value = 'Enter a name, username or email and pick a user.'; return }
   await memberChange(() => api.eeAddGroupMember(openGroup.value, owner))
-  if (!error.value) newMember.value = ''
+  if (!error.value) { newMember.value = ''; memberChoice.value = null; findCandidates() }
 }
 
-const removeMember = owner => memberChange(() => api.eeRemoveGroupMember(openGroup.value, owner))
+async function removeMember(owner) {
+  await memberChange(() => api.eeRemoveGroupMember(openGroup.value, owner))
+  findCandidates()
+}
 
 function limitTarget(l) {
   return l.scope === 'group' ? groupLabel(l.target) : l.target
@@ -237,7 +269,9 @@ async function saveAllowedAgents() {
               </div>
               <p v-if="!members.members.length" class="muted">No members yet.</p>
               <div class="rowline">
-                <input v-model="newMember" class="grow" placeholder="username of someone who has signed in" data-new-member @keydown.enter="addMember" />
+                <RecipientPicker v-model:query="newMember" v-model:selected="memberChoice" :options="candidateOptions"
+                  input-label="User to add" list-label="Users who have signed in" placeholder="Name, username or email…"
+                  open-on-focus data-new-member @submit="addMember" />
                 <button class="sm" :disabled="busy" data-add-member @click="addMember">Add member</button>
               </div>
               <p class="muted small">Deleting the group also removes its role, limit and every share made with it.</p>

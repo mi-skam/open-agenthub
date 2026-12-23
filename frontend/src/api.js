@@ -292,6 +292,7 @@ export const api = {
   eeCreateGroup: name => req('POST', '/ee/admin/groups', { name }),
   eeDeleteGroup: group => req('DELETE', `/ee/admin/groups/${encodeURIComponent(group)}`),
   eeGroupMembers: group => req('GET', `/ee/admin/groups/${encodeURIComponent(group)}/members`),
+  eeGroupMemberCandidates: (group, query) => req('GET', `/ee/admin/groups/${encodeURIComponent(group)}/candidates?query=${encodeURIComponent(query || '')}`),
   eeAddGroupMember: (group, owner) => req('PUT', `/ee/admin/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(owner)}`),
   eeRemoveGroupMember: (group, owner) => req('DELETE', `/ee/admin/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(owner)}`),
   // Effective allowlist for session selectors (empty store expands to all agents server-side).
