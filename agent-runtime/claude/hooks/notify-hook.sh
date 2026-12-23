@@ -27,7 +27,20 @@ body="$(printf '%s' "$payload" | "$NODE_BIN" -e '
     let msg = p.message || "The agent is waiting for your reply.";
     try {
       const fs = require("fs");
-      const lines = fs.readFileSync(p.transcript_path, "utf8").trim().split("\n");
+      const path = require("path");
+      // Only a file under $HOME, judged by where links lead: the text read here is posted to
+      // the chat of the owner, and a payload path out of the home (`..`, a planted symlink to a
+      // mounted secret) would relay a file nobody chose to share. turn-notify-hook.mjs does the
+      // same for Codex and Cursor.
+      const home = fs.realpathSync(process.env.HOME || "/");
+      const file = fs.realpathSync(p.transcript_path);
+      if (home === path.parse(home).root || !path.isAbsolute(p.transcript_path) || !file.startsWith(home + path.sep)) throw 0;
+      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      let lines;
+      try {
+        if (!fs.fstatSync(fd).isFile()) throw 0;
+        lines = fs.readFileSync(fd, "utf8").trim().split("\n");
+      } finally { fs.closeSync(fd); }
       for (let i = lines.length - 1; i >= 0; i--) {
         let e; try { e = JSON.parse(lines[i]); } catch { continue; }
         if (e.type === "assistant" && e.message && Array.isArray(e.message.content)) {

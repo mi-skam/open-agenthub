@@ -146,7 +146,7 @@ test('replaces the generic message with the last assistant text from transcript_
   try {
     const { code } = await runHook(
       { message: 'Claude is waiting for your input', notification_type: 'idle_prompt', transcript_path: transcript },
-      { AGENTHUB_CALLBACK_URL: server.url, AGENTHUB_CALLBACK_TOKEN: 'tok' }
+      { AGENTHUB_CALLBACK_URL: server.url, AGENTHUB_CALLBACK_TOKEN: 'tok', HOME: dir }
     );
     assert.equal(code, 0);
     assert.equal(server.requests.length, 1);
@@ -168,6 +168,30 @@ test('keeps the notification message when transcript_path cannot be read', async
     assert.equal(server.requests[0].body.message, 'Claude is waiting for your input');
   } finally {
     await server.close();
+  }
+});
+
+test('reads no transcript_path outside $HOME, directly, through `..` or through a symlink', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-notify-home-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-notify-outside-'));
+  const secret = path.join(outside, 'secret.jsonl');
+  fs.writeFileSync(secret, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'not for the chat' }] } }) + '\n');
+  fs.symlinkSync(secret, path.join(home, 'link.jsonl'));
+  const server = await startCallbackServer();
+  try {
+    for (const transcriptPath of [secret, path.join(home, '..', path.basename(outside), 'secret.jsonl'), path.join(home, 'link.jsonl')]) {
+      await runHook(
+        { message: 'Claude is waiting for your input', notification_type: 'idle_prompt', transcript_path: transcriptPath },
+        { AGENTHUB_CALLBACK_URL: server.url, AGENTHUB_CALLBACK_TOKEN: 'tok', HOME: home }
+      );
+    }
+    assert.deepEqual(server.requests.map(r => r.body.message), Array(3).fill('Claude is waiting for your input'));
+  } finally {
+    await server.close();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
 
