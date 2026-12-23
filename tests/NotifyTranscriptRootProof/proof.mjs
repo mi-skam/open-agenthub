@@ -156,7 +156,9 @@ for (const row of rows) {
     ? row.relayed === (row.hook.startsWith('claude') ? ANSWER.claude : ANSWER.codex)
     : !row.relayed.includes(SECRET)
   if (!expected) failed++
-  console.log(`${expected ? 'PASS' : 'FAIL'}  ${row.hook.padEnd(34)} ${row.case.padEnd(8)} relayed: ${row.relayed}`)
+  // The relayed text is whatever the hook read from a file: one line each, so it cannot forge a PASS line.
+  const relayed = String(row.relayed).replace(/[\r\n]+/g, ' ').replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ')
+  console.log(`${expected ? 'PASS' : 'FAIL'}  ${row.hook.padEnd(34)} ${row.case.padEnd(8)} relayed: ${relayed}`)
 }
 console.log(failed ? `${failed} FAILED` : 'ALL PASS')
 process.exit(failed ? 1 : 0)
