@@ -24,7 +24,7 @@ const mountOptions = { global: { stubs: { RepoPicker: RepoPickerStub } } }
 const baseSession = {
   id: 's1', title: 'Existing', mode: 'Autonomous', agent: 'Claude', authMode: 'Subscription',
   policy: { allowedTools: ['Read'], allowedMcpTools: [], allowedCommands: [] },
-  repos: [], cpu: '500m', memory: '1Gi'
+  repos: [], cpu: '500m', memory: '1Gi', prompt: 'Do the task'
 }
 
 describe('agent-aware session dialogs', () => {
@@ -484,10 +484,104 @@ describe('agent-aware session dialogs', () => {
     const field = wrapper.get('[data-system-prompt]')
     expect(field.element.value).toBe('be terse')
     expect(field.attributes('readonly')).toBeDefined()
-    expect(wrapper.text()).toContain('Fixed by the CronJob spec')
+    expect(wrapper.text()).toContain('Fixed for a scheduled session — duplicate the session to change it.')
     await wrapper.get('[data-submit]').trigger('click')
     // The backend rejects the field for scheduled sessions; sending it would turn a rename into a 400.
     expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('systemPrompt')
+  })
+
+  it('shows a scheduled session’s task editable and sends it only when changed (#724)', async () => {
+    const wrapper = mount(EditSessionDialog, {
+      props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Summarise the night' }, projects: [] },
+      ...mountOptions
+    })
+    const field = wrapper.get('[data-edit-task]')
+    expect(field.element.value).toBe('Summarise the night')
+    expect(field.attributes('readonly')).toBeUndefined()
+    expect(wrapper.get('[data-edit-task-hint]').text()).toBe('Applies from the next scheduled run; a run in progress keeps its task.')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('prompt')
+
+    await field.setValue('   ')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-edit-task-hint]').text()).toBe('A scheduled session needs a task.')
+
+    await field.setValue('Summarise the week')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[1][1]).toMatchObject({ prompt: 'Summarise the week' })
+  })
+
+  it('does not send back a task that changed elsewhere while the dialog was open (#728)', async () => {
+    const session = { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Task A' }
+    const wrapper = mount(EditSessionDialog, { props: { session, projects: [] }, ...mountOptions })
+    // The app's periodic refresh: same id, new task from another tab or an MCP client.
+    await wrapper.setProps({ session: { ...session, prompt: 'Task B' } })
+    expect(wrapper.get('[data-edit-task]').element.value).toBe('Task B')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[0][1]).not.toHaveProperty('prompt')
+    expect(wrapper.find('[data-edit-task-conflict]').exists()).toBe(false)
+  })
+
+  it('asks before overwriting a task changed elsewhere while it was being edited (#728)', async () => {
+    const session = { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Task A' }
+    const wrapper = mount(EditSessionDialog, { props: { session, projects: [] }, ...mountOptions })
+    await wrapper.get('[data-edit-task]').setValue('Mine')
+    await wrapper.setProps({ session: { ...session, prompt: 'Task B' } })
+    expect(wrapper.get('[data-edit-task]').element.value).toBe('Mine')
+    expect(wrapper.get('[data-edit-task-conflict]').attributes('role')).toBe('alert')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-edit-task-keep]').trigger('click')
+    expect(wrapper.find('[data-edit-task-conflict]').exists()).toBe(false)
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[0][1]).toMatchObject({ prompt: 'Mine' })
+
+    await wrapper.setProps({ session: { ...session, prompt: 'Task C' } })
+    await wrapper.get('[data-edit-task-take]').trigger('click')
+    expect(wrapper.get('[data-edit-task]').element.value).toBe('Task C')
+    expect(wrapper.find('[data-edit-task-conflict]').exists()).toBe(false)
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.updateSession.mock.calls[1][1]).not.toHaveProperty('prompt')
+  })
+
+  it('shows no task field when editing an interactive session', () => {
+    const wrapper = mount(EditSessionDialog, { props: { session: { ...baseSession, mode: 'Interactive', prompt: 'hello' }, projects: [] }, ...mountOptions })
+    expect(wrapper.find('[data-edit-task]').exists()).toBe(false)
+  })
+
+  it('prefills a duplicate’s task as an editable field and requires it for an unattended copy (#724)', async () => {
+    const wrapper = mount(DuplicateSessionDialog, {
+      props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *', prompt: 'Summarise the night' }, projects: [] }
+    })
+    const field = wrapper.get('[data-duplicate-task]')
+    expect(field.element.value).toBe('Summarise the night')
+    await field.setValue('')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-duplicate-task-missing]').exists()).toBe(true)
+    await field.setValue('Summarise the week')
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.duplicateSession).toHaveBeenCalledWith('s1', expect.objectContaining({ prompt: 'Summarise the week' }))
+  })
+
+  it('says what each kind of copy does with its task and links the hint to the field (#728)', async () => {
+    const scheduled = mount(DuplicateSessionDialog, { props: { session: { ...baseSession, mode: 'Scheduled', schedule: '0 6 * * *',
+      timeZone: 'Etc/UTC', nextRunAt: '2026-12-23T06:00:00Z', prompt: 'x' }, projects: [] } })
+    expect(scheduled.get('[data-duplicate-task]').attributes('aria-describedby')).toBe(scheduled.get('[data-duplicate-task-hint]').attributes('id'))
+    expect(scheduled.get('[data-duplicate-task-hint]').text()).toMatch(/^The copy is a second recurring session: it runs this task on the same schedule, next /)
+    expect(mount(DuplicateSessionDialog, { props: { session: baseSession, projects: [] } }).get('[data-duplicate-task-hint]').text())
+      .toBe('The copy starts working on this task as soon as you duplicate.')
+    expect(mount(DuplicateSessionDialog, { props: { session: { ...baseSession, mode: 'Interactive' }, projects: [] } }).get('[data-duplicate-task-hint]').text())
+      .toBe('Sent as the first message when the copy starts; leave empty for none.')
+    const empty = mount(DuplicateSessionDialog, { props: { session: { ...baseSession, prompt: '' }, projects: [] } })
+    expect(empty.get('[data-duplicate-task-hint]').text()).toBe('The copy needs a task: it runs without anyone there to ask.')
+  })
+
+  it('lets an interactive duplicate drop its first message', async () => {
+    const wrapper = mount(DuplicateSessionDialog, { props: { session: { ...baseSession, mode: 'Interactive', prompt: 'hello' }, projects: [] } })
+    await wrapper.get('[data-duplicate-task]').setValue('')
+    expect(wrapper.get('[data-submit]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-submit]').trigger('click')
+    expect(mocks.api.duplicateSession).toHaveBeenCalledWith('s1', expect.objectContaining({ prompt: '' }))
   })
 
   it('carries the system prompt into a duplicate and lets it be edited first', async () => {

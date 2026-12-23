@@ -28,6 +28,16 @@ public class McpSessionHandoffTests
     }
 
     [Fact]
+    public async Task SessionUpdateForwardsAScheduledSessionsTask()
+    {
+        var svc = new FakeSessions();
+        await Tools(svc).UpdateSession("sess-1", prompt: "Summarise the night");
+        Assert.Equal("alice", svc.UpdateOwner);
+        Assert.Equal("Summarise the night", svc.LastUpdate!.Prompt);
+        Assert.Null(svc.LastUpdate.Schedule);
+    }
+
+    [Fact]
     public async Task SessionCreate_PassesPromptAndSystemPromptAndReturnsTheUrl()
     {
         var svc = new FakeSessions();

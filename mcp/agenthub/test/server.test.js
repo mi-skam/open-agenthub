@@ -88,3 +88,11 @@ test('agenthub MCP takes the credential selection as text and lists credentials 
   // The listing is not a session record; the allowlist would empty it.
   assert.doesNotMatch(server, /sanitizeSession\(await client\.credentials/);
 });
+
+test('agenthub MCP session_update takes a scheduled session\'s task with session_create\'s cap (#724)', () => {
+  const server = fs.readFileSync(path.join(root, 'server.mjs'), 'utf8');
+  const tool = server.slice(server.indexOf("register('session_update'"), server.indexOf("register('account_status'"));
+  assert.match(tool, /prompt: z\.string\(\)\.min\(1\)\.max\(100_000\)\.optional\(\)/);
+  assert.match(server, /prompt: z\.string\(\)\.max\(100_000\)\.optional\(\)/);
+  assert.match(tool, /client\.update\(sessionId, body\)/);
+});

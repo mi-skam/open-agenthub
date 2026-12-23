@@ -2049,6 +2049,46 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         }
     }
 
+    /// <summary>
+    /// Writes a scheduled session's new task into its CronJob template (#724). The variable's
+    /// position is read from the template and pinned by its resourceVersion, so a secret sync that
+    /// rewrote the variable block in between cannot make this replace another variable; the patch
+    /// is then read and tried again, like <see cref="RefreshScheduledSecretEnvAsync"/>.
+    /// </summary>
+    private async Task PatchScheduledPromptAsync(string id, string prompt, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            V1CronJob cron;
+            try { cron = await _k8s.BatchV1.ReadNamespacedCronJobAsync($"session-{id}", _opts.Namespace, cancellationToken: ct); }
+            catch (k8s.Autorest.HttpOperationException e) when (e.Response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            { throw new InvalidOperationException("The schedule of this session is missing. Recreate the session to change its task."); }
+            var operations = new List<object> {
+                new { op = "test", path = "/metadata/resourceVersion", value = cron.Metadata.ResourceVersion },
+                // "add" rather than "replace": an empty value can be left out of the stored object,
+                // and "replace" fails on a member that is not there.
+                new { op = "add", path = ScheduledTemplatePrompt.ValuePath(cron.Spec.JobTemplate.Spec.Template.Spec), value = prompt }
+            };
+            try
+            {
+                await _k8s.BatchV1.PatchNamespacedCronJobAsync(new V1Patch(KubernetesJson.Serialize(operations), V1Patch.PatchType.JsonPatch),
+                    cron.Metadata.Name, _opts.Namespace, cancellationToken: ct);
+                _log.LogInformation("Updated the task of schedule {Name}", cron.Metadata.Name);
+                return;
+            }
+            catch (k8s.Autorest.HttpOperationException e) when ((int)e.Response.StatusCode is 409 or 422 && attempt < 3)
+            {
+                continue;
+            }
+            // Nothing has been stored yet, so the owner can simply try again; a 500 would read as
+            // a fault of the hub.
+            catch (k8s.Autorest.HttpOperationException e) when ((int)e.Response.StatusCode is >= 400 and < 500)
+            {
+                throw new InvalidOperationException("The cluster refused to update this schedule's task. Nothing was changed; try again.", e);
+            }
+        }
+    }
+
     private async Task TryRefreshScheduledSecretEnvAsync(string id, CancellationToken ct)
     {
         // Not thrown: the store or project change the owner made has happened, and failing it over
@@ -2248,6 +2288,14 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         // Read off the record when a limit is reported, so it applies to the live session.
         if (req.AccountFailover is not null)
             rec.AccountFailover = AccountFailoverMode.Normalize(req.AccountFailover);
+
+        // Before the schedule: a template the task cannot be written into refuses the whole edit
+        // while nothing has changed yet.
+        if (req.Prompt is not null && req.Prompt != rec.Prompt)
+        {
+            await PatchScheduledPromptAsync(id, req.Prompt, ct);
+            rec.Prompt = req.Prompt;
+        }
 
         if (req.Schedule is not null || req.TimeZone is not null)
         {

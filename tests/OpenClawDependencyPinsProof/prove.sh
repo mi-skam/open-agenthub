@@ -38,7 +38,7 @@ STEPS
 "$T/proot" -0 -r "$R" -b /etc/resolv.conf -w / /bin/sh /tmp/openclaw-pins/apply.sh
 scan after
 
-echo "== patched CLI: version, backup create --verify, archive extraction"
+echo "== patched CLI: version, backup create --verify, archive extraction, SDK streamable HTTP"
 H="$W/home"; mkdir -p "$H/.openclaw/workspace" "$H/out" "$W/extract-ok" "$W/extract-link"
 echo '{}' > "$H/.openclaw/openclaw.json"; echo note > "$H/.openclaw/workspace/note.md"
 node "$R$PKG/openclaw.mjs" --version
@@ -49,4 +49,5 @@ node "$SRC/tests/OpenClawDependencyPinsProof/extract-proof.mjs" "$R$PKG" "$W/tar
 mkdir -p "$W/link/package"; echo '{"name":"x","version":"1.0.0"}' > "$W/link/package/package.json"
 ln -sf /etc/passwd "$W/link/package/link"; tar czf "$W/link.tgz" -C "$W/link" package
 node "$SRC/tests/OpenClawDependencyPinsProof/extract-proof.mjs" "$R$PKG" "$W/link.tgz" "$W/extract-link"
+node "$SRC/tests/OpenClawDependencyPinsProof/sdk-http-proof.mjs" "$R$PKG"
 echo "MCP wiring: tests/OpenClawBuiltinMcpProof/run-local.sh <checkout> <scratch> $R/usr/local"

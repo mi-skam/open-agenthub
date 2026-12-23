@@ -509,7 +509,7 @@ public class SessionLocalTransferTests
         public Task<Stream?> OpenStateArchiveAsync(string o, string id, CancellationToken ct = default)
         {
             Calls.Add("read");
-            return Task.FromResult<Stream?>(o == Owner && id == SessionId ? new MemoryStream(State) : null);
+            return Task.FromResult<Stream?>(o == Owner && id == SessionId ? FixtureResponse.Open(State) : null);
         }
 
         public async Task<bool> ReplaceStateArchiveAsync(string o, string id, Stream content, long? contentLength, CancellationToken ct = default)

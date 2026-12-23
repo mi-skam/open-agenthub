@@ -123,10 +123,30 @@ public sealed class BrowserReconcileServiceTests
         public Task<BrowserLease?> GetByLeaseAsync(string leaseId, CancellationToken ct = default) => Task.FromResult(Item?.LeaseId == leaseId ? Item : null);
         public Task<IReadOnlyDictionary<string, BrowserLease>> ListBySessionsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) => Task.FromResult<IReadOnlyDictionary<string, BrowserLease>>(Item is not null && ids.Contains(Item.SessionId) ? new Dictionary<string, BrowserLease> { [Item.SessionId] = Item } : new Dictionary<string, BrowserLease>());
         public Task<IReadOnlyCollection<BrowserLease>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyCollection<BrowserLease>>(Item is null ? [] : [Item]);
-        public Task SetRunningAsync(string leaseId, string podIp, CancellationToken ct = default) { if (Item?.LeaseId == leaseId) Item = Item with { Phase = BrowserPhase.Running, PodIp = podIp }; return Task.CompletedTask; }
-        public Task SetFailedAsync(string leaseId, string code, CancellationToken ct = default) { if (Item?.LeaseId == leaseId) Item = Item with { Phase = BrowserPhase.Failed, FailureCode = code }; return Task.CompletedTask; }
-        public Task SetStoppingAsync(string leaseId, CancellationToken ct = default) { if (Item?.LeaseId == leaseId) Item = Item with { Phase = BrowserPhase.Stopping }; return Task.CompletedTask; }
-        public Task DeleteAsync(string leaseId, CancellationToken ct = default) { if (Item?.LeaseId == leaseId) Item = null; return Task.CompletedTask; }
+        public Task SetRunningAsync(string leaseId, string podIp, CancellationToken ct = default)
+        {
+            if (Item?.LeaseId == leaseId)
+                Item = Item with { Phase = BrowserPhase.Running, PodIp = podIp };
+            return Task.CompletedTask;
+        }
+        public Task SetFailedAsync(string leaseId, string code, CancellationToken ct = default)
+        {
+            if (Item?.LeaseId == leaseId)
+                Item = Item with { Phase = BrowserPhase.Failed, FailureCode = code };
+            return Task.CompletedTask;
+        }
+        public Task SetStoppingAsync(string leaseId, CancellationToken ct = default)
+        {
+            if (Item?.LeaseId == leaseId)
+                Item = Item with { Phase = BrowserPhase.Stopping };
+            return Task.CompletedTask;
+        }
+        public Task DeleteAsync(string leaseId, CancellationToken ct = default)
+        {
+            if (Item?.LeaseId == leaseId)
+                Item = null;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class ReconcileSessionStore(SessionRecord session) : ISessionStore

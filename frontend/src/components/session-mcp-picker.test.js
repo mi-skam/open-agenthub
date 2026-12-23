@@ -23,7 +23,7 @@ const servers = [
   { id: 'm3', name: 'org-docs', owner: '__org__', mine: false }
 ]
 const baseSession = {
-  id: 's1', title: 'Existing', mode: 'Autonomous', agent: 'Claude', authMode: 'Subscription',
+  id: 's1', title: 'Existing', mode: 'Autonomous', prompt: 'Do the task', agent: 'Claude', authMode: 'Subscription',
   policy: { allowedTools: ['Read'], allowedMcpTools: [], allowedCommands: [] },
   repos: [], cpu: '500m', memory: '1Gi'
 }

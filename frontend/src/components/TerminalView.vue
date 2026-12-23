@@ -39,6 +39,7 @@ import SessionAccount from './workspace/SessionAccount.vue'
 import SessionModelSwitch from './workspace/SessionModelSwitch.vue'
 import ProviderSwitch from './workspace/ProviderSwitch.vue'
 import SessionMenu from './workspace/SessionMenu.vue'
+import SessionTask from './SessionTask.vue'
 import AutoApproveToggle from './workspace/AutoApproveToggle.vue'
 import ComposerIconButton from './workspace/ComposerIconButton.vue'
 import { notify } from '../lib/toasts.js'
@@ -210,6 +211,8 @@ const shareOpen = ref(false)
 // the heuristics in lib/transcript.js because terminal output has no roles).
 const conversation = ref(null)
 const transcriptItems = computed(() => toTranscriptItems(conversation.value))
+// Loaded and nothing in it: the stopped notice must not point at a conversation "above" (#728 review).
+const conversationEmpty = computed(() => conversationVisible.value && conversation.value !== null && !transcriptItems.value.length)
 // What a live session with nothing written yet is doing, or '' once there is something to show
 // or the agent is up and waiting for a task. An autonomous run stays "starting" until its first
 // output: it has no idle prompt to invite a task at, so its empty conversation only means early.
@@ -1010,7 +1013,7 @@ function interruptWorkspaceAgent() {
           </template>
         </WorkspaceComposer>
         <div v-if="isStopped" class="session-input-state" data-session-input-state>
-          <SessionStoppedNotice :session="session" :shared-token="sharedToken" @resume="$emit('resume', $event)" @failure-details="problemsMenu?.open()" />
+          <SessionStoppedNotice :session="session" :shared-token="sharedToken" :conversation-empty="conversationEmpty" @resume="$emit('resume', $event)" @failure-details="problemsMenu?.open()" />
           <ConvertSessionCard v-if="showConvert" :session="session" @converted="onConverted" />
         </div>
       </div>
@@ -1129,12 +1132,18 @@ function interruptWorkspaceAgent() {
           <strong class="menu-title" role="heading" aria-level="2">{{ session.title }}</strong>
           <span class="menu-meta">
             <span class="st" :style="{ color: statusStyle(session).color }" :title="questionTooltip(session) || null" data-session-status>{{ sessionStatus(session) }}</span>
-            <span v-if="session.mode"> · {{ session.mode }}</span>
+            <span v-if="session.mode && session.mode !== sessionStatus(session)" data-menu-mode> · {{ session.mode }}</span>
             <span v-if="converted" class="converted" data-converted-from> ({{ converted }})</span>
             <span v-if="session.agent"> · {{ session.agent }}<template v-if="session.authMode"> / {{ authLabel(session.authMode) }}</template></span>
           </span>
           <span v-if="repoLabel" class="menu-meta mono">{{ repoLabel }}</span>
           <span v-if="session.schedule" class="menu-meta cron">▶ {{ session.schedule }} {{ session.timeZone || 'Etc/UTC' }}</span>
+          <!-- Two lines and its own Edit link (#728 review): on a phone the task pushed Edit session
+               below the menu's fold. -->
+          <SessionTask v-if="session.mode !== 'Interactive' && session.prompt" :text="session.prompt" :lines="2" class="menu-task">
+            <button v-if="session.mode === 'Scheduled' && capabilities.canManage" type="button" data-menu-closes data-task-edit
+              @click="$emit('edit', session.id)">Edit task</button>
+          </SessionTask>
           <span v-if="session.expiresAt" class="menu-meta expires" :class="{ soon: isExpiringSoon(session.expiresAt) }" data-expires-at
             :title="`Auto-delete ${session.autoDeleteFrom === 'start' ? 'after start' : 'after last activity'}`"><SessionIcon name="expiry" /> expires in {{ formatRemaining(session.expiresAt) }}</span>
           <span v-if="sharedToken" class="menu-meta shared" data-shared-info>Shared session<template v-if="session.accessRole"> · {{ session.accessRole }}</template><template v-if="session.sharedBy"> · shared by {{ session.sharedBy }}</template></span>
@@ -1283,6 +1292,7 @@ function interruptWorkspaceAgent() {
 .menu-secrets code { font-family: var(--mono); font-size: 11px; }
 .problems :deep(.panel) { max-width: min(320px, calc(100vw - 80px)); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-2); font-size: 11px; color: var(--muted-3); max-width: 300px; }
+.menu-task { margin: 2px 0; }
 .menu-title { font-family: var(--display); font-size: 13px; color: var(--strong); overflow-wrap: anywhere; }
 .menu-meta { overflow-wrap: anywhere; }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-radius: 8px; background: none; color: var(--text); font-size: 12px; text-align: left; white-space: nowrap; }

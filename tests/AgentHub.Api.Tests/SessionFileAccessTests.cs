@@ -116,6 +116,7 @@ public sealed class SessionFileAccessTests
         var result = Assert.IsType<FileStreamResult>(
             await controller.Content("s1", "f1", default));
 
+        await using var stream = result.FileStream;
         var disposition = controller.Response.Headers.ContentDisposition.ToString();
         Assert.StartsWith("inline", disposition, StringComparison.Ordinal);
         Assert.Contains("report.pdf", disposition, StringComparison.Ordinal);
@@ -294,7 +295,7 @@ public sealed class SessionFileAccessTests
             LastActor = actor;
             var name = ContentMimeType == "application/pdf" ? "report.pdf" : "shot.png";
             return Task.FromResult(new AgentHub.Api.Files.FileContentResult(
-                new MemoryStream([1, 2, 3]), null, ContentMimeType, name, 3));
+                FixtureResponse.Open([1, 2, 3]), null, ContentMimeType, name, 3));
         }
         public Task<SessionFilePresentation?> GetPresentationAsync(SessionFileActor actor, CancellationToken ct = default)
         {

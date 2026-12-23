@@ -15,6 +15,7 @@ import { secretIdsChange, secretOptions, secretSelectionFor, chosenSecrets, secr
 import SystemPromptField from './SystemPromptField.vue'
 import SessionResourceFields from './SessionResourceFields.vue'
 import { resourceForm, resourcePayload } from '../lib/resources.js'
+import { formatNextRun } from '../lib/schedule.js'
 
 const props = defineProps({ session: Object, projects: Array, embedded: { type: Boolean, default: false } })
 const emit = defineEmits(['close', 'duplicated'])
@@ -24,6 +25,7 @@ const resources = ref(resourceForm(null))
 const scheduled = computed(() => props.session.mode === 'Scheduled')
 const projectId = ref('')
 const systemPrompt = ref('')
+const task = ref('')
 const includeMcp = ref(true)
 const agentForm = ref({})
 const advOpen = ref(false)
@@ -42,10 +44,22 @@ const savedMcpServers = ref([])
 const selectedMcpIds = ref([])
 const busy = ref(false); const error = ref('')
 const automated = computed(() => props.session.mode !== 'Interactive')
+// An unattended copy starts on its task; the hub refuses one without, so the button says it first.
+const taskMissing = computed(() => automated.value && !task.value.trim())
+// What the copy does with the task, which differs by mode (#728 review): a scheduled copy is a second
+// recurring session, an autonomous one starts working the moment it is created.
+const taskHint = computed(() => {
+  if (taskMissing.value) return 'The copy needs a task: it runs without anyone there to ask.'
+  if (scheduled.value) return `The copy is a second recurring session: it runs this task on the same schedule${
+    props.session.nextRunAt ? `, next ${formatNextRun(props.session.nextRunAt, props.session.timeZone)}` : ''}.`
+  if (automated.value) return 'The copy starts working on this task as soon as you duplicate.'
+  return 'Sent as the first message when the copy starts; leave empty for none.'
+})
 function reset(session) {
   title.value = `Copy of ${session.title}`
   projectId.value = session.projectId || ''
   systemPrompt.value = session.systemPrompt || ''
+  task.value = session.prompt || ''
   includeMcp.value = true
   agentForm.value = { ...defaultAgentForm(session), credentialId: session.credentialId || '' }
   autoDelete.value = autoDeleteForm(session)
@@ -90,6 +104,9 @@ async function submit() {
       projectId: projectId.value || null,
       // Always sent, so a prompt cleared in the dialog is dropped rather than copied back in.
       systemPrompt: systemPrompt.value,
+      // Prefilled from the source and always sent (#724): the copy is where a schedule's task and
+      // everything Edit cannot change are set anew. Blank gives an interactive copy no first message.
+      prompt: task.value,
       includeMcp: includeMcp.value,   // inline JSON config copy only
       mcpServerIds: selectedMcpIds.value,
       ...agentPayload(agentForm.value),
@@ -120,6 +137,13 @@ async function submit() {
       <SecretGrantsPicker v-model="selectedGrants" v-model:selected="selectedSecrets" :selectable="secrets.map(s => s.id)"
         :in-project="!!selectedProject" :options="storedSecrets" />
       <SecretConflictNote :secrets="chosen" />
+      <div class="field">
+        <label for="duplicate-task">Task <span class="dim">— {{ automated ? 'what should the agent do?' : 'optional first message' }}</span></label>
+        <textarea id="duplicate-task" v-model="task" class="task" data-duplicate-task :required="automated" :aria-invalid="taskMissing ? 'true' : null"
+          aria-describedby="duplicate-task-hint"></textarea>
+        <small id="duplicate-task-hint" class="hint" :class="{ warn: taskMissing }" data-duplicate-task-hint
+          :data-duplicate-task-missing="taskMissing ? '' : null">{{ taskHint }}</small>
+      </div>
       <SystemPromptField v-model="systemPrompt" />
       <label class="check"><input v-model="includeMcp" type="checkbox" /> <span>Include MCP configuration <span class="dim">— inline JSON config</span></span></label>
       <div v-if="savedMcpServers.length" class="field mcp-field" data-mcp-picker>
@@ -157,7 +181,7 @@ async function submit() {
       </div>
     </div>
     <p v-if="error" class="err">{{ error }}</p>
-    <div class="row"><button class="primary" data-submit :disabled="busy || secretClash" @click="submit">{{ busy ? 'Duplicating…' : 'Duplicate' }}</button><button @click="$emit('close')">Cancel</button></div>
+    <div class="row"><button class="primary" data-submit :disabled="busy || secretClash || taskMissing" @click="submit">{{ busy ? 'Duplicating…' : 'Duplicate' }}</button><button @click="$emit('close')">Cancel</button></div>
   </div></div>
 </template>
 <style scoped>
@@ -176,10 +200,22 @@ async function submit() {
 .check { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--text); cursor: pointer; margin: 0; }
 .check input { width: auto; }
 .dim { color: var(--faint); font-weight: 400; }
+.task { font-family: var(--ui); font-size: 14px; min-height: 90px; }
+.hint { display: block; margin-top: 6px; color: var(--muted-3); font-size: 12px; }
+.hint.warn { color: var(--warn); }
 .mcp-field { margin: 14px 0 0; }
 .mcp-pick { margin: 0 0 6px; }
 .mcp-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border-2); border-radius: 4px; color: var(--muted-3); font-size: 11px; font-weight: 700; }
-.row { display: flex; gap: 10px; }
+/* Sticky like Edit session's footer (#684): the task field made the form longer, and Duplicate
+   was below the fold on a phone. */
+.row { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); background: var(--bg); }
+/* Touch sizing as in Edit session (#728 review): title, project and the MCP checkbox row were
+   30-38 px on a phone. Tab-focus stays above the sticky footer. */
+@media (pointer: coarse), (max-width: 760px) {
+  .embed-inner :deep(:is(button, select, input:not([type="checkbox"]):not([type="radio"]))), .row button { min-height: 44px; }
+  .embed-inner .check { min-height: 44px; }
+}
+.embed-inner :deep(:is(input, select, textarea, button, summary)), .modal :deep(:is(input, select, textarea, button, summary)) { scroll-margin-bottom: 72px; }
 .err { color: var(--danger); font: 12px var(--mono); }
 @media (max-width: 600px) { .row { flex-wrap: wrap; } }
 </style>

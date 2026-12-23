@@ -545,6 +545,13 @@ public record UpdateSessionRequest
     /// stored record, so the record is the only place that has to change.
     /// </summary>
     public string? SystemPrompt { get; init; }
+    /// <summary>
+    /// The task (see <see cref="CreateSessionRequest.Prompt"/>); null = unchanged. Scheduled
+    /// sessions only, and never blank, as on create: every run of a schedule starts on it, so it
+    /// is patched into the CronJob's template and reaches the next run, while a run in progress
+    /// keeps the text it started with. Any other session has already been handed its prompt.
+    /// </summary>
+    public string? Prompt { get; init; }
     /// <summary>Custom container image; empty string resets to the default agent image.</summary>
     public string? Image { get; init; }
     public bool? RunAsRoot { get; init; }
@@ -627,6 +634,9 @@ public sealed record RemoteUpdateSessionRequest
 {
     public string? Schedule { get; init; }
     public string? TimeZone { get; init; }
+    /// <summary>A scheduled session's task, like <see cref="UpdateSessionRequest.Prompt"/>. A token
+    /// that may create a session with a task may also change the task of one it owns.</summary>
+    public string? Prompt { get; init; }
     public List<SessionSecretAccess>? SecretGrants { get; init; }
     public string? Title { get; init; }
     public string? Description { get; init; }
@@ -639,7 +649,7 @@ public sealed record RemoteUpdateSessionRequest
     public UpdateSessionRequest ToUpdate() => new()
     {
         Title = Title,
-        Schedule = Schedule, TimeZone = TimeZone,
+        Schedule = Schedule, TimeZone = TimeZone, Prompt = Prompt,
         Description = Description,
         AutoDeleteAfterSeconds = AutoDeleteAfterSeconds,
         AutoDeleteFrom = AutoDeleteFrom,
@@ -667,6 +677,8 @@ public record ConvertSessionRequest
     public bool Resume { get; init; } = true;
 }
 
+/// <param name="Prompt">Replaces the copied task (#724); null copies the source's. Blank yields a
+/// copy without one, which only an interactive copy may be (create refuses the other modes).</param>
 /// <param name="SystemPrompt">Replaces the copied system prompt; null copies the source's, an
 /// empty string yields a copy without one (create-side normalization turns it into null).</param>
 /// <param name="AutoDeleteAfterSeconds">Replaces the copied self-deletion deadline; null copies
@@ -682,7 +694,8 @@ public sealed record DuplicateSessionRequest(string Title, string? ProjectId, bo
     int? AutoDeleteAfterSeconds = null, string? AutoDeleteFrom = null,
     List<string>? GitPatIds = null, string? AccountFailover = null,
     List<string>? SecretIds = null, List<SessionSecretAccess>? SecretGrants = null,
-    string? Cpu = null, string? Memory = null, string? CpuLimit = null, string? MemoryLimit = null);
+    string? Cpu = null, string? Memory = null, string? CpuLimit = null, string? MemoryLimit = null,
+    string? Prompt = null);
 
 public static class SessionDuplication
 {
@@ -718,7 +731,8 @@ public static class SessionDuplication
             UiMode = SessionUiMode.Terminal,
             Repos = Deserialize<List<RepoRef>>(source.ReposJson),
             RepoUrl = source.RepoUrl,
-            Prompt = source.Prompt,
+            Prompt = request.Prompt is null ? source.Prompt
+                : string.IsNullOrWhiteSpace(request.Prompt) ? null : request.Prompt,
             // The standing rules belong to the configuration being copied, unlike the
             // conversation they shaped; the duplicate dialog shows them so they can be edited.
             SystemPrompt = request.SystemPrompt ?? source.SystemPrompt,

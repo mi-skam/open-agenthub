@@ -88,7 +88,7 @@ public class SessionMetadataDeletionPathsPostgresTests
             return Results.Json(new { ok = true });
         });
         await chatHost.StartAsync();
-        using var chatHttp = new HttpClient(new LoopbackChatHandler(new Uri(chatHost.Urls.Single())));
+        using var chatHttp = new HttpClient(new LoopbackChatHandler(new Uri(chatHost.Urls.Single())) { InnerHandler = new SocketsHttpHandler() });
         var factory = RuntimeProofProxy.Make<IHttpClientFactory>((_, _) => chatHttp);
         var options = new SlackOptions { Enabled = true, BotToken = "proof-token" };
         var notifier = new SlackNotifier(options, new EnabledLicense(),
@@ -204,7 +204,7 @@ public class SessionMetadataDeletionPathsPostgresTests
         }
     }
 
-    private sealed class LoopbackChatHandler(Uri endpoint) : DelegatingHandler(new SocketsHttpHandler())
+    private sealed class LoopbackChatHandler(Uri endpoint) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {

@@ -89,7 +89,7 @@ public class NativeTranscriptTests
 
         Assert.Equal(
         [
-            ("user", "Fix the failing build", (string?)null),
+            ("user", "Fix the failing build", null),
             ("assistant", "Looking at the tests.", null),
             ("tool", """{"command":"npm test"}""", "Bash"),
             ("result", "3 passing", null),
@@ -105,7 +105,7 @@ public class NativeTranscriptTests
 
         Assert.Equal(
         [
-            ("user", "Triage the build", (string?)null),
+            ("user", "Triage the build", null),
             ("tool", """{"command":["npm","test"]}""", "shell"),
             ("result", "3 passing", null),
             ("assistant", "The build is green.", null)

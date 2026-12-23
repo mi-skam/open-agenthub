@@ -416,9 +416,8 @@ internal sealed class InMemoryLibraryShareStore : ILibraryShareStore
     private static List<string> Normalize(IReadOnlyCollection<string>? values)
     {
         var result = new List<string>();
-        foreach (var value in values ?? [])
+        foreach (var subject in (values ?? []).Select(value => value?.Trim()))
         {
-            var subject = value?.Trim();
             if (string.IsNullOrEmpty(subject))
                 throw new ArgumentException("Empty entries are not allowed.");
             if (!result.Contains(subject, StringComparer.Ordinal))
