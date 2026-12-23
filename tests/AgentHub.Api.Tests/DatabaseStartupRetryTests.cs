@@ -42,7 +42,7 @@ public sealed class DatabaseStartupRetryTests
                     await stream.WriteAsync(fields, stop.Token);
                 }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
         });
         try
         {
@@ -147,8 +147,7 @@ public sealed class DatabaseStartupRetryTests
                     var incoming = remote.GetStream().CopyToAsync(client.GetStream(), stop.Token);
                     await Task.WhenAny(outgoing, incoming);
                     stop.Cancel();
-                    try { await Task.WhenAll(outgoing, incoming); }
-                    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                    await DrainAsync(Task.WhenAll(outgoing, incoming), stop.Token);
                 }
             }
         });
@@ -160,9 +159,15 @@ public sealed class DatabaseStartupRetryTests
         finally
         {
             stop.Cancel();
-            try { await serve; }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            await DrainAsync(serve, stop.Token);
         }
+    }
+
+    private static async Task DrainAsync(Task task, CancellationToken stop)
+    {
+        // Shutdown interrupts pending socket reads. Other faults must still fail the test.
+        try { await task; }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
     }
 
     private static IConfiguration Config(int port) => new ConfigurationBuilder().AddInMemoryCollection(

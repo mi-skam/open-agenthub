@@ -508,7 +508,7 @@ public class RemoteControllerTests
         {
             StateReads++;
             StateOwner = owner;
-            return Task.FromResult<Stream?>(StateArchive is null ? null : new MemoryStream(StateArchive));
+            return Task.FromResult<Stream?>(StateArchive is null ? null : FixtureResponse.Open(StateArchive));
         }
 
         public Task<bool> ReplaceStateArchiveAsync(string owner, string id, Stream content,

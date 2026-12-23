@@ -389,7 +389,7 @@ public class ModelDiscoveryTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add((request.RequestUri!.ToString(), request.Headers.GetValues("X-Agent-Token").Single()));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+            return Task.FromResult(FixtureResponse.Http(HttpStatusCode.OK, new StringContent(body)));
         }
     }
 

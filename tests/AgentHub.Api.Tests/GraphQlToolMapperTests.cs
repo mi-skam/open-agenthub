@@ -7,7 +7,7 @@ namespace AgentHub.Api.Tests;
 public class GraphQlToolMapperTests
 {
     private static string FixturePath =>
-        Path.GetFullPath(Path.Combine(
+        Path.GetFullPath(Path.Join(
             AppContext.BaseDirectory,
             "..", "..", "..", "..", "fixtures", "graphql", "books.graphql"));
 

@@ -9,7 +9,8 @@ OpenClaw tree), runs the Dockerfile's three pin steps inside the exported filesy
 `proot -0`, and scans again. It then runs the patched CLI: `--version`, `backup create --verify`
 (tar.c / tar.t) and OpenClaw's own archive extraction used by plugin and skill installs
 (`extract-proof.mjs`, tar.x): a normal package must extract, an entry that is a symlink must be
-refused as before.
+refused as before. `sdk-http-proof.mjs` runs one tool call over the MCP SDK's streamable-HTTP
+server and client, the only SDK path that loads `@hono/node-server`.
 
 ## Run
 

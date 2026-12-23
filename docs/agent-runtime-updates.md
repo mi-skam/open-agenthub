@@ -132,6 +132,23 @@ Alternatives that were measured and rejected:
   function`. tar is pinned at 7.5.21 rather than the newest 7.5.24 because 7.5.22 added the
   zstd detection that four further advisories are about; 7.5.21 scans at 18 high, 7.5.24 at 21.
 
+The pins also cover the medium findings where a fix exists in a version the dependents accept.
+`@hono/node-server` is the one pin across a major: the MCP SDK declares `^1.19.9 || ^2.0.5`, and
+the 1.x line has no fix. Older versions outside an advisory's range were measured too and are
+worse: glob 13.0.4 and `@hono/node-server` 1.19.9 each carry other advisories.
+
+Seven medium findings remain because their only fix is a major that a dependent excludes:
+
+| Package | Fixed in | Held by | Why it stays |
+|---|---|---|---|
+| css-what 6.2.2 (3) | 8.1.0 | css-select 5 (`^6.1.0`), via linkedom | Stack exhaustion or rule escape from untrusted *selectors*; linkedom serves only the web-readability extension, which runs Readability's fixed selectors over a fetched page. |
+| minimatch 10.2.5 (2) | 11.0.1 / 11.0.8 | OpenClaw's exact pin, glob 13 (`^10.2.2`) | CPU exhaustion from a crafted pattern, and `escape()` mismatches; patterns come from the session's own config and tools. |
+| glob 13.0.7 | 14.0.6 | OpenClaw's exact pin | CPU exhaustion from untrusted *ignore* patterns. |
+| tar 7.5.21 | 8.0.0 | OpenClaw's backup and archive code | tar 8 breaks `openclaw backup create` (above). |
+
+Every one of them is reachable only from input the session itself controls, so it gives an agent
+nothing it could not do in its own pod. They close with the next verified OpenClaw bump.
+
 The pins name the OpenClaw version they were checked against. A bump fails the image build
 until `dependency-pins.json` is rechecked: scan the new tree (`npm install -g --prefix <dir>
 openclaw@<version>`, then `trivy rootfs` on the package), drop pins the release already meets,

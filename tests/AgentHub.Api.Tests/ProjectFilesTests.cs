@@ -392,7 +392,7 @@ public sealed class ProjectFilesTests
                 ?? throw new SessionFileException("file_not_found");
             Opened.Add($"{actor.SessionId}/{fileId}");
             return Task.FromResult(new AgentHub.Api.Files.FileContentResult(
-                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(actor.SessionId)),
+                FixtureResponse.Open(System.Text.Encoding.UTF8.GetBytes(actor.SessionId)),
                 null, "image/png", file.Name, file.Size));
         }
 

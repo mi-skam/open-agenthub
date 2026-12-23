@@ -68,6 +68,6 @@ public class ChatFileTests
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            Task.FromResult(new HttpResponseMessage { Content = JsonContent.Create(body) });
+            Task.FromResult(FixtureResponse.Http(System.Net.HttpStatusCode.OK, JsonContent.Create(body)));
     }
 }

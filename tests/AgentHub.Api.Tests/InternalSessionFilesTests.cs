@@ -174,7 +174,7 @@ public sealed class InternalSessionFilesTests
         {
             LastActor = actor; LastAllowRedirect = allowRedirect;
             return Task.FromResult(new AgentHub.Api.Files.FileContentResult(
-                new MemoryStream([1, 2, 3]), null, "image/png", "out.png", 3));
+                FixtureResponse.Open([1, 2, 3]), null, "image/png", "out.png", 3));
         }
         public Task DeleteAsync(SessionFileActor actor, string fileId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task CancelUploadAsync(SessionFileActor actor, string fileId, CancellationToken ct = default) => throw new NotSupportedException();

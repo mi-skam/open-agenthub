@@ -380,9 +380,8 @@ public class NetworkPortFlowTests
         public Task CreateAsync(IReadOnlyList<V1NetworkPolicy> policies, CancellationToken ct = default)
         {
             // Mirrors the Kubernetes client: an existing name is a no-op, not a duplicate.
-            foreach (var policy in policies)
-                if (Created.All(existing => existing.Metadata.Name != policy.Metadata.Name))
-                    Created.Add(policy);
+            foreach (var policy in policies.Where(p => Created.All(existing => existing.Metadata.Name != p.Metadata.Name)))
+                Created.Add(policy);
             return Task.CompletedTask;
         }
 

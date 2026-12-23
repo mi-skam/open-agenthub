@@ -124,7 +124,7 @@ public sealed class SessionCredentialSwitchTests
         var pusher = Pusher(request =>
         {
             headers.Add(request.Headers.TryGetValues(AgentCredentialPusher.ReasonHeader, out var values) ? values.Single() : null);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+            return Task.FromResult(FixtureResponse.Http(HttpStatusCode.Accepted));
         });
 
         await pusher.PushAsync("s1", "10.0.0.8", "t", AgentKind.Claude, [1], "Switched to \"Büro\" — limit", default);
@@ -137,7 +137,7 @@ public sealed class SessionCredentialSwitchTests
     [Fact]
     public async Task Pusher_TurnsARefusalIntoAnHttpRequestException()
     {
-        var pusher = Pusher(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)));
+        var pusher = Pusher(_ => Task.FromResult(FixtureResponse.Http(HttpStatusCode.Conflict)));
 
         var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
             pusher.PushAsync("s1", "10.0.0.8", "t", AgentKind.Claude, [1], default));
