@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { groupSessions } from '../lib/projects.js'
 import MoveSessionDialog from './MoveSessionDialog.vue'
@@ -10,7 +10,17 @@ import ProjectShareDialog from './ProjectShareDialog.vue'
 
 const props = defineProps({ projects: Array, sessions: Array, active: String, query: { type: String, default: '' } })
 const emit = defineEmits(['new', 'select', 'remove', 'resume', 'pause', 'edit', 'duplicate', 'share', 'projects-changed'])
-const collapsed = ref(new Set())
+const storageKey = 'agenthub.sidebar.collapsed'
+function loadCollapsed() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(storageKey))
+    if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === 'string'))
+  } catch { /* Storage can be unavailable in private browsing. */ }
+  return new Set()
+}
+const collapsed = ref(loadCollapsed())
+const searchCollapsed = ref(new Set())
+watch(() => props.query, () => { searchCollapsed.value = new Set() })
 // The project whose secret selection is being edited, or null.
 const secretsFor = ref(null)
 async function secretsSaved() { secretsFor.value = null; await changed() }
@@ -51,11 +61,13 @@ function dropSession(event, projectId, beforeId = null) {
   else saveOrder(id, beforeId)
 }
 
-function isCollapsed(id) { return collapsed.value.has(id) }
+function isCollapsed(id) { return (props.query.trim() ? searchCollapsed.value : collapsed.value).has(id) }
 function toggleGroup(id) {
-  const next = new Set(collapsed.value)
+  const next = new Set(props.query.trim() ? searchCollapsed.value : collapsed.value)
   next.has(id) ? next.delete(id) : next.add(id)
+  if (props.query.trim()) { searchCollapsed.value = next; return }
   collapsed.value = next
+  try { localStorage.setItem(storageKey, JSON.stringify([...next])) } catch { /* Keep the in-memory choice. */ }
 }
 async function changed() { emit('projects-changed') }
 async function createProject() {
@@ -97,7 +109,19 @@ async function removeProject(project) {
         <button class="group-title" :data-toggle-group="group.id" :aria-expanded="!isCollapsed(group.id)" @click="toggleGroup(group.id)"><span class="chevron">{{ isCollapsed(group.id) ? '▸' : '▾' }}</span><i v-if="group.color" :style="{ background: group.color }"></i>{{ group.name }} <small>{{ group.sessions.length }}</small></button>
         <span v-if="group.id !== 'shared' && group.id !== 'ungrouped'" class="group-controls"><button title="Move up" @click="reorder(group, -1)">↑</button><button title="Move down" @click="reorder(group, 1)">↓</button><button title="Rename" @click="rename(group)">✎</button><button title="Color" @click="recolor(group)">●</button><button title="Secrets" :data-project-secrets-open="group.id" @click="openSecrets(group)">⚿</button><button title="Share project" :data-project-share-open="group.id" @click="openShare(group)">⇪</button><button title="Delete project" @click="removeProject(group)">×</button></span>
       </header>
-      <SessionList v-if="!isCollapsed(group.id) && group.sessions.length" :sessions="group.sessions" :active="active" @organize="organize" @drag-session="dragSession" @drop-session="(event, session) => dropSession(event, group.id, session.id)" @select="$emit('select', $event)" @remove="$emit('remove', $event)" @resume="$emit('resume', $event)" @pause="$emit('pause', $event)" @edit="$emit('edit', $event)" @duplicate="$emit('duplicate', $event)" @share="$emit('share', $event)" />
+      <template v-if="group.projects && !isCollapsed(group.id)">
+        <section v-for="project in group.projects" :key="project.id" class="shared-project">
+          <header class="group-head">
+            <button type="button" class="group-title" :data-toggle-group="project.id" :title="project.name"
+              :aria-expanded="!isCollapsed(project.id)" @click="toggleGroup(project.id)">
+              <span class="chevron">{{ isCollapsed(project.id) ? '▸' : '▾' }}</span>
+              <span class="shared-name">{{ project.name }}</span><small>{{ project.sessions.length }}</small>
+            </button>
+          </header>
+          <SessionList v-if="!isCollapsed(project.id)" :sessions="project.sessions" :active="active" @select="$emit('select', $event)" />
+        </section>
+      </template>
+      <SessionList v-else-if="!isCollapsed(group.id) && group.sessions.length" :sessions="group.sessions" :active="active" @organize="organize" @drag-session="dragSession" @drop-session="(event, session) => dropSession(event, group.id, session.id)" @select="$emit('select', $event)" @remove="$emit('remove', $event)" @resume="$emit('resume', $event)" @pause="$emit('pause', $event)" @edit="$emit('edit', $event)" @duplicate="$emit('duplicate', $event)" @share="$emit('share', $event)" />
     </section>
     <p v-if="orderError" role="alert">{{ orderError }}</p>
     <MoveSessionDialog v-if="organizing" :session="organizing.session" :target="organizing.target" :projects="projects" :sessions="sessions" @close="organizing = null" @changed="changed" @reorder="saveOrder" />
@@ -109,6 +133,8 @@ async function removeProject(project) {
 </template>
 
 <style scoped>
+.shared-project .group-head { padding-left: 16px; }
+.shared-name { overflow: hidden; text-overflow: ellipsis; }
 .project-groups { padding-bottom: 8px; }
 .project-group { margin: 0 0 6px; }
 .group-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 2px 4px; color: var(--muted-3); font-size: 12px; font-weight: 600; }

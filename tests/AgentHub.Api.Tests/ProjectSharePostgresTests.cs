@@ -45,6 +45,23 @@ public class ProjectSharePostgresTests
             => (await Sessions.ListSharedWithAsync(principal)).Select(session => session.Id).Order().ToArray();
     }
 
+    [PostgreSqlFact]
+    public async Task CurrentProject_OnlyAppearsForTheSharedSessionWhileAccessLasts()
+    {
+        await using var rig = await CreateAsync();
+        var project = await rig.ProjectAsync("alice", "Release");
+        await rig.AddAsync("alice", "shared", project);
+        await rig.AddAsync("alice", "private", project);
+        await rig.Sessions.ShareWithUserAsync("alice", "shared", "bob", ShareRole.Viewer);
+        Assert.Empty(await rig.Sessions.ListSharedWithAsync("carol"));
+        var listed = Assert.Single(await rig.Sessions.ListSharedWithAsync("bob"));
+        Assert.Equal("shared", listed.Id);
+        Assert.Equal(project, listed.ProjectId);
+        Assert.Equal("Release", listed.ProjectName);
+        await rig.Sessions.UnshareUserAsync("alice", "shared", "bob");
+        Assert.Empty(await rig.Sessions.ListSharedWithAsync("bob"));
+    }
+
     private static async Task<Rig> CreateAsync()
     {
         var database = await PostgresSharingDatabase.CreateAsync();
@@ -112,6 +129,8 @@ public class ProjectSharePostgresTests
         Assert.Equal(["child", "grandchild", "parent"], list.Select(session => session.Id).Order());
         Assert.Equal("parent", list.Single(session => session.Id == "child").ParentSessionId);
         Assert.Equal("child", list.Single(session => session.Id == "grandchild").ParentSessionId);
+        Assert.Null(list.Single(session => session.Id == "child").ProjectId);
+        Assert.Equal(project, list.Single(session => session.Id == "grandchild").ProjectId);
         Assert.True(await rig.Database.Shares.IsSharedAsync("child"));
     }
 
@@ -143,6 +162,10 @@ public class ProjectSharePostgresTests
         await rig.Projects.UnshareAsync("alice", project, ProjectShareSubjectType.User, "bob");
         Assert.Equal(SessionAccessLevel.Viewer, await rig.LevelAsync("bob", "narrowed"));
         Assert.Equal(SessionAccessLevel.None, await rig.LevelAsync("bob", "widened"));
+        var direct = Assert.Single(await rig.Sessions.ListSharedWithAsync("bob"));
+        Assert.Null(direct.SharedViaProject);
+        Assert.Equal(project, direct.ProjectId);
+        Assert.Equal("Release", direct.ProjectName);
     }
 
     [PostgreSqlFact]
