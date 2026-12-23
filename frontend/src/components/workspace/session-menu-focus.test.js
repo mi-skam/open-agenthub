@@ -57,4 +57,18 @@ describe('session menu keyboard (B1)', () => {
     expect(w.get('[data-session-menu-toggle]').attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(w.get('[data-session-menu-toggle]').element)
   })
+
+  it('lets the arrow keys scroll an opened task and Escape return to the menu button (#728)', async () => {
+    const w = make('<div class="menu-info"><p tabindex="0" role="region" aria-label="Task, full text" data-menu-scrolls data-task>long</p></div><button data-first>Edit</button>')
+    await openMenu(w)
+    const task = w.get('[data-task]')
+    task.element.focus()
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    task.element.dispatchEvent(down)
+    // Not taken by the menu: the browser scrolls the focused region.
+    expect(down.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(task.element)
+    await key(task, 'Escape')
+    expect(document.activeElement.hasAttribute('data-session-menu-toggle')).toBe(true)
+  })
 })
