@@ -27,6 +27,7 @@
 // reply. A reply from chat takes longer than that turn, so the window is theoretical.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const DEFAULT_MESSAGE = 'The agent finished its turn and is waiting for your reply.';
@@ -81,15 +82,40 @@ function assistantText(entry) {
   return text.length > 0 ? text : null;
 }
 
+/**
+ * The transcript's real path when it is a file under the agent's own home, else null.
+ *
+ * The path comes from the hook payload, and what is read from it is posted to the owner's chat.
+ * Every transcript a CLI writes lives under $CODEX_HOME or $HOME; anything else (a path with
+ * `..`, a symlink planted under the home pointing at /etc or a mounted secret) is not a
+ * transcript, and reading it would relay a file nobody chose to share. Resolved before the check,
+ * so a symlink is judged by where it leads.
+ */
+export function transcriptInHome(transcriptPath, env = process.env, fsImpl = fs) {
+  if (typeof transcriptPath !== 'string' || !path.isAbsolute(transcriptPath)) return null;
+  let real;
+  try { real = fsImpl.realpathSync(transcriptPath); } catch { return null; }
+  for (const root of [env.CODEX_HOME, env.HOME]) {
+    if (typeof root !== 'string' || !path.isAbsolute(root)) continue;
+    let base;
+    try { base = fsImpl.realpathSync(root); } catch { continue; }
+    if (base !== path.parse(base).root && real.startsWith(base + path.sep)) return real;
+  }
+  return null;
+}
+
 /** Last assistant message in a JSONL transcript, or null when there is none to find. */
-export function lastAssistantMessage(transcriptPath, fsImpl = fs) {
-  if (typeof transcriptPath !== 'string' || transcriptPath.length === 0) return null;
+export function lastAssistantMessage(transcriptPath, fsImpl = fs, env = process.env) {
+  const file = transcriptInHome(transcriptPath, env, fsImpl);
+  if (file === null) return null;
   let fd;
   try {
-    // One descriptor for the size check and the read: checked by path, the file could be
-    // swapped for a larger one between the two calls.
-    fd = fsImpl.openSync(transcriptPath, 'r');
-    if (fsImpl.fstatSync(fd).size > MAX_TRANSCRIPT_BYTES) return null;
+    // One descriptor for the checks and the read: checked by path, the file could be swapped
+    // for a larger one, or for a symlink out of the home, between the calls. O_NOFOLLOW makes
+    // the open itself refuse a final component that became a link after it was resolved.
+    fd = fsImpl.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const stat = fsImpl.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_TRANSCRIPT_BYTES) return null;
     const lines = fsImpl.readFileSync(fd, 'utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i].trim().length === 0) continue;
@@ -126,7 +152,7 @@ export function decide(payload, env = process.env, fsImpl = fs) {
   const own = typeof payload.last_assistant_message === 'string'
     ? payload.last_assistant_message.trim() : '';
   const message = own.length > 0 ? own
-    : lastAssistantMessage(payload.transcript_path, fsImpl) ?? DEFAULT_MESSAGE;
+    : lastAssistantMessage(payload.transcript_path, fsImpl, env) ?? DEFAULT_MESSAGE;
   return { event: 'question', message: clip(message) };
 }
 

@@ -131,8 +131,9 @@ test('without last_assistant_message the transcript\'s last assistant text is us
     ''
   ].join('\n'));
 
-  assert.equal(lastAssistantMessage(transcript), 'Second answer, the one to relay.');
-  const body = decide({ ...codexStop, last_assistant_message: null, transcript_path: transcript }, interactive);
+  const home = { ...interactive, HOME: dir };
+  assert.equal(lastAssistantMessage(transcript, fs, home), 'Second answer, the one to relay.');
+  const body = decide({ ...codexStop, last_assistant_message: null, transcript_path: transcript }, home);
   assert.equal(body.message, 'Second answer, the one to relay.');
 
   // Claude-style transcripts are read as well, so the extraction is not tied to one rollout shape.
@@ -141,7 +142,7 @@ test('without last_assistant_message the transcript\'s last assistant text is us
     JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } }),
     JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Hello from Claude' }] } })
   ].join('\n'));
-  assert.equal(lastAssistantMessage(claude), 'Hello from Claude');
+  assert.equal(lastAssistantMessage(claude, fs, home), 'Hello from Claude');
 });
 
 test('a missing, empty or unreadable transcript falls back to the generic message', async () => {
@@ -149,15 +150,48 @@ test('a missing, empty or unreadable transcript falls back to the generic messag
   const dir = tempDir();
   const empty = path.join(dir, 'empty.jsonl');
   fs.writeFileSync(empty, '');
-  assert.equal(lastAssistantMessage(empty), null);
-  assert.equal(lastAssistantMessage(path.join(dir, 'missing.jsonl')), null);
-  assert.equal(lastAssistantMessage(null), null);
+  const home = { HOME: dir };
+  assert.equal(lastAssistantMessage(empty, fs, home), null);
+  assert.equal(lastAssistantMessage(path.join(dir, 'missing.jsonl'), fs, home), null);
+  assert.equal(lastAssistantMessage(null, fs, home), null);
   // A transcript with only user turns has nothing to relay either.
   const users = path.join(dir, 'users.jsonl');
   fs.writeFileSync(users, rolloutLine('user', 'hello', 'input_text'));
-  assert.equal(lastAssistantMessage(users), null);
+  assert.equal(lastAssistantMessage(users, fs, home), null);
 
   const body = decide({ ...codexStop, last_assistant_message: '   ', transcript_path: path.join(dir, 'missing.jsonl') }, interactive);
+  assert.match(body.message, /waiting for your reply/);
+});
+
+test('only a transcript under $CODEX_HOME or $HOME is read; links and dot-segments out of it are not', async () => {
+  const { decide, lastAssistantMessage, transcriptInHome } = await import('../../common/turn-notify-hook.mjs');
+  const home = tempDir();
+  const codexHome = tempDir();
+  const outside = tempDir();
+  const answer = rolloutLine('assistant', 'text the owner never chose to share');
+  const secret = path.join(outside, 'secret.jsonl');
+  fs.writeFileSync(secret, answer);
+  const rollout = path.join(codexHome, 'sessions', 'rollout.jsonl');
+  fs.mkdirSync(path.dirname(rollout));
+  fs.writeFileSync(rollout, rolloutLine('assistant', 'the rollout answer'));
+  const env = { ...interactive, HOME: home, CODEX_HOME: codexHome };
+
+  assert.equal(lastAssistantMessage(rollout, fs, env), 'the rollout answer');
+  // A file outside both roots, reached directly, through `..`, or through a link in the home.
+  assert.equal(lastAssistantMessage(secret, fs, env), null);
+  assert.equal(lastAssistantMessage(path.join(home, '..', path.basename(outside), 'secret.jsonl'), fs, env), null);
+  fs.symlinkSync(secret, path.join(home, 'link.jsonl'));
+  assert.equal(lastAssistantMessage(path.join(home, 'link.jsonl'), fs, env), null);
+  fs.symlinkSync(outside, path.join(home, 'dir-link'));
+  assert.equal(lastAssistantMessage(path.join(home, 'dir-link', 'secret.jsonl'), fs, env), null);
+  // A relative path would be resolved against whatever directory the CLI ran the hook in.
+  assert.equal(transcriptInHome('secret.jsonl', env), null);
+  // A home of "/" would admit everything.
+  assert.equal(transcriptInHome(secret, { HOME: '/' }), null);
+  // Nor is a directory under the home.
+  assert.equal(lastAssistantMessage(path.join(codexHome, 'sessions'), fs, env), null);
+
+  const body = decide({ ...codexStop, last_assistant_message: null, transcript_path: path.join(home, 'link.jsonl') }, env);
   assert.match(body.message, /waiting for your reply/);
 });
 
