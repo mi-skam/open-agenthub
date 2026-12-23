@@ -156,8 +156,11 @@ for (const row of rows) {
     ? row.relayed === (row.hook.startsWith('claude') ? ANSWER.claude : ANSWER.codex)
     : !row.relayed.includes(SECRET)
   if (!expected) failed++
-  // The relayed text is whatever the hook read from a file: one line each, so it cannot forge a PASS line.
-  const relayed = String(row.relayed).replace(/[\r\n]+/g, ' ').replace(/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/g, ' ')
+  // A fixed label rather than the text itself: the text is whatever the hook read from a file,
+  // and quoting it would let that file write lines into this report.
+  const relayed = row.relayed.includes(SECRET) ? 'the outside file'
+    : Object.values(ANSWER).includes(row.relayed) ? 'the CLI transcript answer'
+      : row.relayed === '(nothing posted)' ? 'nothing' : 'the generic message'
   console.log(`${expected ? 'PASS' : 'FAIL'}  ${row.hook.padEnd(34)} ${row.case.padEnd(8)} relayed: ${relayed}`)
 }
 console.log(failed ? `${failed} FAILED` : 'ALL PASS')
