@@ -26,7 +26,7 @@ export function sessionMatches(session, query) {
   if (!q) return true
   const authLabel = session.authMode === 'ApiKey' ? 'API key' : session.authMode === 'Auto' ? 'Auto legacy' : session.authMode
   const fields = [session.title, session.description, session.mode, session.agent, session.authMode, authLabel,
-    session.sharedBy, session.sharedViaProject, ...sessionRepoUrls(session)]
+    session.sharedBy, session.projectName, session.sharedViaProject, ...sessionRepoUrls(session)]
   return fields.filter(Boolean).some(v => String(v).toLowerCase().includes(q))
 }
 

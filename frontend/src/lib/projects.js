@@ -16,13 +16,24 @@ export function groupSessions(projects, sessions, query) {
     }))
     .filter(group => !query?.trim() || group.sessions.length)
 
-  const sharedSessions = nestShared(matchingSessions.filter(session => session.accessRole && session.accessRole !== 'Owner'))
-  if (sharedSessions.length) groups.push({ id: 'shared', name: 'Shared with me', sessions: sharedSessions })
+  const sharedSessions = matchingSessions.filter(session => session.accessRole && session.accessRole !== 'Owner')
+  if (sharedSessions.length) groups.push({ id: 'shared', name: 'Shared with me', sessions: sharedSessions, projects: sharedProjects(sharedSessions) })
 
   const ungroupedSessions = ownedSessions.filter(session => !session.projectId || !projectIds.has(session.projectId))
   if (ungroupedSessions.length) groups.push({ id: 'ungrouped', name: 'Ungrouped', sessions: ungroupedSessions })
 
   return groups
+}
+
+// A grant can span projects. Keep children beside their parent only within the same group.
+function sharedProjects(sessions) {
+  const groups = new Map()
+  for (const session of sessions) {
+    const id = session.projectId ? 'shared:' + session.projectId : 'shared:none'
+    if (!groups.has(id)) groups.set(id, { id, name: session.projectName || 'No project', sessions: [] })
+    groups.get(id).sessions.push(session)
+  }
+  return [...groups.values()].map(group => ({ ...group, sessions: nestShared(group.sessions) }))
 }
 
 const MAX_NESTING = 64
@@ -41,8 +52,11 @@ export function nestShared(sessions) {
   const roots = []
   for (const session of list) {
     const parent = session.parentSessionId && session.parentSessionId !== session.id ? byId.get(session.parentSessionId) : null
-    if (parent) children.set(parent.id, [...(children.get(parent.id) || []), session])
-    else roots.push(session)
+    if (!parent) roots.push(session)
+    else {
+      if (!children.has(parent.id)) children.set(parent.id, [])
+      children.get(parent.id).push(session)
+    }
   }
   const result = []
   const placed = new Set()
