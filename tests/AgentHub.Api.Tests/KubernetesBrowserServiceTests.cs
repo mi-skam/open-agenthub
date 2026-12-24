@@ -326,6 +326,8 @@ public sealed partial class KubernetesBrowserServiceTests
         }
         public Task PasteAsync(string podIp, string text, CancellationToken ct = default) =>
             throw new NotSupportedException();
+        public Task<BrowserDialogState?> DialogAsync(string podIp, BrowserDialogRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<string> CopyAsync(string podIp, bool cut, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }

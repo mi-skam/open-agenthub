@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   resizeViewport: vi.fn()
 }))
 vi.mock('../api.js', () => ({
+  browserDialog: vi.fn().mockResolvedValue({ pending: null }),
   browserUrl: vi.fn(async id => `ws://browser/${id}`),
   sharedBrowserUrl: vi.fn(token => `ws://shared/${token}`),
   resizeBrowserViewport: state.resizeViewport

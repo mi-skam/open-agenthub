@@ -13,6 +13,8 @@ builder.Services.AddAuthorization();
 var session = new SessionRecord { Id = "popout", CallbackToken = "proof-callback", Owner = "owner", Title = "Pop-out proof" };
 var runtime = new BrowserRuntimeClient(new HttpClient());
 var browsers = new ProofBrowser(runtime);
+builder.Services.AddSingleton(ProofProxy.Create<IBrowserRequestAuthorizer>((_, args) =>
+    Task.FromResult<SessionRecord?>(args?[0] as string == session.Id && args?[1] as string == session.CallbackToken ? session : null)));
 builder.Services.AddSingleton<IBrowserService>(browsers);
 builder.Services.AddSingleton<IBrowserRuntimeClient>(runtime);
 builder.Services.AddSingleton(ProofProxy.Create<ISessionStore>((method, _) =>
@@ -22,7 +24,7 @@ builder.Services.AddSingleton(ProofProxy.Create<ISessionAccessService>((method, 
 var app = builder.Build();
 app.UseWebSockets();
 app.Use(async (context, next) => {
-    if (context.Request.Path != "/api/config") {
+    if (context.Request.Path != "/api/config" && !context.Request.Path.StartsWithSegments("/internal/sessions/popout/browser")) {
         var key = context.Request.Headers.Authorization.ToString().Replace("Bearer ", "");
         if (context.WebSockets.IsWebSocketRequest) key = context.Request.Query["access_token"];
         if (key != "popout-proof-key") { context.Response.StatusCode = 401; return; }

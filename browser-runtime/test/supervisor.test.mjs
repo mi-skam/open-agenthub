@@ -513,3 +513,10 @@ test('a page in a second window is reopened as a tab of the first and its window
   assert.equal(await supervisor.keepInFirstWindow(stray), true);
   assert.deepEqual(events, [['close', 'https://example.com/popup'], ['newPage'], ['goto', 'https://example.com/popup']]);
 });
+
+test('dialog origin uses the initiating URL without credentials or page details', () => {
+  assert.equal(supervisorModule.dialogOrigin('https://user@example.com:8443/path?q=1#part'),
+    'https://example.com:8443');
+  for (const url of ['about:srcdoc', 'data:text/plain,hello', 'invalid', undefined])
+    assert.equal(supervisorModule.dialogOrigin(url), null);
+});

@@ -20,6 +20,13 @@ public sealed class SharedBrowserClipboardController(
     IBrowserService browsers,
     IBrowserRuntimeClient runtime) : ControllerBase
 {
+    [HttpPost("~/api/shared/{token}/browser/dialog")]
+    [RequestSizeLimit(BrowserDialogApi.MaxRequestBytes)]
+    public async Task<IActionResult> Dialog(
+        string token, [FromBody] BrowserDialogRequest request, CancellationToken ct) =>
+        await BrowserDialogApi.ForViewerAsync(this,
+            await access.ResolveTokenReadOnlyAsync(token, ct), request, browsers, runtime, ct);
+
     [HttpPost("paste")]
     [RequestSizeLimit(BrowserClipboardApi.MaxRequestBytes)]
     public async Task<IActionResult> Paste(

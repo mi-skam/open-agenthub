@@ -33,6 +33,15 @@ public sealed class BrowserController(
             ? Unauthorized()
             : Ok(await browsers.GetSummaryAsync(id, ct));
 
+    [HttpPost("dialog")]
+    [RequestSizeLimit(BrowserDialogApi.MaxRequestBytes)]
+    public async Task<IActionResult> Dialog(string id, [FromBody] BrowserDialogRequest request,
+        [FromServices] IBrowserRuntimeClient runtime, CancellationToken ct)
+    {
+        if (await AuthorizedAsync(id, ct) is null) return Unauthorized();
+        return await BrowserDialogApi.RunAsync(this, id, request, browsers, runtime, ct);
+    }
+
     [HttpDelete]
     public async Task<IActionResult> Stop(string id, CancellationToken ct)
     {

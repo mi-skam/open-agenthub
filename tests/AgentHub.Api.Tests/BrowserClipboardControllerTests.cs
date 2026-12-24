@@ -144,6 +144,35 @@ public sealed class BrowserClipboardControllerTests
         Assert.Equal(allowed, runtime.Copied is not null);
     }
 
+    [Theory]
+    [InlineData(SessionAccessLevel.Owner, true)]
+    [InlineData(SessionAccessLevel.Collaborator, true)]
+    [InlineData(SessionAccessLevel.Viewer, false)]
+    public async Task Dialog_ReadAndAnswerRequireBrowserControl(SessionAccessLevel level, bool allowed)
+    {
+        var runtime = new RecordingRuntime();
+        var access = new FixedAccess(level);
+        var controller = UserController(access, runtime);
+        var shared = new SharedBrowserClipboardController(access, new ConnectedBrowser(Connection()), runtime)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var read = new BrowserDialogRequest(null, null, null);
+        var answer = new BrowserDialogRequest(Guid.NewGuid().ToString(), true, "notes");
+        foreach (var request in new[] { read, answer })
+        {
+            var result = await controller.Dialog("session-1", request, CancellationToken.None);
+            var link = await shared.Dialog("link-token", request, CancellationToken.None);
+            foreach (var response in new[] { result, link })
+            {
+                if (!allowed) Assert.Equal(403, Assert.IsType<StatusCodeResult>(response).StatusCode);
+                else if (request == read) Assert.IsType<OkObjectResult>(response);
+                else Assert.IsType<NoContentResult>(response);
+            }
+        }
+        Assert.Equal(allowed ? 4 : 0, runtime.DialogCalls);
+    }
+
     private static BrowserConnection Connection() =>
         new(new BrowserSummary(BrowserPhase.Running), "http://10.0.0.7:9222", "10.0.0.7");
 
@@ -194,6 +223,12 @@ public sealed class BrowserClipboardControllerTests
             if (Error is not null) return Task.FromException(Error);
             Pasted = (podIp, text);
             return Task.CompletedTask;
+        }
+        public int DialogCalls { get; private set; }
+        public Task<BrowserDialogState?> DialogAsync(string podIp, BrowserDialogRequest request, CancellationToken ct)
+        {
+            DialogCalls++;
+            return Task.FromResult<BrowserDialogState?>(request.Id is null ? new BrowserDialogState(null) : null);
         }
         public Task<string> CopyAsync(string podIp, bool cut, CancellationToken ct = default)
         {
