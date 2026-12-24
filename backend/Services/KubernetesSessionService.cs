@@ -1383,7 +1383,11 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     }
 
     private Task EnsureAgentAllowedAsync(AgentKind agent, CancellationToken ct)
-        => AllowedAgentsGuard.EnsureAgentAllowedAsync(_allowedAgents, agent, ct);
+    {
+        if (_k8s.Local is not null && !_k8s.Local.HasConfiguredImage(agent))
+            throw new AgentNotAllowedException($"No local runtime image configured for {agent}.");
+        return AllowedAgentsGuard.EnsureAgentAllowedAsync(_allowedAgents, agent, ct);
+    }
 
     // Monthly API-budget gate, with the classification usage reporting uses (UsageBilling.ForPod):
     // an unattended Auto run uses a stored API key even when a login is stored, so it is gated.
@@ -1425,10 +1429,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         return string.IsNullOrEmpty(name) ? "repo" : name;
     }
 
-    private AgentRuntimeImages ConfiguredRuntimeImages => new(
-        string.IsNullOrWhiteSpace(_opts.ClaudeAgentImage) ? _opts.AgentImage : _opts.ClaudeAgentImage,
-        _opts.CodexAgentImage, _opts.CursorAgentImage, _opts.OpenClawAgentImage,
-        _opts.OpenCodeAgentImage, _opts.AgentImagePullPolicy);
+    private AgentRuntimeImages ConfiguredRuntimeImages => _opts.RuntimeImages;
 
     private bool RuntimeImageOutdated(SessionRecord record, V1Pod? pod) =>
         string.IsNullOrWhiteSpace(record.Image) && pod?.Spec?.Containers?.FirstOrDefault(c => c.Name == "agent") is { } agent &&
@@ -3069,7 +3070,6 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         var mcpRestricted = await HasMcpRestrictionAsync(record.Id, ct);
 
         var ownerKey = Sanitize(owner);
-        var claudeImage = string.IsNullOrWhiteSpace(_opts.ClaudeAgentImage) ? _opts.AgentImage : _opts.ClaudeAgentImage;
         var artifactUrls = AgentSessionResourceOrchestrator.PresignArtifactUrls(
             _artifacts, ownerKey, record, resume, PresignTtl);
         var mcpPolicy = _mcpPolicies is null ? null : await _mcpPolicies.GetMcpPolicyAsync(record.Id, ct);
@@ -3094,9 +3094,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             ScrollbackPutUrl = artifactUrls.ScrollbackPutUrl,
             TranscriptPutUrl = artifactUrls.TranscriptPutUrl,
             S3Insecure = _s3Insecure,
-            RuntimeImages = new AgentRuntimeImages(
-                claudeImage, _opts.CodexAgentImage, _opts.CursorAgentImage, _opts.OpenClawAgentImage,
-                _opts.OpenCodeAgentImage, _opts.AgentImagePullPolicy),
+            RuntimeImages = ConfiguredRuntimeImages,
             Runtime = new AgentPodRuntimeSettings
             {
                 AgentPort = _opts.AgentPort,
@@ -3197,6 +3195,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
     private SessionInfo ToInfo(
         SessionRecord r, string phase, string? podIp, BrowserSummary? browser = null, bool hasEphemeralMcp = false) => new()
     {
+        Runtime = _k8s.Local is null ? "kubernetes" : "podman",
         ExecutionGeneration = r.ExecutionGeneration, ProviderSwitchPending = r.ProviderSwitchPending,
         Url = SessionUrl.For(_frontendOrigin, r.Id), SystemPrompt = r.SystemPrompt,
         Id = r.Id, Title = r.Title, Description = r.Description, Owner = r.Owner,
@@ -3329,6 +3328,10 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
 
 public sealed class AgentHubOptions
 {
+    internal AgentRuntimeImages RuntimeImages => new(
+        string.IsNullOrWhiteSpace(ClaudeAgentImage) ? AgentImage : ClaudeAgentImage,
+        CodexAgentImage, CursorAgentImage, OpenClawAgentImage, OpenCodeAgentImage, AgentImagePullPolicy);
+
     public bool WorkspaceVolumePersistent { get; set; }
     public bool RepositoryProviderSwitchEnabled { get; set; }
     public string WorkspaceVolumeSize { get; set; } = "10Gi";

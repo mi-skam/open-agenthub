@@ -15,9 +15,16 @@ import SkillsPane from './SkillsPane.vue'
 import GroupsPane from './GroupsPane.vue'
 import WebhooksPane from './WebhooksPane.vue'
 import SecretsPane from './SecretsPane.vue'
+import { runtimeName } from '../lib/runtime.js'
 import { initials } from '../lib/text.js'
 import { REPO_URL, docsUrl, versionLabel } from '../lib/docs.js'
 
+const features = {
+  interactive: 'Interactive sessions', autonomous: 'Autonomous sessions', scheduled: 'Scheduled sessions',
+  persistentWorkspaces: 'Persistent workspaces for eligible sessions', rootSessions: 'Root sessions',
+  customImages: 'Custom images', browserSessions: 'Remote browser', sessionContainers: 'Helper containers',
+  dynamicNetworkAccess: 'Network port requests'
+}
 const emit = defineEmits(['close', 'navigate'])
 const props = defineProps({
   initialTab: { type: String, default: SETTINGS_DEFAULT_TAB },
@@ -122,6 +129,19 @@ async function deleteAccount() {
             <a :href="docsUrl('')" target="_blank" rel="noopener" data-about-docs>Docs ↗</a>
           </div>
         </div>
+        <section v-if="config.runtime" class="card profile-card" data-runtime-info>
+          <div class="prow">
+            <div class="grow">
+              <div class="plabel">Active execution runtime</div>
+              <div class="pvalue" data-runtime>{{ runtimeName(config.runtime) }}</div>
+              <div v-if="config.supportedRuntimes?.length" class="pmeta">Drivers included in this build: {{ config.supportedRuntimes.map(runtimeName).join(', ') }}</div>
+            </div>
+          </div>
+          <div class="prow border" v-for="(label, feature) in features" :key="feature">
+            <span class="grow">{{ label }}</span>
+            <span class="pmeta">{{ config.capabilities[feature] ? 'Enabled' : 'Unavailable' }}</span>
+          </div>
+        </section>
         <div class="card danger-card" data-danger-zone>
           <div class="dz-title">Danger zone</div>
           <p class="pmeta">Deleting your account removes <b>all</b> of your data permanently:

@@ -30,9 +30,18 @@ def podman(*cmd):
     return subprocess.check_output(['podman', *cmd], timeout=15, stderr=subprocess.DEVNULL, text=True).strip()
 
 
+config = api('config')
+if config['runtime'] != 'podman' or config['runtime'] not in config['supportedRuntimes']:
+    raise RuntimeError('This drill requires the Podman driver')
+for feature in ('scheduled', 'customImages', 'rootSessions', 'persistentWorkspaces',
+                'browserSessions', 'sessionContainers', 'dynamicNetworkAccess'):
+    if config['capabilities'][feature]:
+        raise RuntimeError(f'Unsupported Podman capability advertised: {feature}')
+
+
 def check_running(session):
     for _ in range(30):
-        if any(s['id'] == session and s['phase'] == 'Running' for s in api('sessions')):
+        if any(s['id'] == session and s['runtime'] == 'podman' and s['phase'] == 'Running' for s in api('sessions')):
             break
         time.sleep(1)
     else:
