@@ -83,6 +83,7 @@ public sealed class SessionRecord
     public bool? AutoUpdateRuntimeImages { get; set; }
     /// <summary>Custom container image (null = default agent image).</summary>
     public string? Image { get; set; }
+    public bool? CommitTrailer { get; set; }
     public bool RunAsRoot { get; set; }
     /// <summary>Tool-permission requests are approved without asking. Read per request,
     /// so toggling it applies to an already running session.</summary>
@@ -193,6 +194,9 @@ public sealed class PostgresSessionStore : ISessionStore
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         const string ddl = """
+            CREATE TABLE IF NOT EXISTS commit_trailer_settings (
+                scope TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS session_defaults (
                 singleton BOOLEAN PRIMARY KEY CHECK (singleton),
                 auto_approve BOOLEAN NOT NULL
@@ -214,6 +218,7 @@ public sealed class PostgresSessionStore : ISessionStore
             CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner);
             CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(callback_token);
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS image TEXT;
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS commit_trailer BOOLEAN;
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS run_as_root BOOLEAN NOT NULL DEFAULT FALSE;
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS cpu TEXT NOT NULL DEFAULT '500m';
             ALTER TABLE sessions ADD COLUMN IF NOT EXISTS memory TEXT NOT NULL DEFAULT '1Gi';
@@ -280,7 +285,7 @@ public sealed class PostgresSessionStore : ISessionStore
                                   auto_delete_after_seconds, auto_delete_from, last_activity_at, converted_from, git_pat_ids,
                                   resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images,
                                   secret_grant_ids, secret_ceiling,
-                                  model_endpoint_url, model_name, cpu_limit, memory_limit)
+                                  model_endpoint_url, model_name, cpu_limit, memory_limit, commit_trailer)
             VALUES (@id, @owner, @title, @description, @mode, @uiMode, @repo, @sched, @zone, @agentSessionId, @agent, @authMode,
                     @openClawApiKeySource, @policy,
                     @status, @qp, @tok, @image, @root, @cpu, @memory,
@@ -288,7 +293,7 @@ public sealed class PostgresSessionStore : ISessionStore
                     @autoDeleteAfter, @autoDeleteFrom, @lastActivity, @convertedFrom, @gitPatIds,
                     @resolvedCredentialId, @accountFailover, @failureReason, @secretIds, @autoUpdateRuntimeImages,
                     @secretGrantIds, @secretCeiling,
-                    @modelEndpointUrl, @modelName, @cpuLimit, @memoryLimit)
+                    @modelEndpointUrl, @modelName, @cpuLimit, @memoryLimit, @trailer)
             ON CONFLICT (id) DO UPDATE SET
                 resolved_credential_id = EXCLUDED.resolved_credential_id,
                 account_failover = EXCLUDED.account_failover,
@@ -313,7 +318,7 @@ public sealed class PostgresSessionStore : ISessionStore
                 secret_grant_ids = EXCLUDED.secret_grant_ids,
                 secret_ceiling = EXCLUDED.secret_ceiling,
                 agent_policy = EXCLUDED.agent_policy,
-                image = EXCLUDED.image, run_as_root = EXCLUDED.run_as_root,
+                commit_trailer = EXCLUDED.commit_trailer, image = EXCLUDED.image, run_as_root = EXCLUDED.run_as_root,
                 cpu = EXCLUDED.cpu, memory = EXCLUDED.memory,
                 cpu_limit = EXCLUDED.cpu_limit, memory_limit = EXCLUDED.memory_limit,
                 mcp_config = EXCLUDED.mcp_config, mcp_server_ids = EXCLUDED.mcp_server_ids,
@@ -483,7 +488,7 @@ public sealed class PostgresSessionStore : ISessionStore
 
     // ---- helpers ----
     private const string SelectBase =
-        "SELECT id, owner, title, mode, repo_url, schedule, agent_session_id, agent, auth_mode, openclaw_api_key_source, agent_policy, status, question_pending, callback_token, created_at, updated_at, image, run_as_root, cpu, memory, mcp_config, repos, project_id, parent_session_id, prompt, allowed_tools, ui_mode, mcp_server_ids, auto_approve, description, system_prompt, credential_id, auto_delete_after_seconds, auto_delete_from, last_activity_at, converted_from, git_pat_ids, resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images, secret_grant_ids, secret_ceiling, model_endpoint_url, model_name, cpu_limit, memory_limit, question_open, question_title, execution_generation, provider_switch_pending, workspace_persistent, time_zone FROM sessions";
+        "SELECT id, owner, title, mode, repo_url, schedule, agent_session_id, agent, auth_mode, openclaw_api_key_source, agent_policy, status, question_pending, callback_token, created_at, updated_at, image, run_as_root, cpu, memory, mcp_config, repos, project_id, parent_session_id, prompt, allowed_tools, ui_mode, mcp_server_ids, auto_approve, description, system_prompt, credential_id, auto_delete_after_seconds, auto_delete_from, last_activity_at, converted_from, git_pat_ids, resolved_credential_id, account_failover, failure_reason, secret_ids, auto_update_runtime_images, secret_grant_ids, secret_ceiling, model_endpoint_url, model_name, cpu_limit, memory_limit, question_open, question_title, execution_generation, provider_switch_pending, workspace_persistent, time_zone, commit_trailer FROM sessions";
 
     private async Task<SessionRecord?> QuerySingle(string where, CancellationToken ct, params object[] ps)
     {
@@ -515,6 +520,7 @@ public sealed class PostgresSessionStore : ISessionStore
         cmd.Parameters.AddWithValue("qp", r.QuestionPending);
         cmd.Parameters.AddWithValue("tok", r.CallbackToken);
         cmd.Parameters.AddWithValue("image", (object?)r.Image ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("trailer", NpgsqlTypes.NpgsqlDbType.Boolean, (object?)r.CommitTrailer ?? DBNull.Value);
         cmd.Parameters.AddWithValue("root", r.RunAsRoot);
         cmd.Parameters.AddWithValue("autoApprove", r.AutoApprove);
         cmd.Parameters.AddWithValue("cpu", r.Cpu);
@@ -552,7 +558,7 @@ public sealed class PostgresSessionStore : ISessionStore
         Title = r.GetString(2),
         Mode = Enum.Parse<SessionMode>(r.GetString(3)),
         RepoUrl = r.IsDBNull(4) ? null : r.GetString(4),
-        TimeZone = r.GetString(53),
+        TimeZone = r.GetString(53), CommitTrailer = r.IsDBNull(54) ? null : r.GetBoolean(54),
         Schedule = r.IsDBNull(5) ? null : r.GetString(5),
         // Older or partially migrated rows can lack a native ID; history reads need no resume target.
         AgentSessionId = r.IsDBNull(6) ? "" : r.GetString(6),

@@ -1,4 +1,5 @@
 <script setup>
+import CommitTrailer from "./CommitTrailer.vue"
 import { config } from '../auth.js'
 import { inject, ref } from 'vue'
 import { preferredUi, savePreferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
@@ -28,6 +29,7 @@ function chooseTheme() {
 <template>
   <div class="interface-settings">
     <h3>Interface</h3>
+    <CommitTrailer scope="personal" />
     <p>Choose the theme and the default view for your sessions and the New session dialog. Saved in this browser.</p>
     <fieldset class="appearance">
       <legend>Theme</legend>

@@ -12,6 +12,23 @@ public sealed class SessionDefaultsController(SessionDefaultsStore defaults, Adm
     [HttpGet, ResponseCache(NoStore = true)]
     public Task<SessionDefaults> Read(CancellationToken ct) => defaults.ReadAsync(ct);
 
+    private string? Account => User.FindFirstValue("preferred_username") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+    [HttpGet("trailer"), ResponseCache(NoStore = true)]
+    public async Task<IActionResult> Trailer(CancellationToken ct) =>
+        Account is string user ? Ok(await defaults.TrailerAsync(user, ct)) : Forbid();
+
+    public sealed record TrailerUpdate(bool Enabled, bool Instance);
+
+    [HttpPut("trailer")]
+    public async Task<IActionResult> SaveTrailer(TrailerUpdate request, CancellationToken ct)
+    {
+        if (Account is not string user || (request.Instance && !await access.IsAdminAsync(user, ct)))
+            return Forbid();
+        await defaults.SetTrailerAsync(request.Instance ? null : user, request.Enabled, ct);
+        return Ok(await defaults.TrailerAsync(user, ct));
+    }
+
     public sealed record Update { public required bool? AutoApprove { get; init; } }
 
     [HttpPut]

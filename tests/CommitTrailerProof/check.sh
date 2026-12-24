@@ -36,3 +36,16 @@ printf '%s\n' '#!/bin/sh' 'touch ran' '! grep -q Generated-with "$1"' >.git/hook
 chmod +x .git/hooks/commit-msg
 check 0 -m hooked
 test -f ran
+if [ -n "${COMMITLINT:-}" ]; then
+    printf '%s\n' '#!/bin/sh' 'exec "$COMMITLINT" --edit "$1"' >.git/hooks/commit-msg
+    echo 'module.exports = {rules: {"type-empty": [2, "never"]}}' >commitlint.config.cjs
+    check 0 -s -S -m 'feat: signed lint check'
+    git verify-commit HEAD
+    if git commit --allow-empty -m invalid; then exit 1; fi
+fi
+rm .git/hooks/commit-msg
+# A missing probe utility must leave the original Git invocation intact.
+mkdir broken
+ln -s /bin/false broken/grep
+PATH="$dir/broken:$PATH" git commit --allow-empty -m fallback
+test "$(git log -1 --format=%B)" = fallback

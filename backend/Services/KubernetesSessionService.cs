@@ -1100,7 +1100,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             AgentPolicyJson = SerializePolicy(policy),
             AllowedToolsJson = SerializeAllowedTools(policy.AllowedTools),
             AutoUpdateRuntimeImages = req.AutoUpdateRuntimeImages,
-            Image = image, RunAsRoot = req.RunAsRoot,
+            Image = image, CommitTrailer = req.CommitTrailer, RunAsRoot = req.RunAsRoot,
             AutoApprove = req.AutoApprove ?? (_defaults is null || (await _defaults.ReadAsync(ct)).AutoApprove),
             Cpu = req.Cpu, Memory = req.Memory, CpuLimit = cpuLimit, MemoryLimit = memoryLimit,
             AgentSessionId = Guid.NewGuid().ToString(),
@@ -1785,7 +1785,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         SecretIds = SessionSecretSelection.Parse(rec.SecretIdsJson)?.ToList(),
         Policy = ParsePolicy(rec),
         AllowedTools = ParseAllowedTools(rec),
-        Image = rec.Image, RunAsRoot = rec.RunAsRoot, AutoApprove = rec.AutoApprove,
+        Image = rec.Image, CommitTrailer = rec.CommitTrailer, RunAsRoot = rec.RunAsRoot, AutoApprove = rec.AutoApprove,
         Cpu = rec.Cpu, Memory = rec.Memory, CpuLimit = rec.CpuLimit, MemoryLimit = rec.MemoryLimit
     };
 
@@ -2174,6 +2174,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
             }
             rec.Image = image;
         }
+        if (req.CommitTrailer is bool trailer) rec.CommitTrailer = trailer;
         if (req.RunAsRoot is { } asRoot)
         {
             if (asRoot && !_opts.AllowRootSessions)
@@ -3215,7 +3216,7 @@ public sealed partial class KubernetesSessionService : ISessionService, IExecuti
         CanResume = SessionStatus.CanResume(r.Mode, phase),
         CanConvertToInteractive = SessionStatus.CanConvertToInteractive(r.Mode, phase),
         ConvertedFrom = r.ConvertedFrom,
-        Image = r.Image, RunAsRoot = r.RunAsRoot, AutoApprove = r.AutoApprove, Cpu = r.Cpu, Memory = r.Memory,
+        Image = r.Image, CommitTrailer = r.CommitTrailer, RunAsRoot = r.RunAsRoot, AutoApprove = r.AutoApprove, Cpu = r.Cpu, Memory = r.Memory,
         CpuLimit = r.CpuLimit, MemoryLimit = r.MemoryLimit,
         Resources = EffectiveResources(r.Cpu, r.CpuLimit, r.Memory, r.MemoryLimit),
         Browser = browser ?? BrowserSummary.Stopped,

@@ -445,6 +445,8 @@ public record CreateSessionRequest
     /// <summary>Custom container image (glibc-based, bash+git+curl recommended). Empty = default agent image.</summary>
     public string? Image { get; init; }
 
+    public bool? CommitTrailer { get; init; }
+
     /// <summary>Run as root inside the container so tools can be installed (apt, npm -g, …).
     /// The pod stays unprivileged (no privileged mode, no hostPath, NetworkPolicies apply).</summary>
     public bool RunAsRoot { get; init; }
@@ -554,6 +556,7 @@ public record UpdateSessionRequest
     public string? Prompt { get; init; }
     /// <summary>Custom container image; empty string resets to the default agent image.</summary>
     public string? Image { get; init; }
+    public bool? CommitTrailer { get; init; }
     public bool? RunAsRoot { get; init; }
     /// <summary>Auto-approve tool permissions. Unlike the other fields this takes effect
     /// immediately — the backend evaluates it per permission request, so it can be flipped
@@ -759,7 +762,7 @@ public static class SessionDuplication
             // supersedes legacy AllowedTools instead of rehydrating it later.
             AllowedTools = request.Policy is null ? Deserialize<List<string>>(source.AllowedToolsJson) : new List<string>(),
             Image = source.Image,
-            RunAsRoot = source.RunAsRoot,
+            CommitTrailer = source.CommitTrailer, RunAsRoot = source.RunAsRoot,
             AutoApprove = source.AutoApprove,
             Cpu = request.Cpu ?? source.Cpu,
             Memory = request.Memory ?? source.Memory,
@@ -884,6 +887,7 @@ public record SessionInfo
     public SessionMode? ConvertedFrom { get; init; }
     /// <summary>Custom image of the session (null = default agent image).</summary>
     public string? Image { get; init; }
+    public bool? CommitTrailer { get; init; }
     public bool RunAsRoot { get; init; }
     /// <summary>Tool permissions are approved automatically for this session.</summary>
     public bool AutoApprove { get; init; }
