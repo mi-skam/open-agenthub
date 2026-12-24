@@ -93,6 +93,7 @@ const candidates = (user, query, group = key) => api(user, 'GET', `/ee/admin/gro
       await input().focus()
       if (typed) await input().fill(typed)
       await page.waitForTimeout(800)
+      await page.locator('[aria-label="Users who have signed in"]').scrollIntoViewIfNeeded().catch(() => {})
       await page.screenshot({ path: `${out}/753-${tag}-${width}-${theme}.png` })
     }
   }
@@ -153,11 +154,26 @@ const candidates = (user, query, group = key) => api(user, 'GET', `/ee/admin/gro
     await options().first().waitFor()
     const heights = await options().evaluateAll(list => list.map(o => o.getBoundingClientRect().height))
     check(heights.every(h => h >= min && h <= max), `option rows at ${width} px (${width < 600 ? 'touch' : 'mouse'}): ${heights.map(h => h.toFixed(1)).join(', ')} px`)
+    const sameLine = await page.evaluate(() => {
+      const field = document.querySelector('[data-new-member]').getBoundingClientRect()
+      const add = document.querySelector('[data-add-member]').getBoundingClientRect()
+      return Math.abs((field.top + field.bottom) / 2 - (add.top + add.bottom) / 2) < 2
+    })
+    check(sameLine, `at ${width} px Add member sits next to the field, so the list opens right under it`)
     const controls = await Promise.all(['[data-new-member]', '[data-add-member]', '[data-remove-member="alice"]']
       .map(async selector => (await page.locator(selector).boundingBox()).height))
     if (width < 600) check(controls.every(h => h >= 44), `touch targets at ${width} px: field, Add member, Remove ${controls.map(h => h.toFixed(0)).join('/')} px`)
-    const box = await page.locator('[aria-label="Users who have signed in"]').boundingBox()
-    check(box.x >= 0 && box.x + box.width <= width, `the list stays on screen at ${width} px (x ${box.x.toFixed(0)}–${(box.x + box.width).toFixed(0)})`)
+    // The list spans the field's row and stays inside the members panel; names are never cut.
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[aria-label="Users who have signed in"]').getBoundingClientRect()
+      const panel = document.querySelector('[data-group-members="agenthub:reviewers"]').getBoundingClientRect()
+      const cut = [...document.querySelectorAll('[aria-label="Users who have signed in"] [role=option] .label')]
+        .filter(span => span.scrollWidth > span.clientWidth + 1).map(span => span.textContent)
+      return { list: [list.left, list.right], panel: [panel.left, panel.right], cut, vw: innerWidth }
+    })
+    check(fit.list[0] >= fit.panel[0] && fit.list[1] <= fit.panel[1] && fit.list[1] <= fit.vw,
+      `at ${width} px the list stays inside the members panel (${fit.list.map(Math.round).join('–')} within ${fit.panel.map(Math.round).join('–')})`)
+    check(fit.cut.length === 0, `no name is cut at ${width} px${fit.cut.length ? ': ' + fit.cut.join(', ') : ''}`)
   }
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`)

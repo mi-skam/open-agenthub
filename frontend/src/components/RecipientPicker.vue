@@ -23,7 +23,11 @@ const props = defineProps({
   placeholder: { type: String, default: '' },
   describedby: { type: String, default: undefined },
   // Groups are offered before anything is typed; user suggestions only answer typed text.
-  openOnFocus: { type: Boolean, default: false }
+  openOnFocus: { type: Boolean, default: false },
+  // The list spans the caller's whole input row (field, role, Add) instead of the field alone; the
+  // caller makes that row position: relative. On a phone the field itself can be 140 px wide, and
+  // a list that narrow cut every suggestion to a few letters (#754 review).
+  spanRow: { type: Boolean, default: false }
 })
 defineOptions({ inheritAttrs: false })
 const emit = defineEmits(['update:query', 'update:selected', 'submit'])
@@ -34,18 +38,6 @@ const uid = `recipient${useId()}`
 const listId = `${uid}-list`
 const open = ref(false)
 const active = ref(-1)
-const field = ref(null)
-// On a phone the field shares its row with the role and Add and can be 140 px wide, which cut each
-// suggestion to a few letters. The list may grow to 20rem, but only as far as the screen's edge
-// minus the 16 px gutter: where the field starts depends on the dialog, so it is measured.
-const listStyle = ref({})
-function fitList() {
-  const box = field.value?.getBoundingClientRect()
-  if (!box) return
-  const room = window.innerWidth - box.left - 16
-  listStyle.value = { minWidth: `${Math.max(box.width, Math.min(320, room))}px` }
-}
-watch(open, value => { if (value) fitList() })
 
 const shown = computed(() => open.value && props.options.length > 0)
 const text = computed(() => props.selected ? display(props.selected) : props.query)
@@ -95,8 +87,8 @@ function onBlur() { open.value = false; active.value = -1 }
 </script>
 
 <template>
-  <div class="picker">
-    <input ref="field" :value="text" role="combobox" :aria-label="inputLabel" :placeholder="placeholder" autocomplete="off"
+  <div class="picker" :class="{ 'span-row': spanRow }">
+    <input :value="text" role="combobox" :aria-label="inputLabel" :placeholder="placeholder" autocomplete="off"
       aria-autocomplete="list" :aria-expanded="shown ? 'true' : 'false'" :aria-controls="listId"
       :aria-activedescendant="shown && active >= 0 ? optionId(active) : undefined" :aria-describedby="describedby"
       :class="{ chosen: !!selected }" :data-recipient-selected="selected ? selected.value : undefined"
@@ -104,12 +96,12 @@ function onBlur() { open.value = false; active.value = -1 }
     <span v-if="selected" class="tick" aria-hidden="true">✓</span>
     <!-- mousedown is cancelled so the input keeps focus and its blur does not close the list
          before the click lands. -->
-    <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options" :style="listStyle">
+    <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options">
       <li v-for="(option, index) in options" :id="optionId(index)" :key="option.key || option.value" role="option"
         :aria-selected="index === active ? 'true' : 'false'" :aria-disabled="option.disabled ? 'true' : undefined"
         :class="{ active: index === active, disabled: option.disabled }" data-recipient-option
         @mousedown.prevent @mousemove="option.disabled || (active = index)" @click="option.disabled || choose(option)">
-        <span class="label">{{ option.label }}</span><span v-if="option.detail" class="detail">{{ option.detail }}</span>
+        <span class="label" :title="option.label">{{ option.label }}</span><span v-if="option.detail" class="detail" :title="option.detail">{{ option.detail }}</span>
       </li>
     </ul>
   </div>
@@ -118,6 +110,8 @@ function onBlur() { open.value = false; active.value = -1 }
 <style scoped>
 .picker { position: relative; flex: 1 1 160px; min-width: 0; }
 .picker input { width: 100%; }
+/* Static, so the list is positioned against the caller's row rather than the field. */
+.picker.span-row { position: static; }
 .picker input.chosen { border-color: var(--accent); font-weight: 600; padding-right: 28px; }
 .tick { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 700; pointer-events: none; }
 .options {
@@ -132,6 +126,12 @@ function onBlur() { open.value = false; active.value = -1 }
 /* Touch needs 44 px rows (WCAG 2.5.5); a mouse does not, and the taller rows would show fewer
    suggestions in the same 220 px. */
 @media (pointer: coarse) { .options li { min-height: 44px; align-items: center; } .picker input { min-height: 44px; } }
+/* Narrow screens: the name on the first line, the detail (username · email, or the group's kind)
+   whole on the second; only a very long email is cut, and its full value is the title. */
+@media (max-width: 640px) {
+  .options li { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding-block: 6px; }
+  .label, .detail { flex: none; }
+}
 /* One line per suggestion: the name keeps its room and the detail (username, email, "already a
    member") gives way with an ellipsis, so a long detail cannot wrap the name onto a second line. */
 .label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

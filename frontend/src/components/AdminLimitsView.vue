@@ -268,10 +268,10 @@ async function saveAllowedAgents() {
                 <button class="sm ghost danger-text" :disabled="busy" :data-remove-member="m.owner" @click="removeMember(m.owner)">Remove</button>
               </div>
               <p v-if="!members.members.length" class="muted">No members yet.</p>
-              <div class="rowline">
+              <div class="rowline picker-row">
                 <RecipientPicker v-model:query="newMember" v-model:selected="memberChoice" :options="candidateOptions"
                   input-label="User to add" list-label="Users who have signed in" placeholder="Name, username or email…"
-                  open-on-focus data-new-member @submit="addMember" />
+                  open-on-focus span-row data-new-member @submit="addMember" />
                 <button class="sm" :disabled="busy" data-add-member @click="addMember">Add member</button>
               </div>
               <p class="muted small">Deleting the group also removes its role, limit and every share made with it.</p>
@@ -333,6 +333,7 @@ input.grow { max-width: none; }
 .members { font-size: 12px; color: var(--muted-3); }
 .pill.agenthub { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .pill.idp { color: var(--muted-2); background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.picker-row { position: relative; flex-wrap: nowrap; }
 .members-panel { margin: 0 0 4px 12px; padding: 10px 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .small { font-size: 11px; }
 .intro { margin: 0; font-size: 12px; }

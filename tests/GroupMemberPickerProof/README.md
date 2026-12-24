@@ -34,7 +34,9 @@ What it shows (`PHASE=after`):
    not pickable by click; typing narrows; ArrowDown and Enter pick Robert Jones, a second Enter adds
    him (checked in `managed_group_members`); he is then listed as a member.
 3. On a coarse pointer (390 px, touch emulation) option rows, the field, Add member and Remove are
-   44 px; with a mouse at 1440 px rows stay 29 px. The list stays inside the screen at both widths.
+   44 px; with a mouse at 1440 px rows stay 29 px. Add member stays next to the field, the list
+   spans that row and stays inside the members panel, and no name is cut (on a phone the name is
+   on the first line, username · email on the second).
 4. No page errors.
 
 Screenshots: `753-{before,after,after-typed}-{1440,390}-{light,dark}.png`, `753-added-1440-dark.png`.
