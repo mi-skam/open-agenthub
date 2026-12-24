@@ -17,3 +17,8 @@ answer on its own.
 
 The local proof host uses the real callback controller with a fixed session and
 test token in place of pod authentication. It does not exercise a deployed cluster.
+
+The viewer intercepts the example host locally. It checks the full accessible
+name of a nested frame's dialog, visual truncation on a narrow screen, and
+the host in the leave-site question. The agent checks the loopback origin
+including the fixture port on every dialog.

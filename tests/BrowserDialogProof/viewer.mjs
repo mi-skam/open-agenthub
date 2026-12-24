@@ -23,7 +23,8 @@ try {
   await page.goto(origin + '/dialog-proof.html')
   await page.getByText('Live · shared control').waitFor()
   await page.bringToFront()
-  await remote.goto('data:text/html,<title>Notes</title>')
+  await remote.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<title>Notes</title>' }))
+  await remote.goto('https://example.com/notes')
   await remote.setContent(`<body style="font:20px system-ui;margin:3rem"><h1>Project notes</h1>
     <button onclick="result=prompt('Name this notebook','Research')">Rename notebook</button>
     <button onclick="result=confirm('Remove notebook?')">Remove</button>
@@ -36,7 +37,7 @@ try {
     await page.locator('canvas').focus()
     const click = remote.getByText('Rename notebook').click()
     if (before) await click
-    else await dialog.waitFor()
+    else await page.getByRole('dialog', { name: 'example.com says' }).waitFor()
     for (const theme of ['light','dark']) {
       await page.evaluate(t => document.documentElement.dataset.theme = t, theme)
       await page.waitForTimeout(400)
@@ -70,12 +71,23 @@ try {
       assert.equal(await remote.evaluate(() => result), expected)
     }
     await remote.getByText('Edit').click()
-    const navigation = remote.reload().catch(() => null)
+    const navigation = remote.reload({ timeout: 5000 }).catch(() => null)
     await dialog.waitFor()
+    await page.getByRole('dialog', { name: 'example.com asks: Leave site?' }).waitFor()
     await dialog.getByText('Cancel').click()
     await navigation
     await remote.getByText('Edit').waitFor()
     await remote.evaluate(() => onbeforeunload = null)
+    const longHost = 'project-'.repeat(7) + 'notes.example.com'
+    await remote.goto('https://' + longHost + '/notes')
+    await remote.setContent('<iframe src="/embedded"></iframe>')
+    const child = remote.frames()[1]
+    const alert = child.evaluate(() => window.alert('Nested question'))
+    await page.getByRole('dialog', { name: longHost + ' says' }).waitFor()
+    assert.equal(await dialog.locator('strong').getAttribute('title'), longHost)
+    assert(await dialog.locator('bdi').evaluate(el => el.scrollWidth > el.clientWidth))
+    await dialog.getByText('OK').click()
+    await alert
   }
 } finally {
   await page.close()

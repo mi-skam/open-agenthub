@@ -46,6 +46,7 @@ try {
     console.log(type, result, Date.now() - start)
     const { pending } = await call('browser_dialog')
     assert.equal(pending.type, type)
+    assert.equal(pending.origin, 'http://127.0.0.1:' + server.address().port)
     if (last) await call('browser_dialog', { id:last, accept:true }, true)
     last = pending.id
     if (type === 'prompt') assert.equal(pending.defaultPrompt, 'Research')

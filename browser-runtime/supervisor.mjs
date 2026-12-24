@@ -106,8 +106,17 @@ function normalizeCookie(cookie) {
 }
 function nonEmpty(value) { return typeof value === 'string' && value.length > 0 && value.length <= 4096; }
 
+// Do not forward credentials, paths or query strings from a page to the viewer or MCP.
+export function dialogOrigin(url) {
+  try {
+    const origin = new URL(url).origin;
+    return /^https?:\/\//.test(origin) ? origin : null;
+  } catch { return null; }
+}
+
 export class BrowserSupervisor {
   dialogs = new Map();
+  dialogOrigins = new WeakMap();
 
   constructor(options = {}) {
     this.callbackUrl = options.callbackUrl ?? process.env.AGENTHUB_BROWSER_CALLBACK_URL ?? '';
@@ -335,13 +344,24 @@ export class BrowserSupervisor {
     }
   }
 
-  watchDialogPage(page) {
+  async watchDialogPage(page) {
     const clear = () => {
+      this.dialogOrigins.delete(page);
       for (const dialog of this.dialogs.keys())
         if (dialog.page() === page) this.dialogs.delete(dialog);
     };
     page.on('close', clear);
     page.on('crash', clear);
+    // Dialog.page() is the top-level page. Only the CDP event identifies the
+    // initiating frame. A tab can close before the extra session attaches.
+    try {
+      const session = await this.context.newCDPSession(page);
+      session.on('Page.javascriptDialogOpening', event => {
+        this.dialogOrigins.set(page, dialogOrigin(event.url));
+      });
+      session.on('Page.javascriptDialogClosed', () => this.dialogOrigins.delete(page));
+      await session.send('Page.enable');
+    } catch { this.dialogOrigins.delete(page); }
   }
 
   async handleDialog(request, response) {
@@ -352,7 +372,8 @@ export class BrowserSupervisor {
       const [dialog, id] = this.dialogs.entries().next().value ?? [];
       if (body?.accept == null && body?.id == null) {
         const pending = dialog ? {
-          id, type: dialog.type(), message: dialog.message().slice(0, 4096),
+          id, origin: this.dialogOrigins.get(dialog.page()) ?? null,
+          type: dialog.type(), message: dialog.message().slice(0, 4096),
           defaultPrompt: dialog.defaultValue().slice(0, 4096)
         } : null;
         response.end(JSON.stringify({ pending }));
@@ -415,8 +436,8 @@ export class BrowserSupervisor {
     // Page.handleJavaScriptDialog. Without a listener it answers immediately.
     this.context.on('dialog', dialog => this.dialogs.set(dialog, crypto.randomUUID()));
     this.context.on('dialogclosed', dialog => this.dialogs.delete(dialog));
-    this.context.on('page', page => this.watchDialogPage(page));
-    for (const page of this.context.pages()) this.watchDialogPage(page);
+    this.context.on('page', page => void this.watchDialogPage(page));
+    await Promise.all(this.context.pages().map(page => this.watchDialogPage(page)));
     await this.context.addInitScript(openPopupsAsTabs);
     this.context.on('page', page => void this.keepInFirstWindow(page).catch(() => undefined));
     await this.restore();

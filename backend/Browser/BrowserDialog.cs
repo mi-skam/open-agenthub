@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace AgentHub.Api.Browser;
 
 public sealed record BrowserDialogRequest(string? Id, bool? Accept, string? PromptText);
-public sealed record BrowserDialog(string Id, string Type, string Message, string DefaultPrompt);
+public sealed record BrowserDialog(string Id, string Type, string? Origin, string Message, string DefaultPrompt);
 public sealed record BrowserDialogState(BrowserDialog? Pending);
 
 public static class BrowserDialogApi

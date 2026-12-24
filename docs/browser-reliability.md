@@ -87,6 +87,15 @@ for the session list, which reads leases in bulk and does not ask the API server
 If the API server cannot be reached, a status check keeps the recorded lease, because the session
 view and the browser proxy read the same status and should not fail with it.
 
+## Numeric keypad (#755)
+
+A keypad keysym lets the remote display reinterpret a local digit as navigation.
+Toggling NumLock on connection would change shared state for other viewers and
+would depend on a reliable starting LED state. Instead the viewer sends the
+printable character as an ordinary keysym, including the local decimal separator.
+Pages receive the character with the ordinary key location. Navigation, Enter and
+modified shortcuts stay on the normal keyboard path.
+
 ## JavaScript dialogs (#759)
 
 Both automation connections used to answer automatically. A listener in only one
@@ -104,3 +113,9 @@ dialog predates the connection. The action can finish after the answer. Replayin
 it could submit a form twice. HTTP authentication uses a separate network
 challenge and stays outside this channel to avoid routing credentials through
 ordinary prompt text.
+
+The automation library's dialog object omits the initiating frame URL. A
+page-scoped protocol listener reads it from the opening event and forgets it on
+close. Only the parsed web origin is exposed. Falling back to the top-level
+address could attribute a frame's question to a different site, so opaque or
+unavailable origins have an explicit unknown label.

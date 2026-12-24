@@ -1,11 +1,12 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { browserDialog } from '../api.js'
 
 const props = defineProps({ sessionId: String, sharedToken: String })
 const title = useId()
 const message = useId()
 const pending = ref(null)
+const host = computed(() => pending.value?.origin ? new URL(pending.value.origin).host : 'Unknown site')
 const promptText = ref('')
 const input = ref(null)
 const ok = ref(null)
@@ -25,7 +26,12 @@ async function refresh() {
   const current = ++revision
   try {
     const { pending: dialog } = await browserDialog(props.sessionId, props.sharedToken, {})
-    if (disposed || current !== revision || dialog?.id === pending.value?.id) return
+    if (disposed || current !== revision) return
+    if (dialog?.id === pending.value?.id) {
+      // The frame event may arrive just after the first read. Keep typed text and focus.
+      if (dialog?.origin) pending.value.origin = dialog.origin
+      return
+    }
     if (!dialog) restoreFocus()
     else if (!pending.value) previousFocus = document.activeElement
     pending.value = dialog
@@ -78,7 +84,10 @@ onBeforeUnmount(() => {
   <div v-if="pending" class="shade">
     <form ref="form" role="dialog" :aria-labelledby="title" :aria-describedby="message"
       class="answer-controls" @submit.prevent="answer(true)" @keydown.esc.stop.prevent="answer(false)">
-      <strong :id="title">{{ pending.type === 'beforeunload' ? 'Leave this page?' : 'Message from the page' }}</strong>
+      <strong :id="title" :title="host">
+        <bdi>{{ host }}</bdi>
+        <span>{{ pending.type === 'beforeunload' ? 'asks: Leave site?' : 'says' }}</span>
+      </strong>
       <div :id="message" class="message" tabindex="0">{{ pending.type === 'beforeunload' ? 'Changes you made may not be saved.' : pending.message }}</div>
       <input v-if="pending.type === 'prompt'" ref="input" v-model="promptText" maxlength="4096"
         autocomplete="off" :aria-labelledby="message">
@@ -93,7 +102,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .shade { position: absolute; inset: 34px 0 0; display: grid; place-items: center; background: var(--pane-canvas); padding: 1rem; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
-form.answer-controls { display: grid; width: min(100%, 26rem); max-height: 100%; overflow: auto; gap: calc(2 * var(--composer-gap)); padding: 1rem; background: var(--panel); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius-lg); box-shadow: 0 1rem 2rem var(--shadow-md); }
+form.answer-controls { display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, 26rem); max-height: 100%; overflow: auto; gap: calc(2 * var(--composer-gap)); padding: 1rem; background: var(--panel); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--radius-lg); box-shadow: 0 1rem 2rem var(--shadow-md); }
+strong { display: flex; gap: .3em; white-space: nowrap; }
+bdi { overflow: hidden; text-overflow: ellipsis; }
 .message { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; }
 .actions { display: flex; justify-content: flex-end; gap: var(--composer-gap); }
 .actions button { min-width: max(5em, var(--composer-hit)); }
