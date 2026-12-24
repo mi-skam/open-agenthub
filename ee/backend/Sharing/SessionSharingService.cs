@@ -159,7 +159,7 @@ public sealed class SessionSharingService(
         if (!await visibility.MayShareWithAsync(owner, group, ct))
             throw new ArgumentException(visibility.Scope == Identity.GroupShareScope.Member
                 ? "You can share only with a group you belong to."
-                : "No such group.", nameof(group));
+                : "No such group.");
         return await store.UpsertGroupAsync(owner, sessionId, group, role, ct, requireMembership: false);
     }
 

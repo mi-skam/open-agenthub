@@ -230,7 +230,7 @@ onUnmounted(() => { ++recipientGeneration; ++groupGeneration; clearTimeout(recip
       transcripts and chat messages, not in a live terminal.</p>
 
     <section>
-      <p class="sub" id="recipient-help">Enter a name or username (at least two characters), or an exact email, or pick one of your groups. Select the sign-in username to share. Suggestions may be disabled by your administrator.</p>
+      <p class="sub" id="recipient-help">Enter a name or username (at least two characters), or an exact email, or pick a group — your own are listed first. Select the sign-in username to share. Suggestions may be disabled by your administrator.</p>
       <div class="add-row">
         <RecipientPicker v-model:query="recipient" v-model:selected="recipientChoice" :options="recipientSuggestions"
           input-label="Recipient username, email or group" list-label="Matching recipients" placeholder="Name, username, exact email, or group…"

@@ -1041,7 +1041,7 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             transaction);
         command.Parameters.AddWithValue("group", group);
         if (await command.ExecuteScalarAsync(ct) is null)
-            throw new ArgumentException("No such group.", nameof(group));
+            throw new ArgumentException("No such group.");
     }
 
     private static ProjectShare MapProjectShare(NpgsqlDataReader reader) => new(
