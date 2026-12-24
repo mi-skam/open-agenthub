@@ -12,6 +12,10 @@ namespace AgentHub.Api.Services;
 // A pod's immutable ID, not its reusable name, owns the volumes and credential projections.
 public sealed class PodmanRuntime(LocalSecrets secrets, IConfiguration config, ILogger<PodmanRuntime> log)
 {
+    private readonly AgentRuntimeImages _images = (config.GetSection("AgentHub").Get<AgentHubOptions>() ?? new()).RuntimeImages;
+    public bool HasConfiguredImage(Models.AgentKind agent) =>
+        !string.IsNullOrWhiteSpace(AgentPodSpecFactory.RuntimeImage(agent, _images));
+
     public LocalSecrets Secrets => secrets;
     private const string Managed = "agenthub.local/managed=1";
     private readonly string _network = config["Podman:Network"] ?? throw new InvalidOperationException("Podman:Network is required.");

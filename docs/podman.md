@@ -83,3 +83,23 @@ restart should preserve the running pod ID and allow reconnecting. A machine
 restart, interrupted initialization or a failed cleanup can require manual
 reconciliation of pods, `agenthub-<pod-id>-*` secrets, labeled volumes and
 `/run/agenthub/<pod-id>` projections. Inspect these before retiring the VM.
+
+## Identifying the execution runtime
+
+`GET /api/config` distinguishes `supportedRuntimes` (drivers included in the
+build) from `runtime` (the one selected at startup). `capabilities` reflects
+that driver's effective policy, not the union of what the drivers could do.
+The existing `browserEnabled` flag is retained for older clients. See Settings
+→ Profile for this information. Session details use `runtime` on the session
+response, not a guess based on its image or the host's installed tools.
+
+One API instance uses one driver for its entire session store. Having Podman
+and a kubeconfig on the same host does not enable routing or failover. Use
+separate instances and stores to run both; do not switch a populated store
+between drivers. Mixed scheduling would need a stored runtime assignment
+followed by every operation, including resume, credential delivery and cleanup.
+
+For Podman, `/api/agents/allowed` also excludes agents whose image setting is
+empty (for Claude, clear both `ClaudeAgentImage` and the legacy `AgentImage`).
+This is a configuration check, not an image pull or a health probe. Only list
+images that the operator has preloaded. Account restrictions still apply.
