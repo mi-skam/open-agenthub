@@ -34,6 +34,18 @@ const uid = `recipient${useId()}`
 const listId = `${uid}-list`
 const open = ref(false)
 const active = ref(-1)
+const field = ref(null)
+// On a phone the field shares its row with the role and Add and can be 140 px wide, which cut each
+// suggestion to a few letters. The list may grow to 20rem, but only as far as the screen's edge
+// minus the 16 px gutter: where the field starts depends on the dialog, so it is measured.
+const listStyle = ref({})
+function fitList() {
+  const box = field.value?.getBoundingClientRect()
+  if (!box) return
+  const room = window.innerWidth - box.left - 16
+  listStyle.value = { minWidth: `${Math.max(box.width, Math.min(320, room))}px` }
+}
+watch(open, value => { if (value) fitList() })
 
 const shown = computed(() => open.value && props.options.length > 0)
 const text = computed(() => props.selected ? display(props.selected) : props.query)
@@ -84,7 +96,7 @@ function onBlur() { open.value = false; active.value = -1 }
 
 <template>
   <div class="picker">
-    <input :value="text" role="combobox" :aria-label="inputLabel" :placeholder="placeholder" autocomplete="off"
+    <input ref="field" :value="text" role="combobox" :aria-label="inputLabel" :placeholder="placeholder" autocomplete="off"
       aria-autocomplete="list" :aria-expanded="shown ? 'true' : 'false'" :aria-controls="listId"
       :aria-activedescendant="shown && active >= 0 ? optionId(active) : undefined" :aria-describedby="describedby"
       :class="{ chosen: !!selected }" :data-recipient-selected="selected ? selected.value : undefined"
@@ -92,7 +104,7 @@ function onBlur() { open.value = false; active.value = -1 }
     <span v-if="selected" class="tick" aria-hidden="true">✓</span>
     <!-- mousedown is cancelled so the input keeps focus and its blur does not close the list
          before the click lands. -->
-    <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options">
+    <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options" :style="listStyle">
       <li v-for="(option, index) in options" :id="optionId(index)" :key="option.key || option.value" role="option"
         :aria-selected="index === active ? 'true' : 'false'" :aria-disabled="option.disabled ? 'true' : undefined"
         :class="{ active: index === active, disabled: option.disabled }" data-recipient-option
@@ -119,6 +131,9 @@ function onBlur() { open.value = false; active.value = -1 }
 .options li.disabled { cursor: default; color: var(--muted-3); }
 /* Touch needs 44 px rows (WCAG 2.5.5); a mouse does not, and the taller rows would show fewer
    suggestions in the same 220 px. */
-@media (pointer: coarse) { .options li { min-height: 44px; align-items: center; } }
-.detail { font-size: 11px; color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .options li { min-height: 44px; align-items: center; } .picker input { min-height: 44px; } }
+/* One line per suggestion: the name keeps its room and the detail (username, email, "already a
+   member") gives way with an ellipsis, so a long detail cannot wrap the name onto a second line. */
+.label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail { flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

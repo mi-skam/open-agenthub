@@ -341,4 +341,6 @@ input.grow { max-width: none; }
 .muted { color: var(--muted); font-size: 13px; margin: 0; }
 .err { color: var(--danger); font: 12px var(--mono); }
 code { font-family: var(--mono); font-size: 12px; }
+/* The pane's compact controls are fine for a mouse; a finger needs 44 px (WCAG 2.5.5). */
+@media (pointer: coarse) { .sm, input, select { min-height: 44px; } }
 </style>
