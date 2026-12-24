@@ -5,9 +5,10 @@ import { useProgressWarnings } from '../lib/progress-warning.js'
 // delivery and description, and a stored value is never sent back to fill a field.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
-import { DELIVERIES, deliveryLabel, provenanceLabel, secretPlace, secretUsage, sessionHref } from '../lib/secrets.js'
+import { DELIVERIES, MAX_SECRET_BYTES, deliveryLabel, secretValueBytes, provenanceLabel, secretPlace, secretUsage, sessionHref } from '../lib/secrets.js'
 import SecretRestartNote from './SecretRestartNote.vue'
 import ProjectSecretsDialog from './ProjectSecretsDialog.vue'
+import SecretValueField from './SecretValueField.vue'
 
 const progress = useProgressWarnings()
 const props = defineProps({
@@ -87,7 +88,7 @@ const namesakes = computed(() => !draft.value ? [] : secrets.value.filter(s =>
   sameName(s, { id: draft.value.existing, name: draft.value.name.trim(), delivery: draft.value.delivery })))
 const hasNamesake = secret => secrets.value.some(other => sameName(other, secret))
 const canSave = computed(() => !!draft.value && !busy.value && draft.value.name.trim().length > 0
-  && (editing.value || draft.value.value.length > 0))
+  && (editing.value || draft.value.value.length > 0) && secretValueBytes(draft.value.value) <= MAX_SECRET_BYTES)
 
 async function load() {
   loadError.value = ''
@@ -340,10 +341,7 @@ watch(() => props.prefill, prefill => { if (prefill) open(prefill) })
         </div>
         <div class="field">
           <label for="secret-value">Value <span v-if="editing" class="dim">— leave empty to keep the stored value</span></label>
-          <textarea v-if="draft.delivery === 'file'" id="secret-value" ref="valueField" v-model="draft.value"
-            data-secret-value autocomplete="off" spellcheck="false" rows="4"></textarea>
-          <input v-else id="secret-value" ref="valueField" v-model="draft.value" data-secret-value type="password"
-            autocomplete="new-password" spellcheck="false" />
+          <SecretValueField id="secret-value" ref="valueField" v-model="draft.value" :delivery="draft.delivery" data-secret-value />
         </div>
         <div class="field">
           <label for="secret-description">What it is for <span class="dim">— optional, shown to you and in the session dialog</span></label>
@@ -408,5 +406,8 @@ small { display: block; margin: 0 0 10px; color: var(--muted-3); font-size: 11px
 .restart.armed { border-color: var(--warn); color: var(--warn); }
 .add { border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 4px 0; }
 .add:hover { color: var(--accent); background: none; }
-@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; }
+  .buttons button { min-height: 44px; }
+}
 </style>

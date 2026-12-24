@@ -27,7 +27,7 @@ import { placeholdersIn } from '../lib/onboarding.js'
 
 const emit = defineEmits(['project-updated', 'close', 'created'])
 // initialPrompt/initialMode/initialSchedule/initialTitle/initialScheduleHint: a task handed over by the getting-started guide (#692, #700).
-const props = defineProps({ embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' }, initialSchedule: { type: String, default: '' }, initialTitle: { type: String, default: '' }, initialScheduleHint: { type: String, default: '' } })
+const props = defineProps({ initialProjectId: { type: String, default: '' }, embedded: { type: Boolean, default: false }, projects: { type: Array, default: () => [] }, initialPrompt: { type: String, default: '' }, initialMode: { type: String, default: '' }, initialSchedule: { type: String, default: '' }, initialTitle: { type: String, default: '' }, initialScheduleHint: { type: String, default: '' } })
 
 const MODES = [
   { key: 'Interactive', hint: 'watch & reply' },
@@ -60,7 +60,7 @@ const form = ref({
   systemPrompt: '',
   timeZone: browserZone(),
   schedule: props.initialSchedule || '0 6 * * 1-5',
-  projectId: '',
+  projectId: props.initialProjectId,
   mcpConfigJson: '',
   ...defaultAgentForm(),
   credentialId: '',

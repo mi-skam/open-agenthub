@@ -96,6 +96,7 @@ const state = (page, input, list) => page.evaluate(([inputSelector, listSelector
   const release = (await (await api(alice, 'GET', '/api/proof/release')).json()).id
   await alice.goto(UI + '/')
   await alice.hover(`[data-project-drop="${release}"]`)
+  await alice.click(`[data-project-menu="${release}"] .menu-btn`)
   await alice.click(`[data-project-share-open="${release}"]`)
   await alice.waitForSelector('[data-project-share-empty]')
   const subject = '[data-project-share-subject]'

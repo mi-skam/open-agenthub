@@ -10,6 +10,18 @@ export const DELIVERIES = [
   { value: 'file', label: 'File in ~/.secrets' }
 ]
 
+// SessionSecretStore.MaxValueBytes: the store counts UTF-8 bytes, not characters, so a key
+// with non-ASCII comments is refused by the server well before its character count says so.
+export const MAX_SECRET_BYTES = 16 * 1024
+
+export function secretValueBytes(value) {
+  return new TextEncoder().encode(value || '').length
+}
+
+export function formatSecretSize(bytes) {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
+}
+
 export function deliveryLabel(delivery) {
   return delivery === 'file' ? 'file' : 'env'
 }

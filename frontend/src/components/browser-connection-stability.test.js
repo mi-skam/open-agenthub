@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import BrowserPane from './BrowserPane.vue'
 
+vi.mock('../api.js', async importOriginal => ({
+  ...(await importOriginal()),
+  browserDialog: vi.fn().mockResolvedValue({ pending: null })
+}))
 const novnc = vi.hoisted(() => ({ instances: [] }))
 vi.mock('@novnc/novnc', () => ({
   default: class {

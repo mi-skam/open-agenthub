@@ -405,6 +405,9 @@ public sealed record SharedSessionInfo
     public IReadOnlyList<string> RepositoryUrls { get; init; } = [];
     public required string AccessRole { get; init; }
     public string? SharedBy { get; init; }
+    // Current membership on the recipient list can differ from the project granting access.
+    public string? ProjectId { get; init; }
+    public string? ProjectName { get; init; }
     /// <summary>Set only when the recipient can open the parent as well, so a child is nested
     /// under it in the recipient's list without naming a session they cannot see.</summary>
     public string? ParentSessionId { get; init; }

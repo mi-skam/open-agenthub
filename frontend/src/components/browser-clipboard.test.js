@@ -8,6 +8,7 @@ import {
 
 vi.mock('../api.js', async importOriginal => ({
   ...(await importOriginal()),
+  browserDialog: vi.fn().mockResolvedValue({ pending: null }),
   browserUrl: vi.fn().mockResolvedValue('ws://test/browser'),
   resizeBrowserViewport: vi.fn().mockResolvedValue(null),
   pasteBrowserClipboard: vi.fn().mockResolvedValue(null),

@@ -14,6 +14,9 @@ namespace AgentHub.Api.Ee.Sharing;
 /// decided by <see cref="SessionAccessRules"/>, not here.</summary>
 public sealed record StoredSessionAccess(SessionRecord Session, IReadOnlyList<ShareGrant> Grants)
 {
+    // Current membership on the recipient list can differ from the project granting access.
+    public string? ProjectId { get; init; }
+    public string? ProjectName { get; init; }
     /// <summary>A session with at most one grant, on the session itself.</summary>
     public StoredSessionAccess(SessionRecord session, ShareRole? role)
         : this(session, role is { } value

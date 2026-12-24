@@ -446,3 +446,7 @@ export async function getSharedTranscript(token) {
 export const shellUrl = (id) => wsUrl(id, 'shell')
 
 export const getSharedWorkspaceDiff = (token, comparison = 'base') => sharedReq(`/shared/${encodeURIComponent(token)}/diff?comparison=${encodeURIComponent(comparison)}`)
+
+export const browserDialog = (id, token, body) => token
+  ? sharedReq(`/shared/${encodeURIComponent(token)}/browser/dialog`, 'POST', body)
+  : req('POST', `/sessions/${encodeURIComponent(id)}/browser/dialog`, body)

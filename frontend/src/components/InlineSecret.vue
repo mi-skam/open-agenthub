@@ -1,7 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { api } from '../api.js'
-import { DELIVERIES } from '../lib/secrets.js'
+import { DELIVERIES, MAX_SECRET_BYTES, secretValueBytes } from '../lib/secrets.js'
+import SecretValueField from './SecretValueField.vue'
 
 const props = defineProps({ project: Object, chosen: Array, disabled: Boolean })
 const emit = defineEmits(['created'])
@@ -26,18 +27,11 @@ function toggle(show) {
   nextTick(() => (show ? first : trigger).value?.focus())
 }
 
-// A password input strips line breaks. Keep a pasted key intact and show only a placeholder.
-const multiline = computed(() => /[\r\n]/.test(value.value))
-function paste(event) {
-  const text = event.clipboardData?.getData('text/plain')
-  if (text && /[\r\n]/.test(text)) {
-    event.preventDefault()
-    value.value = text
-  }
-}
+const valueId = useId()
+const tooLarge = computed(() => secretValueBytes(value.value) > MAX_SECRET_BYTES)
 
 async function save() {
-  if (props.disabled || saving.value || duplicate.value || !name.value.trim() || !value.value) return
+  if (props.disabled || saving.value || duplicate.value || tooLarge.value || !name.value.trim() || !value.value) return
   saving.value = true
   error.value = ''
   const project = projectScope.value && props.project
@@ -77,9 +71,10 @@ async function save() {
           <option :value="false">Personal · This session</option>
           <option :value="true">Project · {{ project.name }}</option>
         </select></label>
-        <label>Value<input type="password" :value="multiline ? '' : value" :disabled="saving"
-          :placeholder="multiline ? 'Multi-line value pasted' : ''" autocomplete="new-password" spellcheck="false"
-          @paste="paste" @input="value = $event.target.value" /></label>
+        <div class="value" :class="{ wide: delivery === 'file' }">
+          <label :for="valueId">Value</label>
+          <SecretValueField :id="valueId" v-model="value" :delivery="delivery" :disabled="saving" />
+        </div>
       </div>
       <p v-if="duplicate" role="alert">This session already receives that name with the same delivery.</p>
       <p v-else-if="!value" class="hint">Enter a value to save the secret.</p>
@@ -88,7 +83,7 @@ async function save() {
         <template v-else>Only this session will receive it by default.</template>
       </p>
       <div class="actions">
-        <button class="primary" :disabled="saving || !name.trim() || !value || duplicate">Save secret</button>
+        <button class="primary" :disabled="saving || !name.trim() || !value || duplicate || tooLarge">Save secret</button>
         <button type="button" :disabled="saving" @click="toggle(false)">Cancel</button>
       </div>
     </form>
@@ -101,6 +96,10 @@ async function save() {
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .actions { display: flex; gap: 10px; }
 input, select { margin-top: 6px; }
+.value label { margin: 0; }
+.value > :deep(input), .value > :deep(.secret-value) { margin-top: 6px; }
+/* A file value is several lines wide and tall; half a row would wrap every PEM line. */
+.value.wide { grid-column: 1 / -1; }
 .hint { color: var(--muted-2); font-size: 13px; }
 [role=alert] { color: var(--danger); }
 @media (max-width: 760px) {
