@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-export PATH="$PWD/agent-runtime/common/bin:$PATH"
+export PATH="$PWD/agent-runtime/common/git-tools:$PATH"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"

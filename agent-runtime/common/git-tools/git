@@ -1,0 +1,33 @@
+#!/bin/sh
+# Keep Git in charge of the terminal, exit status, signing and repository hooks.
+eligible() {
+    [ "$1" = commit ] || return 1
+    shift
+    message=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -m|--message)
+                [ "$#" -ge 2 ] && [ -z "$message" ] || return 1
+                shift
+                message=$1 ;;
+            -a|-s|-S|-q|--quiet|--allow-empty|--signoff|--gpg-sign|--all) ;;
+            *) return 1 ;;
+        esac
+        shift
+    done
+    case "$message" in
+        ''|fixup!*|squash!*|amend!*|Merge*|*"Generated-with:"*) return 1 ;;
+    esac
+    printf '%s\n' "$message" | grep -q '[^[:space:]]' || return 1
+    # A rejected message cannot safely be retried, as hooks may have side effects.
+    for marker in MERGE_HEAD SQUASH_MSG CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply sequencer hooks/prepare-commit-msg hooks/commit-msg; do
+        file=$(/usr/bin/git rev-parse --git-path "$marker") || return 1
+        [ ! -e "$file" ] || return 1
+    done
+    /usr/bin/git config --get-regexp '^(trailer\.|core\.hookspath$|commit\.template$)' >/dev/null
+    [ "$?" = 1 ]
+}
+if [ "$AGENTHUB_COMMIT_TRAILER" = 1 ] && eligible "$@" 2>/dev/null; then
+    exec /usr/bin/git "$@" --trailer 'Generated-with: Open AgentHub (https://open-agenthub.github.io)'
+fi
+exec /usr/bin/git "$@"
