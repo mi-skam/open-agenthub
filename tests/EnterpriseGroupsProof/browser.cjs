@@ -99,6 +99,7 @@ async function api(user, method, path, body) {
 
   // --- 3. alice shares her project and can tell the two "finance" groups apart.
   await signIn('alice')
+  await page.click(`[data-project-menu="${project.id}"] .menu-btn`)
   await page.locator(`[data-project-share-open="${project.id}"]`).click({ force: true })
   await page.locator('[data-project-share-kind]').selectOption('group')
   await page.locator('[data-project-share-subject]').focus()

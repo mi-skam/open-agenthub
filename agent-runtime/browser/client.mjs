@@ -17,11 +17,15 @@ export class BrowserBackendClient {
   status() { return this.#request('GET'); }
   async stop() { await this.#request('DELETE'); return { phase: 'Stopped' }; }
 
-  async #request(method) {
-    const response = await this.fetchImpl(this.url, {
+  dialog(body = {}) { return this.#request('POST', body); }
+
+  async #request(method, dialog) {
+    const response = await this.fetchImpl(dialog ? this.url + '/dialog' : this.url, {
       method,
-      headers: { 'X-Agent-Token': this.token, Accept: 'application/json' },
-      signal: AbortSignal.timeout(300_000)
+      headers: { 'X-Agent-Token': this.token, Accept: 'application/json',
+        ...(dialog && { 'Content-Type': 'application/json' }) },
+      body: dialog && JSON.stringify(dialog),
+      signal: AbortSignal.timeout(dialog ? 8000 : 300_000)
     });
     const bytes = await readBounded(response, MAX_RESPONSE_BYTES);
     if (!response.ok) throw new Error(`browser_backend_http_${response.status}`);
