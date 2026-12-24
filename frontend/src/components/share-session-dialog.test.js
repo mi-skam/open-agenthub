@@ -299,7 +299,9 @@ describe('group shares', () => {
     vi.clearAllMocks()
     vi.useFakeTimers()
     apiMocks.api.listSessionShares.mockResolvedValue(overview)
-    apiMocks.api.listShareGroups.mockResolvedValue(['ops', 'agenthub:ops', 'release'])
+    // The backend filters by the name without its source (#754); the stand-in does the same.
+    apiMocks.api.listShareGroups.mockImplementation(async (id, query = '') =>
+      ['ops', 'agenthub:ops', 'release'].filter(group => group.replace(/^agenthub:/, '').includes(query.toLowerCase())))
     apiMocks.api.findShareRecipients.mockResolvedValue([{ username: 'ops', displayName: 'Ops Bot' }])
     apiMocks.api.upsertShareGroup.mockResolvedValue({})
     apiMocks.api.deleteShareGroup.mockResolvedValue(undefined)
@@ -312,7 +314,7 @@ describe('group shares', () => {
 
   it('offers both kinds of group, labelled by source, before anything is typed', async () => {
     const { wrapper, input } = await open()
-    expect(apiMocks.api.listShareGroups).toHaveBeenCalledWith('s1')
+    expect(apiMocks.api.listShareGroups).toHaveBeenCalledWith('s1', '')
     await input.trigger('focus')
     expect(options(wrapper).map(option => option.text())).toEqual(
       ['ops · identity providerGroup', 'ops · AgentHubGroup', 'release · identity providerGroup'])
@@ -325,6 +327,7 @@ describe('group shares', () => {
     await input.setValue('ops')
     await vi.advanceTimersByTimeAsync(250)
     await flushPromises()
+    expect(apiMocks.api.listShareGroups).toHaveBeenLastCalledWith('s1', 'ops')
     // The person "ops" and both groups called "ops" are three separate suggestions.
     expect(options(wrapper).map(option => option.text())).toEqual(
       ['Ops BotUsername: ops', 'ops · identity providerGroup', 'ops · AgentHubGroup'])
@@ -343,6 +346,28 @@ describe('group shares', () => {
     await flushPromises()
     expect(apiMocks.api.createShareUser).toHaveBeenCalledWith('s1', { recipient: 'release', role: 'Collaborator' })
     expect(apiMocks.api.upsertShareGroup).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers groups the owner is not in, as the backend answers them, and drops a late answer for older text (#754)', async () => {
+    const { wrapper, input } = await open()
+    let answerOld
+    apiMocks.api.listShareGroups.mockImplementation((id, query) => query === 'fi'
+      ? new Promise(resolve => { answerOld = resolve })
+      : Promise.resolve(['agenthub:finance']))
+    await input.trigger('focus')
+    await input.setValue('fi')
+    await vi.advanceTimersByTimeAsync(250)
+    await input.setValue('fin')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    answerOld(['finance-old'])
+    await flushPromises()
+    expect(options(wrapper).map(option => option.text()).filter(text => text.endsWith('Group')))
+      .toEqual(['finance · AgentHubGroup'])
+    await options(wrapper).find(option => option.text().startsWith('finance')).trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Add').trigger('click')
+    await flushPromises()
+    expect(apiMocks.api.upsertShareGroup).toHaveBeenCalledWith('s1', { group: 'agenthub:finance', role: 'Viewer' })
   })
 
   it('lists group shares with their source and lets the owner change or remove them', async () => {

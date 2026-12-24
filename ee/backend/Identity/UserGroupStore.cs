@@ -164,6 +164,62 @@ public sealed class UserGroupStore
         return list;
     }
 
+    /// <summary>
+    /// Group keys a share can name (#754), filtered by <paramref name="query"/> against the name a
+    /// person reads (without the "agenthub:" prefix), case-insensitively. A group exists when it
+    /// was created here or the identity provider reported it for somebody at their last sync; a
+    /// name that is only mapped to a role is left out, because nobody is in it. With
+    /// <paramref name="everyGroup"/> false only the owner's own groups qualify. The owner's own
+    /// groups come first, so the likely pick is at the top. Names only: no member count or
+    /// member list leaves this method.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> SearchShareableAsync(string owner, string query, bool everyGroup,
+        int limit, CancellationToken ct = default)
+    {
+        const string sql = """
+            WITH known AS (SELECT group_name FROM managed_groups UNION SELECT group_name FROM user_groups),
+            candidates AS (
+                SELECT k.group_name,
+                       CASE WHEN left(k.group_name, 9) = 'agenthub:' THEN substr(k.group_name, 10) ELSE k.group_name END AS label,
+                       EXISTS (SELECT 1 FROM group_memberships m WHERE m.owner = @o AND m.group_name = k.group_name) AS own
+                FROM known k)
+            SELECT group_name FROM candidates
+            WHERE (@every OR own) AND (@q = '' OR strpos(lower(label), @q) > 0)
+            ORDER BY own DESC, lower(label), group_name
+            LIMIT @limit
+            """;
+        await using var cmd = _db.CreateCommand(sql);
+        cmd.Parameters.AddWithValue("o", owner);
+        cmd.Parameters.AddWithValue("q", query.Trim().ToLowerInvariant());
+        cmd.Parameters.AddWithValue("every", everyGroup);
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 50));
+        var list = new List<string>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add(r.GetString(0));
+        return list;
+    }
+
+    /// <summary>True when the group was created here or has a member reported by the provider.</summary>
+    public async Task<bool> GroupExistsAsync(string group, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand("""
+            SELECT EXISTS (SELECT 1 FROM managed_groups WHERE group_name = @g)
+                OR EXISTS (SELECT 1 FROM user_groups WHERE group_name = @g)
+            """);
+        cmd.Parameters.AddWithValue("g", group);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
+    /// <summary>True when the owner is in the group, from either source.</summary>
+    public async Task<bool> IsMemberAsync(string owner, string group, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand(
+            "SELECT EXISTS (SELECT 1 FROM group_memberships WHERE owner = @o AND group_name = @g)");
+        cmd.Parameters.AddWithValue("o", owner);
+        cmd.Parameters.AddWithValue("g", group);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
     // ---------------------------------------------------------------- Managed groups
 
     /// <summary>Creates a group in the admin area under its key (<see cref="GroupClaims.ManagedKey"/>);

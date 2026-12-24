@@ -83,11 +83,10 @@ request named. A project grant therefore reaches only sessions whose owner owns 
 nobody can put a session into someone else's shared project and so show it to its recipients
 (`OnlyTheOwnersSessionsInTheProject_AreReached`).
 
-**Groups are the owner's own.** A group share names an IdP group (`user_groups`, refreshed at each
-sign-in), and the owner can name only a group they belong to. The alternative, any group the IdP
-has reported for anybody, would let every user test group names one by one and hand sessions to
-groups they have no relation to. The dialog therefore offers the owner's groups and nothing else.
-Membership is read on every request, so somebody who leaves the group loses access at their next
+**Groups are the owner's own — for projects.** A project share names a group the owner belongs to.
+Sessions were widened by #754 (below); projects keep the narrow rule until their dialog gets the
+same search, because a project share reaches every session in the project and the wider rule was
+asked for sessions only. Membership is read on every request, so somebody who leaves the group loses access at their next
 sign-in; a share stays in place if the owner leaves the group, because it was the owner's
 decision when it was made.
 
@@ -104,7 +103,7 @@ token API and the MCP tools cannot manage project shares yet; only the web app c
 
 ## Sharing one session with a group (#630)
 
-The share dialog's recipient field offers the owner's own groups next to people, each labelled
+The share dialog's recipient field offers groups (which ones: next section) next to people, each labelled
 with its source ("ops · AgentHub", "ops · identity provider"). A pick names exactly one group key
 (`docs/enterprise-groups.md`), so a share made for the AgentHub group never reaches members of an
 identity-provider group of the same name, nor the reverse. Typed text without a pick is always a
@@ -128,8 +127,60 @@ group created again under the same name starts with nothing. Copying the share o
 at the time of sharing was rejected: it would keep access for someone who left the group and miss
 everyone who joined later.
 
-**Only the owner's own groups, as for a project**, and for the same reason. The owner can always
-remove a group share, even after leaving the group, because removing never widens access.
+The owner can always remove a group share, even after leaving the group, because removing never
+widens access.
+
+## Which groups a session can be shared with (#754)
+
+Until #754 only the owner's own groups. Owners asked to share with a team they do not belong to
+(another department reviewing a session), which meant asking an admin to add them to that group
+first — a membership that then also carried that group's role, limit and every share made with
+it. Enterprise only, like everything about groups.
+
+| Who | `Ee:Groups:ShareVisibility: all` (default) | `member` |
+|---|---|---|
+| admin | every group | every group |
+| everybody else | every group | their own groups |
+
+"Every group" means every AgentHub group and every identity-provider group that at least one user
+was in at their last group sync. A name that is only mapped to a role is not a group, because
+nobody is in it; neither is an identity-provider group nobody has signed in with yet, because the
+hub has never heard of it.
+
+**Names, nothing else.** The search (`GET /api/ee/sessions/{id}/shares/groups?query=`) answers only
+the session's owner, so only someone who may share learns group names, and it returns group keys:
+no member count, no members. The owner's own groups come first, at most 20 per answer, filtered
+on the name without its `agenthub:` prefix. It has a rate limit of its own (120 a minute per
+user): the dialog asks on every pause in typing, and the people lookup's 30 would run out within
+one search, while group names are not a directory of people. Admins see members in the admin area
+as before.
+
+**A share gives the group's members exactly the chosen role** (Viewer or Collaborator) on that
+session and its descendants, and nothing else: it confers no membership, so the owner gains
+nothing on the group's side, and members get no role, limit or other grant the group has. The
+strongest grant still wins for someone who has several, as everywhere in this file.
+
+**The group must exist when it is named.** Outside the owner's own groups the backend checks that
+the group was created here or has a member reported by the provider; otherwise "No such group".
+Accepting any name was rejected: a typo would become a grant that waits until a group of that name
+appears — possibly a different team — and then opens the session to it.
+
+**Why `all` is the default.** The issue asked for it, and group names are rarely secret inside one
+organisation. Where they are (names that reveal a reorganisation, a customer, an incident), the
+admin sets `member` (Helm `ee.groups.shareVisibility`) and gets the pre-#754 behaviour; admins keep
+seeing every group either way, because they see them in the admin area already. A per-group
+"hidden" flag was considered and left out: it needs an admin to anticipate every sensitive name,
+and identity-provider groups appear without anyone in the hub creating them. A misspelt value stops
+the backend (and fails `helm template`): falling back to `all` would widen what users see without
+anybody choosing it, falling back to `member` would quietly undo what the admin chose.
+
+**Rejected: anyone may name any string.** That is "any group the IdP reported for anybody" without
+the existence check — the reason #630 started with own groups only. With the search the names are
+visible anyway; what remains guarded is that a grant names a real group.
+
+A side effect to know about: everyone in a large group sees a session shared with it under
+"Shared with me" and gets the #601 alert. An owner who shares a session with a group of hundreds
+does that to all of them; the owner can remove the share, which takes the session away again.
 
 **"Shared with me" and alerts need nothing new.** The listing query seeds group grants next to
 direct ones, so a group share appears live, with `sharedViaGroup` naming the group, and the

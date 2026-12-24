@@ -131,7 +131,13 @@ builder.Services.AddSingleton<ISessionShareStore>(sp => sp.GetRequiredService<Se
 builder.Services.AddSingleton<ISessionSharingService>(sp => new SessionSharingService(
     sp.GetRequiredService<ISessionShareStore>(),
     sp.GetRequiredService<AgentHub.Api.Licensing.IEnterpriseLicense>(),
-    builder.Configuration["FrontendOrigin"]));
+    builder.Configuration["FrontendOrigin"],
+    sp.GetRequiredService<AgentHub.Api.Ee.Identity.GroupShareVisibility>()));
+// Read once at startup so a misspelt Ee:Groups:ShareVisibility stops the backend (see the class).
+var groupShareScope = AgentHub.Api.Ee.Identity.GroupShareVisibility.ScopeFrom(builder.Configuration);
+builder.Services.AddSingleton(sp => new AgentHub.Api.Ee.Identity.GroupShareVisibility(
+    sp.GetRequiredService<AgentHub.Api.Ee.Identity.UserGroupStore>(),
+    sp.GetRequiredService<AgentHub.Api.Admin.AdminAccess>(), groupShareScope));
 builder.Services.AddSingleton<IProjectShareStore>(sp => sp.GetRequiredService<SessionShareStore>());
 builder.Services.AddSingleton<IProjectSharingService, ProjectSharingService>();
 builder.Services.AddSingleton<AgentHub.Api.Persistence.ApiTokenStore>();

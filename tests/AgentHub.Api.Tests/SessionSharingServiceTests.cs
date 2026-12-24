@@ -136,7 +136,7 @@ public class SessionSharingServiceTests
             return Task.CompletedTask;
         }
 
-        public Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default)
+        public Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default, bool requireMembership = true)
         {
             Calls.Add($"upsert-group {owner} {sessionId} {group} {role}");
             return Task.FromResult(new GroupSessionShare(group, role, DateTime.UtcNow, DateTime.UtcNow));

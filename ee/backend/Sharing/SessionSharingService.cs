@@ -33,7 +33,10 @@ public interface ISessionShareStore
     Task<IReadOnlyList<StoredSessionAccess>> ListSharedWithAsync(string recipient, CancellationToken ct = default);
     Task<DirectSessionShare> UpsertDirectAsync(string owner, string sessionId, string recipient, ShareRole role, CancellationToken ct = default);
     Task DeleteDirectAsync(string owner, string sessionId, string recipient, CancellationToken ct = default);
-    Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default);
+    /// <summary>Adds a group share or changes its role.</summary>
+    /// <param name="requireMembership">False only once the caller has checked the group against
+    /// <see cref="Identity.GroupShareVisibility"/>; the store then still requires it to exist.</param>
+    Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default, bool requireMembership = true);
     Task DeleteGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default);
     Task<IssuedSessionShareLink> CreateLinkAsync(string owner, string sessionId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default);
     Task<SessionShareLink> UpdateLinkAsync(string owner, string sessionId, string linkId, ShareRole role, DateTime? expiresAt, CancellationToken ct = default);
@@ -88,7 +91,8 @@ public static class ShareLinkUrl
 public sealed class SessionSharingService(
     ISessionShareStore store,
     IEnterpriseLicense license,
-    string? frontendOrigin) : ISessionSharingService
+    string? frontendOrigin,
+    Identity.GroupShareVisibility? groupVisibility = null) : ISessionSharingService
 {
     public Task<SessionSharingOverview> ListAsync(string owner, string sessionId, CancellationToken ct = default)
     {
@@ -143,7 +147,24 @@ public sealed class SessionSharingService(
     public Task<GroupSessionShare> ShareWithGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default)
     {
         RequireLicense();
-        return store.UpsertGroupAsync(owner, sessionId, group, role, ct);
+        // Without a visibility policy (hosts that wire only the store) the store keeps the
+        // narrowest rule: the owner's own groups.
+        if (groupVisibility is null) return store.UpsertGroupAsync(owner, sessionId, group, role, ct);
+        return ShareWithVisibleGroupAsync(owner, sessionId, group?.Trim() ?? "", role, groupVisibility, ct);
+    }
+
+    private async Task<GroupSessionShare> ShareWithVisibleGroupAsync(string owner, string sessionId, string group,
+        ShareRole role, Identity.GroupShareVisibility visibility, CancellationToken ct)
+    {
+        // Ownership first, so somebody else's session id answers 404 before anything about the
+        // group is revealed.
+        await store.ListForOwnerAsync(owner, sessionId, ct);
+        if (group.Length == 0) throw new ArgumentException("Group is required.", nameof(group));
+        if (!await visibility.MayShareWithAsync(owner, group, ct))
+            throw new ArgumentException(visibility.Scope == Identity.GroupShareScope.Member
+                ? "You can share only with a group you belong to."
+                : "No such group.");
+        return await store.UpsertGroupAsync(owner, sessionId, group, role, ct, requireMembership: false);
     }
 
     public Task UnshareGroupAsync(string owner, string sessionId, string group, CancellationToken ct = default)
