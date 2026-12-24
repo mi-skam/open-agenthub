@@ -87,7 +87,7 @@ it is left out until someone needs it.
 
 ### One view for every reader
 
-All readers of memberships — project-share access, the "only your own groups" check, library
+All readers of memberships — project-share access, the share-visibility check (`session-sharing.md`, #754), library
 shares, group roles, usage limits — read the `group_memberships` view, the union of
 `user_groups` (IdP, replaced at each sync) and `managed_group_members` (changed only in the admin
 area). A managed group therefore works wherever an IdP group does, and removing a member in the

@@ -13,6 +13,12 @@ namespace AgentHub.Api.Ee.Sharing;
 public static class SharingRecipientSearch
 {
     public const string Policy = "sharing-recipient-search";
+    public const string GroupPolicy = "sharing-group-search";
+
+    private static string Partition(HttpContext context)
+        => context.User.FindFirstValue("preferred_username")
+            ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
     public static IServiceCollection AddSharingRecipientSearch(this IServiceCollection services)
     {
@@ -20,12 +26,19 @@ public static class SharingRecipientSearch
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.User.FindFirstValue("preferred_username")
-                    ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                    ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                Partition(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                }));
+            // Group names are not a directory of people, and the dialog asks on every pause in
+            // typing (also on focus), so 30 a minute would run dry within one search. 120 still
+            // stops a script from walking the name space quickly.
+            options.AddPolicy(GroupPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                Partition(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                 }));
         });
         return services;

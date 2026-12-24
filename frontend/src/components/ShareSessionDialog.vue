@@ -57,15 +57,11 @@ const data = ref({ users: [], links: [], policy: { blockedServers: [], blockedTo
 const recipient = ref('')
 const recipientOptions = ref([])
 const recipientChoice = ref(null)
-// The owner's own groups (#630) are the only groups a session can go to. They are a short list,
-// fetched once per open and filtered here as the owner types, so offering them costs no lookup
-// against the recipient-search rate limit. Each suggestion names its source: an AgentHub group and
-// an identity-provider group of the same name are different groups and different grants.
-const ownGroups = ref([])
-const matchingGroups = computed(() => {
-  const query = recipient.value.trim().toLowerCase()
-  return ownGroups.value.filter(group => !query || groupLabel(group).toLowerCase().includes(query))
-})
+// Groups the owner may share with (#754): by default every group of the instance, the owner's own
+// first (docs/session-sharing.md). The backend filters, because the list is no longer short or
+// fixed per owner; it answers at most 20 names. Each suggestion names its source: an AgentHub group
+// and an identity-provider group of the same name are different groups and different grants.
+const matchingGroups = ref([])
 const recipientSuggestions = computed(() => [
   ...recipientOptions.value.map(person =>
     ({ value: person.username, label: person.displayName || person.username, detail: `Username: ${person.username}`, kind: 'user', key: `user:${person.username}` })),
@@ -75,6 +71,12 @@ const recipientBusy = ref(false)
 const recipientChecked = ref(false)
 let recipientGeneration = 0
 let recipientTimer
+let groupGeneration = 0
+let groupTimer
+watch(recipient, value => {
+  clearTimeout(groupTimer)
+  groupTimer = setTimeout(() => loadGroups(value.trim()), 200)
+})
 watch(recipient, value => {
   const generation = ++recipientGeneration
   clearTimeout(recipientTimer)
@@ -159,12 +161,15 @@ async function changeGroup(share, value) {
   if (value === 'Remove') await change(() => api.deleteShareGroup(props.session.id, share.group))
   else await change(() => api.upsertShareGroup(props.session.id, { group: share.group, role: value }))
 }
-async function loadGroups() {
+// The previous answer stays on screen until the next one arrives, so the list does not flicker
+// empty between keystrokes; a late answer for older text is dropped.
+async function loadGroups(query = '') {
   const sessionId = props.session.id
+  const generation = ++groupGeneration
   try {
-    const groups = await api.listShareGroups(sessionId)
-    if (sessionId === props.session.id) ownGroups.value = Array.isArray(groups) ? groups : []
-  } catch { if (sessionId === props.session.id) ownGroups.value = [] }
+    const groups = await api.listShareGroups(sessionId, query)
+    if (generation === groupGeneration && sessionId === props.session.id) matchingGroups.value = Array.isArray(groups) ? groups : []
+  } catch { if (generation === groupGeneration && sessionId === props.session.id) matchingGroups.value = [] }
 }
 async function changePerson(person, value) {
   if (value === 'Remove') { await removePerson(person); return }
@@ -205,13 +210,14 @@ function reset() {
   licenseLock.value = null
   linkDrafts.value = {}
   gitNote.value = ''
-  ownGroups.value = []
+  matchingGroups.value = []
+  clearTimeout(groupTimer)
   load()
   loadGit()
   loadGroups()
 }
 watch(() => props.session.id, reset)
-onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
+onUnmounted(() => { ++recipientGeneration; ++groupGeneration; clearTimeout(recipientTimer); clearTimeout(groupTimer) })
 </script>
 <template>
   <div :class="embedded ? 'embed' : 'overlay'" @click.self="embedded || $emit('close')"><div :class="embedded ? 'embed-inner share-inner' : 'modal'">
@@ -228,7 +234,7 @@ onUnmounted(() => { ++recipientGeneration; clearTimeout(recipientTimer) })
       <div class="add-row">
         <RecipientPicker v-model:query="recipient" v-model:selected="recipientChoice" :options="recipientSuggestions"
           input-label="Recipient username, email or group" list-label="Matching recipients" placeholder="Name, username, exact email, or group…"
-          describedby="recipient-help" :open-on-focus="ownGroups.length > 0" @submit="addPerson" />
+          describedby="recipient-help" :open-on-focus="matchingGroups.length > 0" @submit="addPerson" />
         <select v-model="personRole" class="fit" aria-label="Role for this person or group" data-person-role><option>Viewer</option><option>Collaborator</option></select><button @click="addPerson">Add</button>
       </div>
       <p v-if="recipientBusy" class="sub" role="status">Checking recipient…</p>

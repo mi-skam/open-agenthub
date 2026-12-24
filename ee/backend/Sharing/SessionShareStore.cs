@@ -821,7 +821,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         string sessionId,
         string group,
         ShareRole role,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requireMembership = true)
     {
         ValidateRole(role);
         group = group?.Trim() ?? "";
@@ -831,7 +832,8 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         await using var connection = await _db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await EnsureOwnerAsync(connection, transaction, owner, sessionId, ct);
-        await EnsureOwnGroupAsync(connection, transaction, owner, group, ct);
+        if (requireMembership) await EnsureOwnGroupAsync(connection, transaction, owner, group, ct);
+        else await EnsureKnownGroupAsync(connection, transaction, group, ct);
 
         GroupSessionShare result;
         await using (var command = new NpgsqlCommand("""
@@ -1023,6 +1025,23 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
         command.Parameters.AddWithValue("group", group);
         if (await command.ExecuteScalarAsync(ct) is null)
             throw new ArgumentException("You can share only with a group you belong to.", nameof(group));
+    }
+
+    /// <summary>The group was created here or the provider reported it for somebody; see
+    /// <see cref="Identity.GroupShareVisibility.MayShareWithAsync"/> for why a typo must not pass.</summary>
+    private static async Task EnsureKnownGroupAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        string group,
+        CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT 1 FROM managed_groups WHERE group_name = @group UNION ALL SELECT 1 FROM user_groups WHERE group_name = @group LIMIT 1",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("group", group);
+        if (await command.ExecuteScalarAsync(ct) is null)
+            throw new ArgumentException("No such group.", nameof(group));
     }
 
     private static ProjectShare MapProjectShare(NpgsqlDataReader reader) => new(

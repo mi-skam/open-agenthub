@@ -160,19 +160,22 @@ public sealed class SharingController(ISessionSharingService sharing) : Controll
     }
 
     /// <summary>
-    /// The groups the owner can share this session with (#630): their own, from both sources, as
-    /// group keys. The same set a project can be shared with, so no other group name is ever
-    /// disclosed. Small and fixed per owner, so the dialog fetches it once and filters as the
-    /// owner types instead of spending the recipient-search rate limit on every keystroke.
+    /// Groups the owner can share this session with, matching <paramref name="query"/> (#754): as
+    /// group keys, own groups first, at most <see cref="Identity.GroupShareVisibility.SearchLimit"/>.
+    /// Which groups qualify is <see cref="Identity.GroupShareVisibility"/>'s decision. Only the
+    /// owner of the session can ask, so only someone who may share learns group names, and only
+    /// names: no member counts or members. A rate limit of its own, looser than the people
+    /// lookup's, because the dialog asks as the owner types.
     /// </summary>
     [HttpGet("shares/groups")]
-    public async Task<IActionResult> ListGroups(string sessionId,
-        [FromServices] AgentHub.Api.Ee.Identity.UserGroupStore groups, CancellationToken ct)
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(SharingRecipientSearch.GroupPolicy)]
+    public async Task<IActionResult> ListGroups(string sessionId, [FromQuery] string? query,
+        [FromServices] AgentHub.Api.Ee.Identity.GroupShareVisibility groups, CancellationToken ct)
     {
         try
         {
             await sharing.ListAsync(Owner, sessionId, ct);
-            return Ok(await groups.GetGroupsAsync(Owner, ct));
+            return Ok(await groups.SearchAsync(Owner, query, ct));
         }
         catch (LicenseRequiredException exception) { return SharingResponses.LicenseRequired(this, exception); }
         catch (KeyNotFoundException) { return NotFound(); }

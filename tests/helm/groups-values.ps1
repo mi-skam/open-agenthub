@@ -25,6 +25,15 @@ Assert-Contains $default.Text 'Ee__Groups__RefreshSeconds: "300"'
 Assert-Contains $default.Text 'Ee__Groups__UserinfoTimeoutSeconds: "5"'
 Assert-Contains $default.Text 'Ee__Groups__UserinfoEndpoint: ""'
 Assert-Contains $default.Text 'Ee__Groups__MaxStaleMinutes: "60"'
+Assert-Contains $default.Text 'Ee__Groups__ShareVisibility: "all"'
+
+# --- Share visibility (#754): only the user's own groups, and a typo fails the render. ---
+$member = Render @('--set', 'ee.groups.shareVisibility=member')
+if ($member.Code -ne 0) { throw "helm template failed: $($member.Text)" }
+Assert-Contains $member.Text 'Ee__Groups__ShareVisibility: "member"'
+$visibilityTypo = Render @('--set', 'ee.groups.shareVisibility=members')
+if ($visibilityTypo.Code -eq 0) { throw 'A misspelled ee.groups.shareVisibility rendered.' }
+Assert-Contains $visibilityTypo.Text 'ee.groups.shareVisibility must be all or member'
 
 # --- userinfo with its own endpoint and limits. ---
 $userinfo = Render @('--set', 'ee.groups.source=userinfo', '--set', 'ee.groups.claim=roles',

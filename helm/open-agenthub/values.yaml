@@ -519,6 +519,11 @@ ee:
     # While the source cannot be read, the last synced IdP groups stay in force this long,
     # then they are dropped until it answers again (groups created in Admin are unaffected).
     maxStaleMinutes: 60
+    # Which groups a user can find in the share dialog and share a session with: "all" (every
+    # AgentHub group and every identity-provider group somebody signed in with) or "member" (only
+    # the user's own groups). Admins always see every group. Only names are shown, never members.
+    # See docs/session-sharing.md.
+    shareVisibility: all
   # Optional link to the billing portal (customer portal via the license service),
   # surfaced in the Admin area for subscription/invoice management.
   billingPortalUrl: ""
