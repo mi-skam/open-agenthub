@@ -4,6 +4,7 @@ import {
   browserUrl, copyBrowserClipboard, copySharedBrowserClipboard, pasteBrowserClipboard,
   pasteSharedBrowserClipboard, resizeBrowserViewport, sharedBrowserUrl
 } from '../api.js'
+import BrowserDialog from './BrowserDialog.vue'
 import { openBrowserPopout } from '../lib/browser-popout.js'
 import { attachBrowserClipboard } from '../lib/browser-clipboard.js'
 import { watchResume } from '../lib/reconnect.js'
@@ -137,6 +138,18 @@ function copyRemote(cut) {
     : copyBrowserClipboard(props.session.id, cut)
 }
 
+// The X display can have NumLock off even when the viewer produces digits. Send
+// printable keypad keys as ordinary character keysyms before noVNC maps them to
+// physical keypad keys. A complete press per repeat cannot stick on focus loss.
+function keypad(event) {
+  if (!rfb || !props.canWrite || connectionState.value !== 'connected') return
+  if (event.location !== 3 && !event.code?.startsWith('Numpad')) return
+  if (!/^[0-9+*/.,=-]$/.test(event.key) || event.ctrlKey || event.altKey || event.metaKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  rfb.sendKey(event.key.charCodeAt(0))
+}
+
 function clearReconnect() {
   if (reconnectTimer) clearTimeout(reconnectTimer)
   reconnectTimer = undefined
@@ -255,7 +268,9 @@ onBeforeUnmount(() => {
       <span v-else class="browser-state">{{ statusLabel }}</span>
       <button v-if="!standalone && !poppedOut" type="button" @click="popOut()">Pop out</button>
     </div>
-    <div v-show="!poppedOut" ref="host" class="browser-canvas" data-browser-canvas></div>
+    <div v-show="!poppedOut" ref="host" class="browser-canvas" data-browser-canvas @keydown.capture="keypad"></div>
+    <BrowserDialog v-if="canWrite && !poppedOut && phase === 'Running' && connectionState === 'connected'"
+      :key="session.id" :session-id="session.id" :shared-token="sharedToken" />
     <div v-if="poppedOut" class="browser-overlay">
       <strong>Browser is open in another window.</strong>
       <button type="button" @click="bringBack">Bring back</button>

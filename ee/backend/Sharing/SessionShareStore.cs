@@ -274,13 +274,14 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
                   AND (reach.project IS NULL OR child.project_id IS DISTINCT FROM reach.project)
             )
             SELECT {SessionColumns}, reach.role, reach.source, reach.depth, reach.project, reach.project_name,
-                   reach.via_group
+                   reach.via_group, projects.id AS current_project_id, projects.name AS current_project_name
             FROM reach
             JOIN sessions ON sessions.id = reach.id
+            LEFT JOIN projects ON projects.id = sessions.project_id AND projects.owner = sessions.owner
             ORDER BY sessions.created_at DESC, sessions.id, reach.depth
             """;
 
-        var sessions = new Dictionary<string, SessionRecord>(StringComparer.Ordinal);
+        var sessions = new Dictionary<string, StoredSessionAccess>(StringComparer.Ordinal);
         var grants = new Dictionary<string, List<ShareGrant>>(StringComparer.Ordinal);
         var order = new List<string>();
         await using var command = _db.CreateCommand(sql);
@@ -292,13 +293,17 @@ public sealed class SessionShareStore : ISessionAccessStore, ISessionMcpPolicyRe
             var id = reader.GetString(0);
             if (!sessions.ContainsKey(id))
             {
-                sessions[id] = MapSession(reader);
                 grants[id] = [];
+                sessions[id] = new StoredSessionAccess(MapSession(reader), grants[id])
+                {
+                    ProjectId = reader["current_project_id"] as string,
+                    ProjectName = reader["current_project_name"] as string
+                };
                 order.Add(id);
             }
             grants[id].Add(ReadGrant(reader, AfterSession));
         }
-        return order.Select(id => new StoredSessionAccess(sessions[id], grants[id])).ToArray();
+        return order.Select(id => sessions[id]).ToArray();
     }
 
     public async Task<DirectSessionShare> UpsertDirectAsync(

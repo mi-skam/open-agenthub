@@ -106,7 +106,18 @@ function normalizeCookie(cookie) {
 }
 function nonEmpty(value) { return typeof value === 'string' && value.length > 0 && value.length <= 4096; }
 
+// Do not forward credentials, paths or query strings from a page to the viewer or MCP.
+export function dialogOrigin(url) {
+  try {
+    const origin = new URL(url).origin;
+    return /^https?:\/\//.test(origin) ? origin : null;
+  } catch { return null; }
+}
+
 export class BrowserSupervisor {
+  dialogs = new Map();
+  dialogOrigins = new WeakMap();
+
   constructor(options = {}) {
     this.callbackUrl = options.callbackUrl ?? process.env.AGENTHUB_BROWSER_CALLBACK_URL ?? '';
     this.token = options.token ?? process.env.AGENTHUB_BROWSER_LEASE_TOKEN ?? '';
@@ -333,7 +344,63 @@ export class BrowserSupervisor {
     }
   }
 
+  async watchDialogPage(page) {
+    const clear = () => {
+      this.dialogOrigins.delete(page);
+      for (const dialog of this.dialogs.keys())
+        if (dialog.page() === page) this.dialogs.delete(dialog);
+    };
+    page.on('close', clear);
+    page.on('crash', clear);
+    // Dialog.page() is the top-level page. Only the CDP event identifies the
+    // initiating frame. A tab can close before the extra session attaches.
+    try {
+      const session = await this.context.newCDPSession(page);
+      session.on('Page.javascriptDialogOpening', event => {
+        this.dialogOrigins.set(page, dialogOrigin(event.url));
+      });
+      session.on('Page.javascriptDialogClosed', () => this.dialogOrigins.delete(page));
+      await session.send('Page.enable');
+    } catch { this.dialogOrigins.delete(page); }
+  }
+
+  async handleDialog(request, response) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Content-Type', 'application/json');
+    try {
+      const body = await readJsonRequestBounded(request, 65536);
+      const [dialog, id] = this.dialogs.entries().next().value ?? [];
+      if (body?.accept == null && body?.id == null) {
+        const pending = dialog ? {
+          id, origin: this.dialogOrigins.get(dialog.page()) ?? null,
+          type: dialog.type(), message: dialog.message().slice(0, 4096),
+          defaultPrompt: dialog.defaultValue().slice(0, 4096)
+        } : null;
+        response.end(JSON.stringify({ pending }));
+        return;
+      }
+      if (!dialog || body.id !== id) response.statusCode = 409;
+      else if (typeof body.accept !== 'boolean' || (body.promptText != null &&
+        (typeof body.promptText !== 'string' || body.promptText.length > 4096))) response.statusCode = 400;
+      else {
+        // Claim before awaiting CDP so a stale click cannot answer a later prompt.
+        this.dialogs.delete(dialog);
+        if (body.accept) await dialog.accept(body.promptText ?? dialog.defaultValue());
+        else await dialog.dismiss();
+        response.statusCode = 204;
+      }
+    } catch (error) {
+      response.statusCode = error instanceof SyntaxError || error instanceof ViewportRequestError ? 400 : 502;
+    }
+    response.end();
+  }
+
   async handleRequest(request, response) {
+    if (request.method === 'POST' && request.url === '/dialog' &&
+        request.headers['content-type']?.split(';')[0] === 'application/json') {
+      await this.handleDialog(request, response);
+      return;
+    }
     if (request.method === 'GET' && request.url === '/healthz') {
       response.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
       response.end('ok');
@@ -365,6 +432,12 @@ export class BrowserSupervisor {
     this.browser = await this.connect(this.cdpUrl);
     this.context = this.browser.contexts()[0];
     if (!this.context) throw new Error('Chromium did not expose a default context');
+    // Playwright maps Page.javascriptDialogOpening to dialog and answers through
+    // Page.handleJavaScriptDialog. Without a listener it answers immediately.
+    this.context.on('dialog', dialog => this.dialogs.set(dialog, crypto.randomUUID()));
+    this.context.on('dialogclosed', dialog => this.dialogs.delete(dialog));
+    this.context.on('page', page => void this.watchDialogPage(page));
+    await Promise.all(this.context.pages().map(page => this.watchDialogPage(page)));
     await this.context.addInitScript(openPopupsAsTabs);
     this.context.on('page', page => void this.keepInFirstWindow(page).catch(() => undefined));
     await this.restore();

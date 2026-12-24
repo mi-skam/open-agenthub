@@ -19,6 +19,13 @@ public sealed class BrowserClipboardController(
         ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? throw new UnauthorizedAccessException();
 
+    [HttpPost("~/api/sessions/{id}/browser/dialog")]
+    [RequestSizeLimit(BrowserDialogApi.MaxRequestBytes)]
+    public async Task<IActionResult> Dialog(
+        string id, [FromBody] BrowserDialogRequest request, CancellationToken ct) =>
+        await BrowserDialogApi.ForViewerAsync(this,
+            await access.ResolveUserAsync(Principal, id, ct), request, browsers, runtime, ct);
+
     [HttpPost("paste")]
     [RequestSizeLimit(BrowserClipboardApi.MaxRequestBytes)]
     public async Task<IActionResult> Paste(

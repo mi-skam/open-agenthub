@@ -167,6 +167,7 @@ describe('project sharing (#409)', () => {
       props: { projects: [{ id: 'p1', name: 'Core', sortOrder: 0 }], sessions: [], active: null },
       global: { stubs: { SessionList: true } }
     })
+    await wrapper.get('[data-project-menu="p1"] button').trigger('click')
     await wrapper.get('[data-project-share-open="p1"]').trigger('click')
     await flushPromises()
 

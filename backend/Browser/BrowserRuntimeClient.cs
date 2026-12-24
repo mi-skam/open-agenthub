@@ -4,6 +4,8 @@ namespace AgentHub.Api.Browser;
 
 public interface IBrowserRuntimeClient
 {
+    Task<BrowserDialogState?> DialogAsync(string podIp, BrowserDialogRequest request, CancellationToken ct);
+
     Task ResizeAsync(
         string podIp, BrowserViewport viewport, CancellationToken ct = default);
 
@@ -47,6 +49,16 @@ public sealed class BrowserRuntimeClient(HttpClient client) : IBrowserRuntimeCli
         response.EnsureSuccessStatusCode();
         var copied = await response.Content.ReadFromJsonAsync<BrowserClipboardText>(timeout.Token);
         return copied?.Text ?? "";
+    }
+
+    public async Task<BrowserDialogState?> DialogAsync(string podIp, BrowserDialogRequest request, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+        using var response = await client.PostAsJsonAsync(Control(podIp, "dialog"), request, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        return response.StatusCode == System.Net.HttpStatusCode.NoContent ? null :
+            await response.Content.ReadFromJsonAsync<BrowserDialogState>(timeout.Token);
     }
 
     private static Uri Control(string podIp, string path) =>

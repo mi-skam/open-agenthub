@@ -103,25 +103,28 @@ public sealed class SessionSharingService(
     {
         RequireLicense();
         var stored = await store.ListSharedWithAsync(recipient, ct);
-        var resolved = new List<SessionAccessResult>(stored.Count);
+        var resolved = new List<SharedSessionInfo>(stored.Count);
         foreach (var access in stored)
         {
             // The query already excludes the recipient's own sessions, so this is the recipient
             // half of exactly the decision SessionAccessService makes for a single session.
             if (SessionAccessRules.ForRecipient(access.Session, access.Grants) is { } result)
-                resolved.Add(result);
+                resolved.Add(SharedSessionSanitizer.Sanitize(result) with
+                {
+                    ProjectId = access.ProjectId,
+                    ProjectName = access.ProjectName,
+                    AuthMode = access.Session.AuthMode,
+                    ParentSessionId = access.Session.ParentSessionId
+                });
         }
 
-        var visible = resolved.Select(access => access.Session.Id).ToHashSet(StringComparer.Ordinal);
+        var visible = resolved.Select(session => session.Id).ToHashSet(StringComparer.Ordinal);
         return resolved
-            .Select(access => SharedSessionSanitizer.Sanitize(access) with
+            .Select(session => session with
             {
-                // Only named recipients see the billing type. Link reads use the sanitizer
-                // directly and neither path needs an account identifier or login identity.
-                AuthMode = access.Session.AuthMode,
                 // A child that is shared on its own can still be nested under a parent that is
                 // shared too; one whose parent the recipient cannot open shows no parent id.
-                ParentSessionId = access.Session.ParentSessionId is { } parent && visible.Contains(parent)
+                ParentSessionId = session.ParentSessionId is { } parent && visible.Contains(parent)
                     ? parent
                     : null
             })
