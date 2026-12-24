@@ -81,6 +81,36 @@ public sealed class UserDirectory : AgentHub.Api.Usage.IPersonalUsageLimitSource
         return result;
     }
 
+    /// <summary>
+    /// Known users whose username, display name or email contains <paramref name="query"/>
+    /// (case-insensitive), most recently active first; an empty query lists the most recently
+    /// active. For admin pickers only: an admin already sees every user under Users &amp; seats,
+    /// so substring matching discloses nothing new, whereas the share dialog's lookup
+    /// (<see cref="FindShareRecipientsAsync"/>) answers non-admins and stays exact/prefix.
+    /// strpos rather than LIKE, so % and _ in the query are plain characters.
+    /// </summary>
+    public async Task<IReadOnlyList<AdminUser>> SearchAsync(string query, int limit, CancellationToken ct = default)
+    {
+        await using var cmd = _db.CreateCommand("""
+            SELECT owner, email, display_name, licensed, first_seen, updated_at FROM app_users
+            WHERE @q = '' OR strpos(lower(owner), @q) > 0
+               OR strpos(lower(coalesce(display_name, '')), @q) > 0
+               OR strpos(lower(coalesce(email, '')), @q) > 0
+            ORDER BY CASE WHEN lower(owner) = @q OR lower(coalesce(email, '')) = @q THEN 0 ELSE 1 END,
+                     updated_at DESC, owner
+            LIMIT @limit
+            """);
+        cmd.Parameters.AddWithValue("q", query.Trim().ToLowerInvariant());
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 50));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<AdminUser>();
+        while (await r.ReadAsync(ct))
+            list.Add(new AdminUser(
+                r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2),
+                r.GetBoolean(3), r.GetDateTime(4), r.GetDateTime(5)));
+        return list;
+    }
+
     /// <summary>All known users, most recently active first — for the admin overview.</summary>
     public async Task<IReadOnlyList<AdminUser>> ListAsync(CancellationToken ct = default)
     {

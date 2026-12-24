@@ -58,6 +58,17 @@ Admins create groups and add members under *Admin → Usage limits & groups*. Me
 signed in once: owner names are keys everywhere else, and a typo would create a membership that
 silently matches nobody.
 
+**Add member is a type-ahead over signed-in users (#753)**, matching username, display name or
+email anywhere in the text, with existing members listed but not pickable. Admins only: an admin
+already sees every user under *Users & seats*, so substring matching discloses nothing new. The
+share dialog's lookup answers non-admins and therefore stays exact (or prefix) matching; reusing
+the admin search there would let any user enumerate the directory. Loading the whole user list
+into the browser and filtering there was rejected: it grows with the instance and was the one
+place that needed every user at once. A pick sends the exact username; typed text without a pick
+is still sent as a username, so the old free entry keeps working. Suggestion rows are 44 px only
+on coarse pointers, where a finger needs the height; on a mouse they would halve the number of
+suggestions visible at once.
+
 ### An AgentHub group and an IdP group are never the same group
 
 A group created here is stored under the key `agenthub:<name>`; an IdP group keeps its plain

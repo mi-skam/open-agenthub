@@ -205,6 +205,29 @@ public sealed class UsageAdminController : ControllerBase
         return Ok(await MembersAsync(GroupName(group), ct));
     }
 
+    public sealed record MemberCandidate(string Owner, string? Email, string? DisplayName, bool Member);
+
+    /// <summary>
+    /// Users an admin can add to a group created here (#753): signed-in users whose username,
+    /// name or email contains the query, each marked when already a member so the picker shows
+    /// them without offering them twice. Admin-only like every action here; an admin already sees
+    /// all users under Users &amp; seats, so this widens nothing. At most 20, because the picker
+    /// narrows as the admin types instead of paging.
+    /// </summary>
+    [HttpGet("groups/{group}/candidates")]
+    public async Task<IActionResult> MemberCandidates(string group, [FromQuery] string? query, CancellationToken ct)
+    {
+        if (await GateAsync(ct) is { } fail) return fail;
+        var name = GroupName(group);
+        if (!await _groups.ManagedGroupExistsAsync(name, ct)) return NotFound();
+        var text = query?.Trim() ?? "";
+        if (text.Length > 254) return Ok(Array.Empty<MemberCandidate>());
+        var members = (await _groups.ListManagedMembersAsync(name, ct))
+            .Select(m => m.Owner).ToHashSet(StringComparer.Ordinal);
+        var users = await _dir.SearchAsync(text, 20, ct);
+        return Ok(users.Select(u => new MemberCandidate(u.Owner, u.Email, u.DisplayName, members.Contains(u.Owner))).ToList());
+    }
+
     /// <summary>Adds a known user to a group created here.</summary>
     [HttpPut("groups/{group}/members/{owner}")]
     public async Task<IActionResult> AddMember(string group, string owner, CancellationToken ct)
