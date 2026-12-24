@@ -86,3 +86,12 @@ status marks such a lease `Failed` with `pod_gone`, and the five-minute reconcil
 for the session list, which reads leases in bulk and does not ask the API server per session.
 If the API server cannot be reached, a status check keeps the recorded lease, because the session
 view and the browser proxy read the same status and should not fail with it.
+
+## Numeric keypad (#755)
+
+A keypad keysym lets the remote display reinterpret a local digit as navigation.
+Toggling NumLock on connection would change shared state for other viewers and
+would depend on a reliable starting LED state. Instead the viewer sends the
+printable character as an ordinary keysym, including the local decimal separator.
+Pages receive the character with the ordinary key location. Navigation, Enter and
+modified shortcuts stay on the normal keyboard path.
