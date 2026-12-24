@@ -86,13 +86,17 @@ function resolvePolicy(env = process.env) {
 }
 
 /** Replaces `tools.exec` and leaves every other key — including mcp.servers — untouched. */
-function mergeConfig(config, policy) {
+function mergeConfig(config, policy, env = {}) {
   const base = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
   const tools = base.tools && typeof base.tools === 'object' && !Array.isArray(base.tools)
     ? base.tools : {};
   return {
     ...base,
-    tools: { ...tools, exec: { security: policy.security, ask: policy.ask } }
+    tools: { ...tools, exec: {
+      security: policy.security, ask: policy.ask,
+      // The CLI rebuilds PATH for exec, dropping the session wrapper unless explicitly prepended.
+      ...(env.AGENTHUB_COMMIT_TRAILER === "1" ? { pathPrepend: [path.resolve(__dirname, "..", "common", "git-tools")] } : {})
+    } }
   };
 }
 
@@ -135,7 +139,7 @@ function writeExecPolicy(configPath, approvalsPath, env = process.env) {
 
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath,
-    `${JSON.stringify(mergeConfig(existing, policy), null, 2)}\n`, { mode: 0o600 });
+    `${JSON.stringify(mergeConfig(existing, policy, env), null, 2)}\n`, { mode: 0o600 });
   fs.mkdirSync(path.dirname(approvalsPath), { recursive: true });
   fs.writeFileSync(approvalsPath,
     `${JSON.stringify(approvalsFile(policy, patterns, agentId), null, 2)}\n`, { mode: 0o600 });

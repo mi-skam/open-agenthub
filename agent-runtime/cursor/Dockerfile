@@ -54,6 +54,7 @@ COPY --from=builder /opt/session-agent/node_modules /opt/session-agent/node_modu
 COPY session-agent/package.json /opt/session-agent/package.json
 COPY session-agent/server.js /opt/session-agent/server.js
 COPY common /opt/session-agent/common
+COPY common/git-profile.sh /etc/profile.d/agenthub-git.sh
 COPY files /opt/session-agent/files
 COPY sessions /opt/session-agent/sessions
 COPY network /opt/session-agent/network

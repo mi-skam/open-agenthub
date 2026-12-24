@@ -338,7 +338,9 @@ async function save() {
       </template>
 
       <DeveloperSettings ref="developer" :scheduled="scheduled" :connected="connected">
-        <CommitTrailer v-model="f.commitTrailer" />
+        <div class="card sect">
+          <CommitTrailer v-model="f.commitTrailer" />
+        </div>
         <div class="card sect">
           <label>Automatic runtime image updates
             <select v-model="f.autoUpdateRuntimeImages">

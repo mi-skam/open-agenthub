@@ -20,7 +20,6 @@ onMounted(() => update())
 <template>
   <section>
     <h2>Session defaults</h2>
-    <CommitTrailer scope="instance" />
     <p>With auto-approve on, new sessions run tools without asking, including as root.
       Owners can change this for each session. Existing sessions keep their setting.</p>
     <template v-if="settings">
@@ -34,6 +33,8 @@ onMounted(() => update())
       </label>
       <p role="status">{{ busy ? 'Saving…' : settings.autoApprove ? 'Auto-approve on' : 'Auto-approve off' }}</p>
     </template>
+    <h3>Commits</h3>
+    <CommitTrailer scope="instance" />
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>

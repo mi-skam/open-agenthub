@@ -151,7 +151,7 @@ async function deleteAccount() {
       <WebhooksPane v-else-if="active === 'webhooks'" />
       <AdminView v-else-if="active === 'users'" embedded section="seats" />
       <McpServersPane v-else-if="active === 'org-mcp'" :is-admin="true" mode="org" />
-      <SessionDefaultsPane v-else-if="active === 'session-defaults'" />
+      <div v-else-if="active === 'session-defaults'" class="pane"><SessionDefaultsPane /></div>
       <AdminLimitsView v-else-if="active === 'limits'" embedded />
       <AdminView v-else-if="active === 'billing'" embedded section="billing" />
       <AdminView v-else-if="active === 'license'" embedded section="license" />

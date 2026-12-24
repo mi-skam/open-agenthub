@@ -1,0 +1,38 @@
+// @vitest-environment happy-dom
+import { expect, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import CommitTrailer from './CommitTrailer.vue'
+import { api } from '../api.js'
+
+vi.mock('../api.js', () => ({ api: { trailer: vi.fn(), setTrailer: vi.fn() } }))
+
+async function show(scope, policy, modelValue = null) {
+  api.trailer.mockResolvedValueOnce(policy)
+  const wrapper = mount(CommitTrailer, { props: { scope, modelValue } })
+  await flushPromises()
+  return wrapper
+}
+
+it('explains the exact line and lets a session override an account default', async () => {
+  const view = await show('session', { instance: true, personal: true })
+  expect(view.get('code').text()).toBe('Generated-with: Open AgentHub (https://open-agenthub.github.io)')
+  expect(view.get('input').element.checked).toBe(true)
+  await view.get('input').setValue(false)
+  expect(view.emitted('update:modelValue')).toEqual([[false]])
+})
+
+it.each([['personal', false], ['instance', true]])('saves the %s preference immediately', async (scope, instance) => {
+  const view = await show(scope, { instance: true, personal: true })
+  api.setTrailer.mockResolvedValueOnce({ instance: !instance, personal: false })
+  await view.get('input').setValue(false)
+  await flushPromises()
+  expect(api.setTrailer).toHaveBeenCalledWith(false, instance)
+  expect(view.get('input').element.checked).toBe(false)
+  expect(view.get('[role=status]').text()).toContain('saved')
+})
+
+it.each([[false, false], [true, false], [true, true]])('shows the locked policy for enterprise=%s and instance=%s', async (enterprise, instance) => {
+  const view = await show('session', { enterprise, instance, personal: !instance }, !instance)
+  expect(view.get('input').element.disabled).toBe(true)
+  expect(view.get('input').element.checked).toBe(instance)
+})

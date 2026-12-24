@@ -18,6 +18,10 @@ check() {
 export AGENTHUB_COMMIT_TRAILER=0
 check 0 -m baseline
 export AGENTHUB_COMMIT_TRAILER=1
+check 1 --amend --no-edit
+check 1 -m subject -m body
+git -C "$dir" -c user.name=Tester commit -q --allow-empty -m configured
+test "$(git log -1 --format=%B | grep -c ^Generated-with:)" = 1
 ssh-keygen -q -t ed25519 -N '' -f key
 git config gpg.format ssh
 git config user.signingkey "$dir/key"
@@ -49,3 +53,14 @@ mkdir broken
 ln -s /bin/false broken/grep
 PATH="$dir/broken:$PATH" git commit --allow-empty -m fallback
 test "$(git log -1 --format=%B)" = fallback
+git config commit.template "$dir/template"
+echo 'subject' >template
+check 0 -m template
+git config --unset commit.template
+branch=$(git branch --show-current)
+git checkout -qb topic
+check 1 -m topic
+git checkout -q "$branch"
+git merge --no-ff --no-commit topic
+check 0 -m integration
+check 0 --amend --no-edit

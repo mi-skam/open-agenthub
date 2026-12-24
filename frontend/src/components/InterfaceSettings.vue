@@ -29,7 +29,6 @@ function chooseTheme() {
 <template>
   <div class="interface-settings">
     <h3>Interface</h3>
-    <CommitTrailer scope="personal" />
     <p>Choose the theme and the default view for your sessions and the New session dialog. Saved in this browser.</p>
     <fieldset class="appearance">
       <legend>Theme</legend>
@@ -60,6 +59,10 @@ function chooseTheme() {
       <p>The guide shows what agents can do for you, how to sign in to your AI account and how agents work together as a team.</p>
       <button type="button" data-open-guide @click="openGuide()">Show the getting-started guide</button>
     </template>
+    <fieldset>
+      <legend>Commits</legend>
+      <CommitTrailer scope="personal" />
+    </fieldset>
   </div>
 </template>
 <style scoped>

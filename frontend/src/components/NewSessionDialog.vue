@@ -321,7 +321,9 @@ async function submit() {
       <AutoDeleteCard v-model="autoDelete" :scheduled="needsSchedule" />
 
       <DeveloperSettings ref="developer" :connected="connected">
-        <CommitTrailer v-model="form.commitTrailer" />
+        <div class="card sect">
+          <CommitTrailer v-model="form.commitTrailer" />
+        </div>
         <div class="card sect">
           <label>Repositories <span class="dim">— optional, pick one or more</span></label>
           <RepoPicker v-model="repos" @connected="connected = $event" />
