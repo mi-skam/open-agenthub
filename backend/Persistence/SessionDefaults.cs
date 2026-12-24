@@ -57,5 +57,5 @@ public sealed class SessionDefaultsStore(IConfiguration configuration, Licensing
 
 public sealed record TrailerSettings(bool Enterprise, bool Instance, bool Personal)
 {
-    public bool Resolve(bool? session) => Instance && (Enterprise || (session ?? Personal));
+    public bool Resolve(bool? session) => Instance && (Enterprise || (Personal && session != false));
 }

@@ -25,6 +25,7 @@ public sealed class SessionDefaultsController(SessionDefaultsStore defaults, Adm
     {
         if (Account is not string user || (request.Instance && !await access.IsAdminAsync(user, ct)))
             return Forbid();
+        if (!request.Instance && (await defaults.TrailerAsync(user, ct)).Enterprise) return Forbid();
         await defaults.SetTrailerAsync(request.Instance ? null : user, request.Enabled, ct);
         return Ok(await defaults.TrailerAsync(user, ct));
     }

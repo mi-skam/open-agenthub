@@ -1,5 +1,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"><div id="app"></div><script type=module>
 import { createApp, h } from 'vue'
+import './src/fonts.js'
 import './src/theme.css'
 import './src/style.css'
 import New from './src/components/NewSessionDialog.vue'
@@ -10,7 +11,7 @@ import {api} from './src/api.js'
 const query=new URLSearchParams(location.search)
 document.documentElement.dataset.theme=query.get('theme')||'light'
 for(const k in api) api[k]=async()=>[]
-api.trailer=async()=>({instance:true,personal:true,enterprise:false})
+api.trailer=async()=>({instance:query.get('edition')!=='off',personal:true,enterprise:query.has('edition')})
 api.sessionDefaults=async()=>({autoApprove:true})
 api.getAllowedAgents=async()=>({agents:['Codex']})
 api.getCredentialStatus=async()=>({openAiApiKey:true})

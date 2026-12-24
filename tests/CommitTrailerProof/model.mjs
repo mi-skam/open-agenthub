@@ -10,7 +10,6 @@ const server = http.createServer(async (req, res) => {
   const body = JSON.parse(raw || '{}')
   if (req.url === '/agent-policy') return res.end(JSON.stringify({decision:raw.includes('git commit --allow-empty')?'allow':'deny'}))
   const names = body.tools?.map(t => t.name || t.function?.name) || []
-  console.log(req.url, names)
   const name = req.url.endsWith('/responses') ? 'exec_command' : names.find(n => /^(bash|exec_command|exec|shell_command)$/i.test(n))
   const use = name && !called && (body.stream || req.url.endsWith('/responses')) && !req.url.includes('count_tokens')
   if (use) called = true
