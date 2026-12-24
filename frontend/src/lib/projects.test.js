@@ -49,3 +49,12 @@ describe('groupSessions', () => {
     ])
   })
 })
+
+it('partitions many direct shares by current project even with duplicate names', () => {
+  const sessions = Array.from({ length: 1000 }, (_, i) => ({
+    id: String(i), projectId: String(i % 50), projectName: 'Release', accessRole: 'Viewer'
+  }))
+  const [shared] = groupSessions([], sessions, 'release')
+  expect(shared.projects).toHaveLength(50)
+  expect(shared.projects.every(group => group.sessions.length === 20)).toBe(true)
+})

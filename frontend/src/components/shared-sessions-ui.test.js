@@ -39,7 +39,7 @@ describe('shared sessions in the list', () => {
   it('puts the whole tree in the sidebar group "Shared with me"', () => {
     const groups = groupSessions([], [own, grandchild, child, parent], '')
     const shared = groups.find(g => g.id === 'shared')
-    expect(shared.sessions.map(s => s.id)).toEqual(['p', 'c', 'g'])
+    expect(shared.projects[0].sessions.map(s => s.id)).toEqual(['p', 'c', 'g'])
     expect(groups.find(g => g.id === 'ungrouped').sessions.map(s => s.id)).toEqual(['o'])
   })
 
@@ -47,7 +47,7 @@ describe('shared sessions in the list', () => {
     const wrapper = mount(SessionList, { props: { sessions: nestShared([child, parent]) } })
     const row = wrapper.find('[data-session-row="c"]')
     expect(row.find('.role').text()).toBe('· Collaborator')
-    expect(row.find('.owner').text()).toBe('· by alice')
+    expect(row.find('.owner').text()).toBe('by alice ·')
     expect(row.find('[data-child-marker]').text()).toBe('· child of Release prep')
     expect(row.classes()).toContain('nested')
     expect(row.attributes('data-child-of')).toBe('p')

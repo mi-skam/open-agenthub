@@ -52,6 +52,7 @@ const waitRow = (page, id, present = true) => page.waitForFunction(([selector, w
     check('baseline: bob still sees none of alice\'s project', JSON.stringify(await ids(bob)) === '["bob-own"]')
     return finish(browser, [alice, bob, carol, dave])
   }
+  await alice.click(`[data-project-menu="${release}"] .menu-btn`)
   await shareButton.click()
   await alice.waitForSelector('[data-project-share-empty]')
   check('dialog opens and says only alice has access', true)
@@ -119,6 +120,7 @@ const waitRow = (page, id, present = true) => page.waitForFunction(([selector, w
 
   // alice removes bob in the dialog: everything but the session shared with him directly closes.
   await alice.hover(`[data-project-drop="${release}"]`)
+  await alice.click(`[data-project-menu="${release}"] .menu-btn`)
   await alice.click(`[data-project-share-open="${release}"]`)
   await alice.waitForSelector('[data-project-share-entry-role="user:bob"]')
   await alice.selectOption('[data-project-share-entry-role="user:bob"]', 'Remove')
