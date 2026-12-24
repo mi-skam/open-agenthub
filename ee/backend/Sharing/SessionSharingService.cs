@@ -33,6 +33,7 @@ public interface ISessionShareStore
     Task<IReadOnlyList<StoredSessionAccess>> ListSharedWithAsync(string recipient, CancellationToken ct = default);
     Task<DirectSessionShare> UpsertDirectAsync(string owner, string sessionId, string recipient, ShareRole role, CancellationToken ct = default);
     Task DeleteDirectAsync(string owner, string sessionId, string recipient, CancellationToken ct = default);
+    /// <summary>Adds a group share or changes its role.</summary>
     /// <param name="requireMembership">False only once the caller has checked the group against
     /// <see cref="Identity.GroupShareVisibility"/>; the store then still requires it to exist.</param>
     Task<GroupSessionShare> UpsertGroupAsync(string owner, string sessionId, string group, ShareRole role, CancellationToken ct = default, bool requireMembership = true);
