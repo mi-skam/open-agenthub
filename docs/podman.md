@@ -83,3 +83,10 @@ restart should preserve the running pod ID and allow reconnecting. A machine
 restart, interrupted initialization or a failed cleanup can require manual
 reconciliation of pods, `agenthub-<pod-id>-*` secrets, labeled volumes and
 `/run/agenthub/<pod-id>` projections. Inspect these before retiring the VM.
+
+On the combined demo branch, add `--forgejo OWNER/REPO` to the smoke command
+for a private fixture repository accessible to a connected OAuth provider
+with ID `forgejo`. Use a runtime image containing `gt` and a lab account
+without PATs. Both executions must check out the default branch and read the
+repository with `gt`. This is optional so that the Podman driver can be
+reviewed and tested separately from the Git integrations.

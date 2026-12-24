@@ -11,6 +11,7 @@ import websockets
 
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--forgejo', metavar='OWNER/REPO', help='also check OAuth checkout and gt for a connected Forgejo account')
 parser.add_argument('--key-file', type=Path, required=True)
 parser.add_argument('--port', type=int, default=8082)
 args = parser.parse_args()
@@ -38,6 +39,9 @@ def check_running(session):
         raise RuntimeError('No running session')
     uid = podman('pod', 'inspect', '--format', '{{.Id}}', 'session-' + session)
     podman('exec', 'agent-' + uid, 'test', '-w', '/workspace')
+    if args.forgejo:
+        podman('exec', 'agent-' + uid, 'git', '-C', '/workspace/repo', 'rev-parse', '--verify', 'HEAD')
+        podman('exec', 'agent-' + uid, 'gt', 'repo', 'view', args.forgejo, '--no-input')
     return uid
 
 
@@ -56,8 +60,14 @@ def pause(session, uid):
         raise RuntimeError('Session resources remain after pause')
 
 
-session = api('sessions', {'title': 'Podman smoke', 'mode': 'interactive', 'agent': 'codex',
-                           'authMode': 'subscription', 'gitPatIds': []})['id']
+request = {'title': 'Podman smoke', 'mode': 'interactive', 'agent': 'codex',
+           'authMode': 'subscription', 'gitPatIds': []}
+if args.forgejo:
+    from urllib.parse import urlencode
+    query = urlencode({'provider': 'forgejo', 'q': args.forgejo})
+    project = next(p for p in api('git/projects?' + query) if p['fullName'] == args.forgejo)
+    request['repos'] = [{'url': project['url'], 'branch': project['defaultBranch'], 'providerId': 'forgejo'}]
+session = api('sessions', request)['id']
 previous = None
 for attempt in range(2):
     if attempt:
@@ -72,3 +82,5 @@ for attempt in range(2):
     finally:
         pause(session, current)
 print('PASS: writable workspace, terminal, pause, resume, generation cleanup')
+if args.forgejo:
+    print('PASS: Forgejo OAuth, Git checkout, gt')
