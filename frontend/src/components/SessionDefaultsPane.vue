@@ -1,4 +1,5 @@
 <script setup>
+import CommitTrailer from "./CommitTrailer.vue"
 import { onMounted, ref } from 'vue'
 import { api } from '../api.js'
 
@@ -32,6 +33,8 @@ onMounted(() => update())
       </label>
       <p role="status">{{ busy ? 'Saving…' : settings.autoApprove ? 'Auto-approve on' : 'Auto-approve off' }}</p>
     </template>
+    <h3>Commits</h3>
+    <CommitTrailer scope="instance" />
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>

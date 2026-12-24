@@ -1,0 +1,22 @@
+<meta name="viewport" content="width=device-width, initial-scale=1"><div id="app"></div><script type=module>
+import { createApp, h } from 'vue'
+import './src/fonts.js'
+import './src/theme.css'
+import './src/style.css'
+import New from './src/components/NewSessionDialog.vue'
+import Edit from './src/components/EditSessionDialog.vue'
+import Personal from './src/components/InterfaceSettings.vue'
+import Admin from './src/components/SessionDefaultsPane.vue'
+import {api} from './src/api.js'
+const query=new URLSearchParams(location.search)
+document.documentElement.dataset.theme=query.get('theme')||'light'
+for(const k in api) api[k]=async()=>[]
+api.trailer=async()=>({instance:query.get('edition')!=='off',personal:true,enterprise:query.has('edition')})
+api.sessionDefaults=async()=>({autoApprove:true})
+api.getAllowedAgents=async()=>({agents:['Codex']})
+api.getCredentialStatus=async()=>({openAiApiKey:true})
+const view=query.get('view')||'New'
+createApp({render:()=>h({New,Edit,Personal,Admin}[view],{projects:[],session:{id:'sample',title:'Review changes',mode:'Interactive',agent:'Codex',repos:[],status:'Stopped'}})}).mount('#app')
+setTimeout(()=>document.querySelector('[data-advanced][aria-expanded=false]')?.click(),150)
+setTimeout(()=>document.querySelector('.trailer')?.scrollIntoView({block:'center'}),300)
+</script>

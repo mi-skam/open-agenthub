@@ -14,6 +14,14 @@ if [ -d /opt/agenthub/session-agent ]; then
   export PATH="/opt/agenthub/bin:$PATH"
 fi
 export RUNTIME
+# Custom images may supply a different Git. Leave their command resolution intact.
+# Scheduled runs reuse a fixed pod template, so read policy at each start.
+export AGENTHUB_COMMIT_TRAILER=0
+if [[ -n ${AGENTHUB_CALLBACK_URL:-} && -n ${AGENTHUB_CALLBACK_TOKEN:-} && $(command -v git || true) == /usr/bin/git ]] &&
+   trailer=$(node "$RUNTIME/common/trailer-policy.js" 2>/dev/null) && [[ $trailer == 1 ]]; then
+  export AGENTHUB_COMMIT_TRAILER=1
+  export PATH="$RUNTIME/common/git-tools:$PATH"
+fi
 export AGENTHUB_FILES_MCP_ENABLED=1
 # Built-ins are added after the mounted configuration; apply the same startup policy
 # before any runtime-specific configurator can add them again.

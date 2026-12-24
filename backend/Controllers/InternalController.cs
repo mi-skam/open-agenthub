@@ -156,6 +156,15 @@ public sealed class InternalController : ControllerBase
     /// <c>idle_prompt</c>, the Codex and OpenCode turn ends), so it does not mark the session pending.</param>
     public record NotifyBody(string Message, string? Event, bool? Idle = null);
 
+    [HttpGet("commit-trailer"), ResponseCache(NoStore = true)]
+    public async Task<IActionResult> CommitTrailer(string id, [FromServices] SessionDefaultsStore defaults, CancellationToken ct)
+    {
+        var session = await AuthAsync(id, ct);
+        if (session is null) return Unauthorized();
+        var policy = await defaults.TrailerAsync(session.Owner, ct);
+        return Content(policy.Resolve(session.CommitTrailer) ? "1" : "0");
+    }
+
     private async Task<SessionRecord?> AuthAsync(string id, CancellationToken ct)
     {
         return await _callbackAuthorizer.AuthorizeAsync(Request, id, ct);

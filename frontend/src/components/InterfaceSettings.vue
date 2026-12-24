@@ -1,4 +1,5 @@
 <script setup>
+import CommitTrailer from "./CommitTrailer.vue"
 import { config } from '../auth.js'
 import { inject, ref } from 'vue'
 import { preferredUi, savePreferredUi, UI_OPTIONS } from '../lib/ui-preference.js'
@@ -58,6 +59,10 @@ function chooseTheme() {
       <p>The guide shows what agents can do for you, how to sign in to your AI account and how agents work together as a team.</p>
       <button type="button" data-open-guide @click="openGuide()">Show the getting-started guide</button>
     </template>
+    <fieldset>
+      <legend>Commits</legend>
+      <CommitTrailer scope="personal" />
+    </fieldset>
   </div>
 </template>
 <style scoped>

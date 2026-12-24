@@ -1,4 +1,5 @@
 <script setup>
+import CommitTrailer from "./CommitTrailer.vue"
 import ScheduleFields from './ScheduleFields.vue'
 import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -110,6 +111,7 @@ function reset(session) {
     systemPrompt: session.systemPrompt || '',
     prompt: session.prompt || '',
     image: session.image || '',
+    commitTrailer: session.commitTrailer ?? null,
     runAsRoot: !!session.runAsRoot,
     autoApprove: !!session.autoApprove,
     autoUpdateRuntimeImages: session.autoUpdateRuntimeImages ?? 'default',
@@ -198,7 +200,7 @@ async function save() {
       // Auto approve and the auto-delete deadline are not part of the pod spec, so they are
       // safe to change for a scheduled session. Its schedule patches the CronJob itself;
       // the description ("" clears it) is plain metadata and applies immediately too.
-      ? { schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry,
+      ? { commitTrailer: f.value.commitTrailer, schedule: f.value.schedule, timeZone: f.value.timeZone, title: f.value.title, description: f.value.description, projectId: f.value.projectId || null, autoApprove: f.value.autoApprove, ...expiry,
           // The task is patched into the CronJob's template like the schedule (#724). Sent only when
           // changed, so saving a title does not rewrite the template.
           ...(taskEdited.value ? { prompt: f.value.prompt } : {}) }
@@ -209,6 +211,7 @@ async function save() {
           systemPrompt: f.value.systemPrompt, // "" clears it; a scheduled session never sends it
           policy: policyPayload(f.value),
           image: f.value.image.trim(),          // empty = default agent image
+          commitTrailer: f.value.commitTrailer,
           runAsRoot: f.value.runAsRoot,
           autoApprove: f.value.autoApprove,
           ...resourcePayload(resources.value),
@@ -335,6 +338,9 @@ async function save() {
       </template>
 
       <DeveloperSettings ref="developer" :scheduled="scheduled" :connected="connected">
+        <div class="card sect">
+          <CommitTrailer v-model="f.commitTrailer" />
+        </div>
         <div class="card sect">
           <label>Automatic runtime image updates
             <select v-model="f.autoUpdateRuntimeImages">

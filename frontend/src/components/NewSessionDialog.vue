@@ -1,4 +1,5 @@
 <script setup>
+import CommitTrailer from "./CommitTrailer.vue"
 import { browserZone } from '../lib/schedule.js'
 import ScheduleFields from './ScheduleFields.vue'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
@@ -65,6 +66,7 @@ const form = ref({
   ...defaultAgentForm(),
   credentialId: '',
   image: '',
+  commitTrailer: null,
   runAsRoot: false,
   autoApprove: false
 })
@@ -227,6 +229,7 @@ async function submit() {
       }),
       policy: policyPayload(form.value),
       image: form.value.image.trim() || null,
+      commitTrailer: form.value.commitTrailer,
       runAsRoot: form.value.runAsRoot,
       autoApprove: form.value.autoApprove,
       ...resourcePayload(resources.value),
@@ -318,6 +321,9 @@ async function submit() {
       <AutoDeleteCard v-model="autoDelete" :scheduled="needsSchedule" />
 
       <DeveloperSettings ref="developer" :connected="connected">
+        <div class="card sect">
+          <CommitTrailer v-model="form.commitTrailer" />
+        </div>
         <div class="card sect">
           <label>Repositories <span class="dim">— optional, pick one or more</span></label>
           <RepoPicker v-model="repos" @connected="connected = $event" />
