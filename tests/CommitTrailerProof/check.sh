@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+export PATH="$PWD/agent-runtime/common/bin:$PATH"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+export HOME="$dir" GIT_CONFIG_NOSYSTEM=1
+git init -q
+git config user.name Tester
+git config user.email test@example.com
+check() {
+    expected=$1
+    shift
+    git commit -q --allow-empty "$@"
+    count=$(git log -1 --format=%B | grep -Fxc 'Generated-with: Open AgentHub (https://open-agenthub.github.io)' || :)
+    test "$count" = "$expected"
+}
+export AGENTHUB_COMMIT_TRAILER=0
+check 0 -m baseline
+export AGENTHUB_COMMIT_TRAILER=1
+ssh-keygen -q -t ed25519 -N '' -f key
+git config gpg.format ssh
+git config user.signingkey "$dir/key"
+echo "test@example.com $(cat key.pub)" >allowed
+git config gpg.ssh.allowedSignersFile "$dir/allowed"
+check 1 -S -s -m signed
+git verify-commit HEAD
+git log -1 --format=%B | grep '^Signed-off-by:'
+check 1 --amend --no-edit
+check 1 -m 'subject
+
+Generated-with: Open AgentHub (https://open-agenthub.github.io)'
+check 0 --fixup HEAD
+check 0 -m 'squash! subject'
+printf '%s\n' '#!/bin/sh' 'touch ran' '! grep -q Generated-with "$1"' >.git/hooks/commit-msg
+chmod +x .git/hooks/commit-msg
+check 0 -m hooked
+test -f ran
