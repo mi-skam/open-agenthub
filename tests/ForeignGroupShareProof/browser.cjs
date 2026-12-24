@@ -224,6 +224,17 @@ const search = async (user, id, query = '') => api(user, 'GET', `/ee/sessions/${
     await options().first().waitFor()
     const heights = await options().evaluateAll(list => list.map(o => o.getBoundingClientRect().height))
     check(heights.every(h => h >= min && h <= max), `option rows at ${width} px (${width < 600 ? 'touch' : 'mouse'}): ${heights.map(h => h.toFixed(1)).join(', ')} px`)
+    // The list spans the whole recipient row (field, role, Add), stays on screen, and cuts no text.
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[aria-label="Matching recipients"]').getBoundingClientRect()
+      const row = document.querySelector('.add-row').getBoundingClientRect()
+      const cut = [...document.querySelectorAll('[aria-label="Matching recipients"] [role=option] span')]
+        .filter(span => span.scrollWidth > span.clientWidth + 1).map(span => span.textContent)
+      return { list: [list.left, list.right], row: [row.left, row.right], cut, vw: innerWidth }
+    })
+    check(Math.abs(fit.list[0] - fit.row[0]) < 2 && Math.abs(fit.list[1] - fit.row[1]) < 2 && fit.list[1] <= fit.vw,
+      `at ${width} px the list spans the recipient row (${fit.list.map(Math.round).join('–')} vs row ${fit.row.map(Math.round).join('–')})`)
+    check(fit.cut.length === 0, `no suggestion text is cut at ${width} px${fit.cut.length ? ': ' + fit.cut.join(', ') : ''}`)
   }
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`)

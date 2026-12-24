@@ -41,7 +41,9 @@ root is the admin (`Ee:Admins`).
    provider".
 4. alice shares another session with "finance · AgentHub" as Collaborator: carol gets exactly
    Collaborator, bob nothing.
-5. Option rows are 44 px on a coarse pointer (390 px, touch emulation) and 29 px with a mouse.
+5. Option rows are 44 px on a coarse pointer (390 px, touch emulation) and 29 px with a mouse; at
+   both widths the list spans the whole recipient row (field, role, Add) and no suggestion text is
+   cut (on a phone the group's kind is on its own line).
 
 `PHASE=member` (`SHARE_VISIBILITY=member`): alice finds only "release", a share with "ops" is
 refused (400) and bob gets nothing; root, an admin, still finds every group and can share with

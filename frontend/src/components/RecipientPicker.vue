@@ -12,8 +12,10 @@ import { computed, ref, useId, watch } from 'vue'
 
 const props = defineProps({
   query: { type: String, default: '' },
-  // [{ value, label, detail?, key? }] — value is what Add sends (username or group name). key
-  // tells apart a person and a group that share a value, both offered in one list (#630).
+  // [{ value, label, detail?, key?, disabled? }] — value is what Add sends (username or group
+  // name). key tells apart a person and a group that share a value, both offered in one list
+  // (#630). A disabled option is shown but cannot be picked: the group dialog lists existing
+  // members that way (#753), so the admin sees why a name does not take.
   options: { type: Array, default: () => [] },
   selected: { type: Object, default: null },
   inputLabel: { type: String, required: true },
@@ -21,7 +23,11 @@ const props = defineProps({
   placeholder: { type: String, default: '' },
   describedby: { type: String, default: undefined },
   // Groups are offered before anything is typed; user suggestions only answer typed text.
-  openOnFocus: { type: Boolean, default: false }
+  openOnFocus: { type: Boolean, default: false },
+  // The list spans the caller's whole input row (field, role, Add) instead of the field alone; the
+  // caller makes that row position: relative. On a phone the field itself can be 140 px wide, and
+  // a list that narrow cut every suggestion to a few letters (#754 review).
+  spanRow: { type: Boolean, default: false }
 })
 defineOptions({ inheritAttrs: false })
 const emit = defineEmits(['update:query', 'update:selected', 'submit'])
@@ -55,10 +61,12 @@ function choose(option) {
   active.value = -1
 }
 function move(step) {
-  if (!props.options.length) return
-  if (!open.value) { open.value = true; active.value = step > 0 ? 0 : props.options.length - 1; return }
   const count = props.options.length
-  active.value = active.value < 0 ? (step > 0 ? 0 : count - 1) : (active.value + step + count) % count
+  if (!props.options.some(option => !option.disabled)) return
+  open.value = true
+  let next = active.value < 0 ? (step > 0 ? 0 : count - 1) : (active.value + step + count) % count
+  while (props.options[next].disabled) next = (next + step + count) % count
+  active.value = next
 }
 function onKeydown(event) {
   if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
@@ -66,7 +74,7 @@ function onKeydown(event) {
   else if (event.key === 'Enter') {
     event.preventDefault()
     // Enter on a highlighted suggestion selects it; a second Enter shares, like the Add button.
-    if (shown.value && active.value >= 0) choose(props.options[active.value])
+    if (shown.value && active.value >= 0 && !props.options[active.value].disabled) choose(props.options[active.value])
     else emit('submit')
   } else if (event.key === 'Escape' && shown.value) {
     // Only the list closes; the dialog stays open, so the event goes no further.
@@ -79,7 +87,7 @@ function onBlur() { open.value = false; active.value = -1 }
 </script>
 
 <template>
-  <div class="picker">
+  <div class="picker" :class="{ 'span-row': spanRow }">
     <input :value="text" role="combobox" :aria-label="inputLabel" :placeholder="placeholder" autocomplete="off"
       aria-autocomplete="list" :aria-expanded="shown ? 'true' : 'false'" :aria-controls="listId"
       :aria-activedescendant="shown && active >= 0 ? optionId(active) : undefined" :aria-describedby="describedby"
@@ -90,9 +98,10 @@ function onBlur() { open.value = false; active.value = -1 }
          before the click lands. -->
     <ul v-show="shown" :id="listId" role="listbox" :aria-label="listLabel" class="options">
       <li v-for="(option, index) in options" :id="optionId(index)" :key="option.key || option.value" role="option"
-        :aria-selected="index === active ? 'true' : 'false'" :class="{ active: index === active }"
-        data-recipient-option @mousedown.prevent @mousemove="active = index" @click="choose(option)">
-        <span class="label">{{ option.label }}</span><span v-if="option.detail" class="detail">{{ option.detail }}</span>
+        :aria-selected="index === active ? 'true' : 'false'" :aria-disabled="option.disabled ? 'true' : undefined"
+        :class="{ active: index === active, disabled: option.disabled }" data-recipient-option
+        @mousedown.prevent @mousemove="option.disabled || (active = index)" @click="option.disabled || choose(option)">
+        <span class="label" :title="option.label">{{ option.label }}</span><span v-if="option.detail" class="detail" :title="option.detail">{{ option.detail }}</span>
       </li>
     </ul>
   </div>
@@ -101,6 +110,8 @@ function onBlur() { open.value = false; active.value = -1 }
 <style scoped>
 .picker { position: relative; flex: 1 1 160px; min-width: 0; }
 .picker input { width: 100%; }
+/* Static, so the list is positioned against the caller's row rather than the field. */
+.picker.span-row { position: static; }
 .picker input.chosen { border-color: var(--accent); font-weight: 600; padding-right: 28px; }
 .tick { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 700; pointer-events: none; }
 .options {
@@ -111,5 +122,18 @@ function onBlur() { open.value = false; active.value = -1 }
 }
 .options li { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; cursor: pointer; font-size: 13px; color: var(--text); }
 .options li.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
-.detail { font-size: 11px; color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options li.disabled { cursor: default; color: var(--muted-3); }
+/* Touch needs 44 px rows (WCAG 2.5.5); a mouse does not, and the taller rows would show fewer
+   suggestions in the same 220 px. */
+@media (pointer: coarse) { .options li { min-height: 44px; align-items: center; } .picker input { min-height: 44px; } }
+/* Narrow screens: the name on the first line, the detail (username · email, or the group's kind)
+   whole on the second; only a very long email is cut, and its full value is the title. */
+@media (max-width: 640px) {
+  .options li { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding-block: 6px; }
+  .label, .detail { flex: none; }
+}
+/* One line per suggestion: the name keeps its room and the detail (username, email, "already a
+   member") gives way with an ellipsis, so a long detail cannot wrap the name onto a second line. */
+.label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail { flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--muted-3); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

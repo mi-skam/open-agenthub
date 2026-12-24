@@ -234,7 +234,7 @@ onUnmounted(() => { ++recipientGeneration; ++groupGeneration; clearTimeout(recip
       <div class="add-row">
         <RecipientPicker v-model:query="recipient" v-model:selected="recipientChoice" :options="recipientSuggestions"
           input-label="Recipient username, email or group" list-label="Matching recipients" placeholder="Name, username, exact email, or group…"
-          describedby="recipient-help" :open-on-focus="matchingGroups.length > 0" @submit="addPerson" />
+          describedby="recipient-help" :open-on-focus="matchingGroups.length > 0" span-row @submit="addPerson" />
         <select v-model="personRole" class="fit" aria-label="Role for this person or group" data-person-role><option>Viewer</option><option>Collaborator</option></select><button @click="addPerson">Add</button>
       </div>
       <p v-if="recipientBusy" class="sub" role="status">Checking recipient…</p>
@@ -325,7 +325,7 @@ onUnmounted(() => { ++recipientGeneration; ++groupGeneration; clearTimeout(recip
 .sect-title { font-weight: 600; font-size: 13px; color: var(--text); }
 section { margin-top: 6px; }
 section.bordered { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
-.add-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 10px; }
+.add-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 10px; position: relative; }
 .add-row.tight { margin: 0; flex-wrap: wrap; }
 .add-row > input { flex: 1; }
 .fit { width: auto; }
