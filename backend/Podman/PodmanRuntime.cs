@@ -20,6 +20,13 @@ public sealed class PodmanRuntime(LocalSecrets secrets, IConfiguration config, I
     private static string Safe(string name) => Regex.IsMatch(name, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z")
         ? name : throw new InvalidOperationException("Invalid workload resource name.");
 
+    private static string ChildPath(string parent, string name)
+    {
+        if (Path.IsPathRooted(name) || Path.GetFileName(name) != name || name is "." or "..")
+            throw new InvalidOperationException("Expected a single path component.");
+        return Path.Join(parent, Safe(name));
+    }
+
     private async Task<string> Run(CancellationToken ct, string[] args, string? input = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -57,37 +64,45 @@ public sealed class PodmanRuntime(LocalSecrets secrets, IConfiguration config, I
         return IPAddress.TryParse(text, out var address) ? address.ToString() : throw new InvalidOperationException("Missing Podman bridge address.");
     }
 
+    private static readonly JsonSerializerOptions InspectJson = new() { RespectRequiredConstructorParameters = true };
+    private sealed record PodmanContainer(string Name, string State);
+    private sealed record PodmanPod(string Name, DateTime Created, string InfraContainerID,
+        Dictionary<string, string> Labels, PodmanContainer[]? Containers = null);
+
+    private static PodmanPod ParsePod(string output)
+    {
+        using var json = JsonDocument.Parse(output);
+        var root = json.RootElement;
+        var pod = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().Single() : root;
+        return pod.Deserialize<PodmanPod>(InspectJson) ?? throw new JsonException("Missing Podman pod.");
+    }
+
+    private async Task<V1PodStatus> AgentStatus(PodmanPod pod, string id, CancellationToken ct)
+    {
+        var name = $"agent-{id}";
+        var agent = pod.Containers?.SingleOrDefault(c => c.Name == name);
+        switch (agent?.State)
+        {
+            case "running":
+                return new V1PodStatus { Phase = SessionStatus.Running, PodIP = await Address(pod.InfraContainerID, ct) };
+            case "exited" or "stopped":
+                var code = await Run(ct, ["inspect", "--format", "{{.State.ExitCode}}", name]);
+                return new V1PodStatus { Phase = code == "0" ? SessionStatus.Succeeded : SessionStatus.Failed };
+            default:
+                return new V1PodStatus { Phase = SessionStatus.Pending };
+        }
+    }
+
     public async Task<V1PodList> ListAsync(string? selector, CancellationToken ct)
     {
         var ids = await Run(ct, ["pod", "ps", "--no-trunc", "--quiet", "--filter", $"label={Managed}"]);
         var pods = new V1PodList { Items = [] };
         foreach (var id in ids.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            using var json = JsonDocument.Parse(await Run(ct, ["pod", "inspect", Safe(id)]));
-            var pod = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement[0] : json.RootElement;
-            var meta = new V1ObjectMeta { Uid = id, Name = pod.GetProperty("Name").GetString(),
-                CreationTimestamp = pod.GetProperty("Created").GetDateTime(),
-                Labels = pod.GetProperty("Labels").Deserialize<Dictionary<string,string>>() };
+            var pod = ParsePod(await Run(ct, ["pod", "inspect", Safe(id)]));
+            var meta = new V1ObjectMeta { Uid = id, Name = pod.Name, CreationTimestamp = pod.Created, Labels = pod.Labels };
             if (!LocalSecrets.Matches(meta, selector)) continue;
-            var status = new V1PodStatus { Phase = "Pending" };
-            if (pod.TryGetProperty("Containers", out var containers) && containers.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var c in containers.EnumerateArray())
-                {
-                    if (c.GetProperty("Name").GetString() != $"agent-{id}") continue;
-                    if (c.GetProperty("State").GetString() == "running")
-                    {
-                        status.PodIP = await Address(pod.GetProperty("InfraContainerID").GetString()!, ct);
-                        status.Phase = "Running";
-                    }
-                    else if (c.GetProperty("State").GetString() is "exited" or "stopped")
-                    {
-                        var code = await Run(ct, ["inspect", "--format", "{{.State.ExitCode}}", $"agent-{id}"]);
-                        status.Phase = code == "0" ? "Succeeded" : "Failed";
-                    }
-                }
-            }
-            pods.Items.Add(new V1Pod { Metadata = meta, Status = status });
+            pods.Items.Add(new V1Pod { Metadata = meta, Status = await AgentStatus(pod, id, ct) });
         }
         return pods;
     }
@@ -105,7 +120,7 @@ public sealed class PodmanRuntime(LocalSecrets secrets, IConfiguration config, I
         {
             var key = source.Items is null ? pair.Key : source.Items.SingleOrDefault(i => i.Key == pair.Key)?.Path;
             if (key is null) continue;
-            var file = Path.Combine(directory, Safe(key));
+            var file = ChildPath(directory, key);
             await File.WriteAllBytesAsync(file, pair.Value, ct);
             // The parent is private; only the projected directory is mounted in the remapped namespace.
             if (OperatingSystem.IsLinux()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
@@ -139,7 +154,7 @@ public sealed class PodmanRuntime(LocalSecrets secrets, IConfiguration config, I
                 {
                     if (v.Secret is not null)
                     {
-                        var path = Path.Combine(Root(id), Safe(v.Name));
+                        var path = ChildPath(Root(id), v.Name);
                         await Project(v.Secret, path, ct);
                         volumes.Add(v.Name, path);
                     }
