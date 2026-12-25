@@ -96,8 +96,8 @@ reviewed and tested separately from the Git integrations.
 `GET /api/config` distinguishes `supportedRuntimes` (drivers included in the
 build) from `runtime` (the one selected at startup). `capabilities` reflects
 that driver's effective policy, not the union of what the drivers could do.
-The existing `browserEnabled` flag is retained for older clients. See Settings
-→ Profile for this information. Session details use `runtime` on the session
+The existing `browserEnabled` flag is retained for older clients. Administrators can view this under Settings
+→ Admin → Execution runtime. Session details use `runtime` on the session
 response, not a guess based on its image or the host's installed tools.
 
 One API instance uses one driver for its entire session store. Having Podman
