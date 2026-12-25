@@ -21,10 +21,15 @@ public sealed class LocalSecrets(IConfiguration configuration, IDataProtectionPr
     }
     public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
 
-    internal static HttpOperationException Error(HttpStatusCode code) => new(code.ToString())
+    internal static HttpOperationException Error(HttpStatusCode code)
     {
-        Response = new HttpResponseMessageWrapper(new HttpResponseMessage(code), code.ToString())
-    };
+        using var response = new HttpResponseMessage(code);
+        return new HttpOperationException(code.ToString())
+        {
+            Response = new HttpResponseMessageWrapper(response, code.ToString())
+        };
+    }
+
     internal static bool Matches(V1ObjectMeta meta, string? selector) => string.IsNullOrEmpty(selector) || selector.Split(',').All(term =>
     {
         var pair = term.Split('=', 2);
