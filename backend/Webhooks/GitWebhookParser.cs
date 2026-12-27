@@ -57,7 +57,7 @@ public static class GitWebhookParser
             || !head.TryGetProperty("repo", out var source)) return null;
 
         var parsed = ParseGitHub(root, pull);
-        if (parsed.RepoFullName.Length == 0 || parsed.SourceBranch.Length == 0 || parsed.Number < 1
+        if (parsed is null || parsed.RepoFullName.Length == 0 || parsed.SourceBranch.Length == 0
             || !Str(source, "full_name").Equals(parsed.RepoFullName, StringComparison.OrdinalIgnoreCase)) return null;
         return parsed with
         {
@@ -90,15 +90,19 @@ public static class GitWebhookParser
         };
     }
 
-    private static GitWebhookEvent ParseGitHub(JsonElement root, JsonElement pr)
+    private static GitWebhookEvent? ParseGitHub(JsonElement root, JsonElement pr)
     {
+        // TryGetInt64 throws for non-numbers. Fall back only if the root field
+        // is absent, not when a malformed value would otherwise be masked.
+        if (!root.TryGetProperty("number", out var number)) pr.TryGetProperty("number", out number);
+        if (number.ValueKind != JsonValueKind.Number || !number.TryGetInt64(out var id) || id < 1) return null;
+
         root.TryGetProperty("repository", out var repo);
         return new GitWebhookEvent
         {
             Kind = "pull_request",
             Action = Str(root, "action").ToLowerInvariant(),
-            Number = root.TryGetProperty("number", out var n) && n.TryGetInt64(out var v) ? v
-                : pr.TryGetProperty("number", out var pn) && pn.TryGetInt64(out var pv) ? pv : 0,
+            Number = id,
             Title = Str(pr, "title"),
             Description = Str(pr, "body"),
             SourceBranch = pr.TryGetProperty("head", out var head) ? Str(head, "ref") : "",

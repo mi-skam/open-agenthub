@@ -24,8 +24,10 @@ new MR.
    trigger and create a new one if you lose it).
 
 The session checks out the MR/PR **source branch** and runs the rendered prompt with
-the settings above. Repeated deliveries of the same MR/PR and action (provider retries,
-double-configured hooks) are deduplicated for a few minutes.
+the settings above. To avoid starting a second session on a retry, each backend replica
+treats deliveries with the same trigger, event kind, MR/PR number and normalized action
+as duplicates for five minutes. This also applies to distinct updates: a push followed
+by a title edit within that window starts only one `updated` session.
 
 ## Registering the webhook in GitLab
 
@@ -38,7 +40,8 @@ In the repository: **Settings → Webhooks → Add new webhook**
 ## Registering the webhook in Forgejo
 
 Choose **Settings → Webhooks → Add webhook → Forgejo**. Enter the generated URL,
-select POST with JSON and set the trigger secret. Subscribe to pull request events.
+select POST with JSON and set the trigger secret. Subscribe to pull request events
+and pull request synchronization (new commits).
 Use trusted repositories: a session runs under the trigger owner's account. The
 handler ignores pull requests from other repositories, including forks, because
 it checks out the source branch from the target repository. A merged close maps
