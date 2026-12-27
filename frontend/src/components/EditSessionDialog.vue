@@ -4,11 +4,12 @@ import ScheduleFields from './ScheduleFields.vue'
 import { useProgressWarnings } from '../lib/progress-warning.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
+import { useAgentChoices } from '../lib/agent-choices.js'
 import { config } from '../auth.js'
 import { runtimeAllows } from '../lib/runtime.js'
 import {
   accountsFor, agentPayload, buildEphemeralApiSources, defaultAccountId, defaultAgentForm, ephemeralNameFromUrl,
-  filterAgentOptions, gitPatIdsChange, gitPatOptions, gitPatSelectionFor, mcpBadgeLabel, policyPayload,
+  gitPatIdsChange, gitPatOptions, gitPatSelectionFor, mcpBadgeLabel, policyPayload,
   toolsPlaceholder, commandsPlaceholder
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
@@ -74,8 +75,7 @@ const selectedGitPats = ref([])
 watch([gitPats, () => props.session.id], ([options]) => {
   selectedGitPats.value = gitPatSelectionFor(props.session.gitPatIds, options)
 })
-const allowedAgents = ref([])
-const agentChoices = computed(() => filterAgentOptions(allowedAgents.value, { include: props.session?.agent }))
+const { agentChoices, agentNotice, loadAgents } = useAgentChoices(config, () => props.session.agent)
 // Saved MCP servers from the personal library (own + org + shared with me).
 const savedMcpServers = ref([])
 const selectedMcpIds = ref([])
@@ -156,10 +156,7 @@ const { secretOpen, secretsLoaded, secretCreated } = useInlineSecret(
 onMounted(async () => {
   try { credentialStatus.value = await api.getCredentialStatus() } catch { /* advisory only */ }
   try { providerAccounts.value = (await api.listProviderAccounts()) || {} } catch { /* one login needs no choice */ }
-  try {
-    const allowed = await api.getAllowedAgents()
-    allowedAgents.value = allowed?.agents || []
-  } catch { /* keep unrestricted catalog */ }
+  await loadAgents()
   try { savedMcpServers.value = await api.mcpServers() } catch { /* library is optional */ }
   try {
     storedSecrets.value = (await api.listSecrets()) || []
@@ -184,7 +181,9 @@ function credentialChange() {
   return { credentialId: chosen }
 }
 
+const agentAvailable = computed(() => scheduled.value || agentChoices.value.some(option => option.value === f.value.agent))
 async function save() {
+  if (!agentAvailable.value) return
   busy.value = true; error.value = ''
   if (f.value.mcpConfigJson.trim()) {
     try { JSON.parse(f.value.mcpConfigJson) }
@@ -322,7 +321,8 @@ async function save() {
       </div>
       <AutoDeleteCard v-model="autoDelete" :scheduled="scheduled" :expires-at="session.expiresAt || null" />
       <template v-if="!scheduled">
-        <AgentDecisionCard v-model:agent="f.agent" v-model:auth-mode="f.authMode"
+        <p v-if="!agentAvailable" class="warn">{{ agentNotice || 'The original agent is unavailable. Choose another agent.' }}</p>
+        <AgentDecisionCard v-if="agentChoices.length" v-model:agent="f.agent" v-model:auth-mode="f.authMode"
           v-model:open-claw-api-key-source="f.openClawApiKeySource" v-model:credential-id="f.credentialId"
           v-model:model-endpoint-url="f.modelEndpointUrl" v-model:model-name="f.modelName"
           :accounts="providerAccounts" :mode="session.mode"
@@ -418,7 +418,7 @@ async function save() {
           <input type="checkbox" v-model="restartNow" data-resources-restart-now />
           <span><b>Restart now to apply the new {{ restartWhat }}.</b> A turn in progress is interrupted; the conversation continues.</span>
         </label>
-        <button class="primary" data-submit :disabled="busy || secretOpen || secretClash || taskMissing || taskConflict" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
+        <button class="primary" data-submit :disabled="!agentAvailable || busy || secretOpen || secretClash || taskMissing || taskConflict" @click="save">{{ busy ? (offerRestart && restartNow ? 'Saving and restarting…' : 'Saving…') : (offerRestart && restartNow ? 'Save and restart' : 'Save changes') }}</button>
         <button @click="$emit('close')">Cancel</button>
         <span v-if="timingNote" class="dim note-inline" data-save-timing :data-resources-next-start="nextStartNote ? '' : null">{{ timingNote }}</span>
       </div>

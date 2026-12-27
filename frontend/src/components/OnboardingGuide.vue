@@ -2,7 +2,7 @@
 import { browserZone } from '../lib/schedule.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, config } from '../api.js'
-import { filterAgentOptions } from '../lib/agent.js'
+import { useAgentChoices } from '../lib/agent-choices.js'
 import { readableError } from '../lib/errors.js'
 import {
   BILLING_TEXT, DEMOS, DEMO_AGENTS, EXAMPLE_RESULT, LARGE_TEAM, PATHS, SUGGESTED_PATH, PROMPTS, SCHEDULED_CADENCE, SCHEDULED_PROMPTS, SCHEDULED_TITLES, SMALL_TEAM, guideSteps, TEMPLATES, TOKEN_GUIDE_URL,
@@ -33,17 +33,17 @@ const heading = ref(null)
 
 const credentialStatus = ref({})
 const accounts = ref({})
-const allowedAgents = ref(DEMO_AGENTS)
+const { agentChoices, agentNotice, loadAgents } = useAgentChoices(config)
+const allowedAgents = computed(() => agentChoices.value.map(o => o.value).filter(a => DEMO_AGENTS.includes(a)))
 const gitProviders = ref([])
 const defaultAutoApprove = ref(false)
 const loaded = ref(false)
 onMounted(async () => {
-  const [status, allowed, providers, list, defaults] = await Promise.allSettled([
-    api.getCredentialStatus(), api.getAllowedAgents(), config.gitEnabled ? api.gitProviders() : Promise.resolve([]),
-    api.listProviderAccounts(), api.sessionDefaults()
+  const [status, providers, list, defaults] = await Promise.allSettled([
+    api.getCredentialStatus(), config.gitEnabled ? api.gitProviders() : Promise.resolve([]),
+    api.listProviderAccounts(), api.sessionDefaults(), loadAgents()
   ])
   if (status.status === 'fulfilled') credentialStatus.value = status.value || {}
-  if (allowed.status === 'fulfilled') allowedAgents.value = filterAgentOptions(allowed.value?.agents).map(o => o.value).filter(a => DEMO_AGENTS.includes(a))
   if (providers.status === 'fulfilled') gitProviders.value = providers.value || []
   if (list.status === 'fulfilled') accounts.value = list.value || {}
   if (defaults.status === 'fulfilled') defaultAutoApprove.value = defaults.value?.autoApprove === true
@@ -243,7 +243,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
         <h2 id="guide-heading" ref="heading" tabindex="-1">Connect your AI account</h2>
         <p class="lead-text">Choose one account. You’ll sign in when your first <GlossaryTerm term="session">session</GlossaryTerm> opens.</p>
         <p class="small">A ChatGPT plan signs in the Codex agent — it is not the ChatGPT app.</p>
-        <p v-if="loaded && !allowedAgents.length" class="done-note warn-note" data-guide-no-agents>Neither Claude nor Codex is enabled on this AgentHub. Ask your administrator which agents you can use.</p>
+        <p v-if="loaded && !allowedAgents.length" class="done-note warn-note" data-guide-no-agents>{{ agentNotice || 'Neither Claude nor Codex is enabled on this AgentHub. Ask your administrator which agents you can use.' }}</p>
         <div class="cards">
           <article v-for="agent in allowedAgents" :key="agent" class="card info" :data-guide-signin="agent">
             <h3>{{ agent === 'Claude' ? 'Claude' : 'Codex (OpenAI)' }}
@@ -336,7 +336,7 @@ function templateStarted(key) { return props.state.done.includes(`template:${key
           <div v-else class="actions demo-actions">
             <button ref="demoButton" type="button" class="primary" :disabled="!loaded || !demoOptions.length" :data-guide-demo="kind" @click="openConfirm">Start the demo</button>
           </div>
-          <p v-if="loaded && !demoOptions.length" class="small">The demo needs Claude or Codex, and neither is enabled here.</p>
+          <p v-if="loaded && !demoOptions.length" class="small">{{ agentNotice || 'The demo needs Claude or Codex, and neither is enabled here.' }}</p>
           <p v-if="demoError" class="err" role="alert">{{ demoError }}</p>
         </template>
       </template>

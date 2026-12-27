@@ -195,7 +195,7 @@ async function deleteAccount() {
 .body { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .pane { max-width: 560px; padding: 26px 30px; }
 .pane h3 { font-size: 22px; margin: 0 0 16px; }
-.info-card { padding: 18px 20px; }
+.info-card { padding: var(--card-padding-block) var(--card-padding-inline); }
 .prow { display: flex; align-items: center; gap: 14px; }
 .prow.border { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
 .grow { flex: 1; }
@@ -206,7 +206,7 @@ async function deleteAccount() {
 .pvalue { font-family: var(--mono); font-size: 13px; }
 .about a { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .about a:hover { color: var(--text); }
-.danger-card { margin-top: 18px; padding: 18px 20px; border-color: var(--danger); }
+.danger-card { margin-top: 18px; padding: var(--card-padding-block) var(--card-padding-inline); border-color: var(--danger); }
 .dz-title { font-weight: 700; color: var(--danger); margin-bottom: 6px; }
 .dz-label { display: block; font-size: 12px; color: var(--muted-2); margin: 12px 0 6px; }
 .dz-row { display: flex; gap: 10px; align-items: center; }

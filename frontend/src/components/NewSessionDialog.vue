@@ -4,11 +4,12 @@ import { browserZone } from '../lib/schedule.js'
 import ScheduleFields from './ScheduleFields.vue'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { api } from '../api.js'
+import { useAgentChoices } from '../lib/agent-choices.js'
 import { config } from '../auth.js'
 import { runtimeAllows, runtimeName } from '../lib/runtime.js'
 import {
   agentPayload, buildEphemeralApiSources, defaultAgentForm, defaultPolicy, ephemeralNameFromUrl,
-  filterAgentOptions, gitPatIdsPayload, gitPatOptions, gitPatSelectionFor, mcpBadgeLabel, policyFromForm,
+  gitPatIdsPayload, gitPatOptions, gitPatSelectionFor, mcpBadgeLabel, policyFromForm,
   policyPayload, toolsPlaceholder, commandsPlaceholder, authOptions, credentialReadiness
 } from '../lib/agent.js'
 import { autoDeleteForm, autoDeletePayload } from '../lib/expiry.js'
@@ -48,7 +49,7 @@ const providerAccounts = ref({})
 const gitPats = computed(() => gitPatOptions(credentialStatus.value))
 const selectedGitPats = ref([])
 watch(gitPats, options => { selectedGitPats.value = gitPatSelectionFor(null, options) })
-const agentChoices = ref(filterAgentOptions([]))
+const { agentChoices, agentNotice, loadAgents } = useAgentChoices(config)
 // Saved MCP servers from the personal library (own + org + shared with me).
 const savedMcpServers = ref([])
 const selectedMcpIds = ref([])
@@ -113,13 +114,10 @@ onMounted(async () => {
 onMounted(async () => {
   try { credentialStatus.value = await api.getCredentialStatus(); statusKnown.value = true } catch { /* readiness stays advisory */ }
   try { providerAccounts.value = (await api.listProviderAccounts()) || {} } catch { /* one login needs no choice */ }
-  try {
-    const allowed = await api.getAllowedAgents()
-    agentChoices.value = allowed?.agents?.length === 0 && config.runtime ? [] : filterAgentOptions(allowed?.agents)
-    if (!agentChoices.value.some(option => option.value === form.value.agent) && agentChoices.value[0]) {
-      form.value.agent = agentChoices.value[0].value
-    }
-  } catch { /* keep full catalog if the allowlist endpoint is unavailable */ }
+  await loadAgents()
+  if (!agentChoices.value.some(option => option.value === form.value.agent) && agentChoices.value[0]) {
+    form.value.agent = agentChoices.value[0].value
+  }
   try { savedMcpServers.value = await api.mcpServers() } catch { /* library is optional */ }
   try {
     storedSecrets.value = (await api.listSecrets()) || []
@@ -173,6 +171,7 @@ onMounted(async () => {
 })
 
 async function submit() {
+  if (!agentChoices.value.length) return
   error.value = ''
   if (unattendedBlocked.value) {
     error.value = `${readiness.value.text}${readyAlternative.value ? ` Your saved ${sourceName(readyAlternative.value)} would work: choose it under the agent’s billing.` : ''}`
@@ -272,7 +271,7 @@ async function submit() {
           </div>
           <small class="hint">{{ modeHint }}</small>
         </div>
-        <p v-if="!agentChoices.length" class="warn">No agent images are available for this account on the active runtime.</p>
+        <p v-if="!agentChoices.length" class="warn">{{ agentNotice }}</p>
         <AgentDecisionCard v-else v-model:agent="form.agent" v-model:auth-mode="form.authMode"
           v-model:open-claw-api-key-source="form.openClawApiKeySource" v-model:credential-id="form.credentialId"
           v-model:model-endpoint-url="form.modelEndpointUrl" v-model:model-name="form.modelName"
