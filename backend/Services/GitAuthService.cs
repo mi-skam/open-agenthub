@@ -110,9 +110,9 @@ public sealed class GitAuthService : IGitAuthService, IGitTokenChanges
         foreach (var provider in _providers)
         {
             if (!GitPatKind.IsValid(provider.Kind)) throw new InvalidOperationException("Unknown Git provider kind.");
-            if (provider.Kind == GitPatKind.Forgejo && (!provider.HasBaseUrl || !Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out var uri)
-                || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo != "" || uri.Query != "" || uri.Fragment != ""))
-                throw new InvalidOperationException("Forgejo requires an HTTPS BaseUrl without credentials, query or fragment.");
+            // Git's credential store matches the whole authority, not a path on a shared host.
+            if (provider.Kind == GitPatKind.Forgejo && !IsDedicatedHttpsOrigin(provider.BaseUrl))
+                throw new InvalidOperationException("Forgejo requires a dedicated HTTPS origin without a path, credentials, query or fragment.");
         }
 
         // Signed OAuth state (owner|provider|nonce|exp). Shared key so the browser
@@ -127,6 +127,12 @@ public sealed class GitAuthService : IGitAuthService, IGitTokenChanges
         }
         _stateKey = Encoding.UTF8.GetBytes(key);
     }
+
+    private static bool IsDedicatedHttpsOrigin(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsWellFormedOriginalString()
+        && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo == "" && uri.Query == "" && uri.Fragment == ""
+        // Check the original path: Uri normalizes /shared/.. to /.
+        && !url.AsSpan("https://".Length).TrimEnd('/').Contains('/');
 
     public bool AnyConfigured => _providers.Count > 0;
 
@@ -239,9 +245,11 @@ public sealed class GitAuthService : IGitAuthService, IGitTokenChanges
                 {
                     var name = repo.GetProperty("full_name").GetString()!;
                     if (!name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
-                    var url = repo.GetProperty("clone_url").GetString()!;
-                    if (!Uri.TryCreate(url, UriKind.Absolute, out var clone) || clone.Scheme != "https"
-                        || clone.UserInfo.Length != 0 || !clone.Authority.Equals(p.GitHost, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!repo.TryGetProperty("clone_url", out var field) || field.ValueKind != JsonValueKind.String
+                        || field.GetString() is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var clone)
+                        || !clone.IsWellFormedOriginalString() || clone.Scheme != Uri.UriSchemeHttps
+                        || clone.UserInfo != "" || clone.Query != "" || clone.Fragment != "" || clone.AbsolutePath == "/"
+                        || !clone.Authority.Equals(p.GitHost, StringComparison.OrdinalIgnoreCase)) continue;
                     projects.Add(new GitProject { Name = repo.GetProperty("name").GetString()!, FullName = name,
                         Url = url, DefaultBranch = repo.GetProperty("default_branch").GetString(), ProviderId = p.Id });
                     if (projects.Count == 50) return projects;

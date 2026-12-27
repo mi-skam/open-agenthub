@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { api } from '../api.js'
+import { connectGitProvider } from '../lib/git-sign-in.js'
 import { docsUrl } from '../lib/docs.js'
 
 const emit = defineEmits(['close'])
@@ -17,12 +18,7 @@ async function load() {
 }
 
 async function connect(p) {
-  try {
-    const { url } = await api.gitConnectUrl(p.id)
-    // Full-page navigation to the provider; it redirects back to /account, which the app
-    // canonicalises to /settings/account.
-    location.href = url
-  } catch (e) { error.value = String(e.message || e) }
+  try { await connectGitProvider(p) } catch (e) { error.value = String(e.message || e) }
 }
 
 async function disconnect(p) {
