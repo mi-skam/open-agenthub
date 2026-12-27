@@ -40,6 +40,7 @@ glab_written=0
 gh_hosts=' '
 glab_hosts=' '
 gt_hosts=' '
+gt_default=''
 
 while IFS= read -r line; do
   case "$line" in https://*:*@*) ;; *) continue ;; esac
@@ -73,8 +74,11 @@ while IFS= read -r line; do
       case "$gt_hosts" in *" $host "*) continue ;; esac
       gt_hosts="$gt_hosts$host "
       if command -v gt >/dev/null; then
-        printf '%s\n' "$token" | gt auth login --host "https://$host" --with-token --credential-store file --no-input --yes >/dev/null 2>&1 ||
+        if printf '%s\n' "$token" | gt auth login --host "https://$host" --with-token --credential-store file --no-input --yes >/dev/null 2>&1; then
+          gt_default="${gt_default:-https://$host}"
+        else
           echo '[entrypoint] WARN: gt could not authenticate (requires read:user)' >&2
+        fi
       fi
       ;;
     oauth2) # GitLab-style provider
@@ -99,3 +103,10 @@ while IFS= read -r line; do
       ;;
   esac
 done < "$CRED_FILE"
+
+# gt login keeps the old default even after its credentials are gone. Set only
+# this preference, leaving the user's editor, aliases and other settings intact.
+if [ -n "$gt_default" ]; then
+  gt config set default_host "$gt_default" --no-input >/dev/null 2>&1 ||
+    echo '[entrypoint] WARN: gt could not set the default host' >&2
+fi
